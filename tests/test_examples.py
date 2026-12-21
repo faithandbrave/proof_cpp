@@ -223,7 +223,20 @@ CASES = [
         ["`engaged this` を呼び出し前に満たす", "o.engaged = 偽"],
     ),
     # 連続した列の添字アクセス。
-    ("10-container/vector.cpp", "c++17", {"only": ["checked"], "check_all": True}, 0, ["証明できた"]),
+    (
+        "10-container/vector.cpp",
+        "c++17",
+        {"only": ["checked", "front_if_nonempty"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "10-container/vector.cpp",
+        "c++17",
+        {"only": ["front_unchecked"], "check_all": True},
+        1,
+        ["`0 < size this` を呼び出し前に満たす"],
+    ),
     (
         "10-container/vector.cpp",
         "c++17",

@@ -47,45 +47,45 @@ _LOCKABLE = r"(?:mutex|timed_mutex|recursive_mutex|recursive_timed_mutex|shared_
 ENTRIES: list[StdEntry] = [
     # --- std::mutex とその仲間 --------------------------------------------
     _entry(
-        rf"^_ZNSt(?:3__1)?\d*{_LOCKABLE}4lockEv$",
+        rf"^_ZNSt(?:\d+__[a-z0-9]+)?\d*{_LOCKABLE}4lockEv$",
         "std::mutex::lock",
         [("acquires", "this")],
         "規格はこの呼び出しでロックを取得すると定めている",
     ),
     _entry(
-        rf"^_ZNSt(?:3__1)?\d*{_LOCKABLE}6unlockEv$",
+        rf"^_ZNSt(?:\d+__[a-z0-9]+)?\d*{_LOCKABLE}6unlockEv$",
         "std::mutex::unlock",
         [("releases", "this")],
         "規格は、呼び出し元がロックを保持していることを事前条件としている",
     ),
     # --- RAII のロックガード ------------------------------------------------
     _entry(
-        r"^_ZNSt(?:3__1)?\d*(?:lock_guard|scoped_lock)I.*C[12]",
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*(?:lock_guard|scoped_lock)I.*C[12]",
         "std::lock_guard",
         [("acquires", "arg1"), ("owns", "arg1")],
         "構築でロックを取得し、破棄で解放する",
     ),
     _entry(
-        r"^_ZNSt(?:3__1)?\d*(?:lock_guard|scoped_lock)I.*D[012]",
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*(?:lock_guard|scoped_lock)I.*D[012]",
         "std::lock_guard::~lock_guard",
         [("releases", "owned")],
         "",
     ),
     _entry(
-        r"^_ZNSt(?:3__1)?\d*unique_lockI.*C[12]",
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*unique_lockI.*C[12]",
         "std::unique_lock",
         [("acquires", "arg1"), ("owns", "arg1")],
         "構築でロックを取得し、破棄で解放する（defer_lock を渡す形は未対応）",
     ),
     _entry(
-        r"^_ZNSt(?:3__1)?\d*unique_lockI.*D[012]",
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*unique_lockI.*D[012]",
         "std::unique_lock::~unique_lock",
         [("releases", "owned")],
         "",
     ),
     # --- 記憶域の確保と解放 --------------------------------------------------
     _entry(
-        r"^_Znw[mj]$",
+        r"^_Znw[mj](?:St11align_val_t)?(?:RKSt9nothrow_t)?$",
         "operator new",
         [("allocates", "result")],
         "確保した記憶域は、対応する operator delete で解放する",
@@ -93,7 +93,7 @@ ENTRIES: list[StdEntry] = [
         "[単体]",
     ),
     _entry(
-        r"^_Zna[mj]$",
+        r"^_Zna[mj](?:St11align_val_t)?(?:RKSt9nothrow_t)?$",
         "operator new[]",
         [("allocates", "result")],
         "確保した記憶域は、対応する operator delete[] で解放する",
@@ -101,7 +101,7 @@ ENTRIES: list[StdEntry] = [
         "[配列]",
     ),
     _entry(
-        r"^_ZdlPv(?:[mj]|St11align_val_t.*)?$",
+        r"^_ZdlPv(?:[mj])?(?:St11align_val_t)?(?:RKSt9nothrow_t)?$",
         "operator delete",
         [("frees", "arg0")],
         "",
@@ -109,7 +109,7 @@ ENTRIES: list[StdEntry] = [
         "[単体]",
     ),
     _entry(
-        r"^_ZdaPv(?:[mj]|St11align_val_t.*)?$",
+        r"^_ZdaPv(?:[mj])?(?:St11align_val_t)?(?:RKSt9nothrow_t)?$",
         "operator delete[]",
         [("frees", "arg0")],
         "",
@@ -117,13 +117,13 @@ ENTRIES: list[StdEntry] = [
         "[配列]",
     ),
     _entry(
-        r"^_ZNSt(?:3__1)?\d*unique_ptrI.*C[12]",
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*unique_ptrI.*C[12]",
         "std::unique_ptr",
         [("owns", "arg1")],
         "受け取ったポインタを握り、破棄で解放する",
     ),
     _entry(
-        r"^_ZNSt(?:3__1)?\d*unique_ptrI.*D[012]",
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*unique_ptrI.*D[012]",
         "std::unique_ptr::~unique_ptr",
         [("frees", "owned")],
         "",
@@ -131,7 +131,7 @@ ENTRIES: list[StdEntry] = [
     # --- スレッド -----------------------------------------------------------
     # join も detach もしないまま破棄すると std::terminate が呼ばれる。
     _entry(
-        r"^_ZNSt(?:3__1)?\d*6threadC[12]",
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*6threadC[12]",
         "std::thread の構築",
         [("acquires", "this")],
         "join か detach をしないまま破棄すると std::terminate が呼ばれる",
@@ -139,7 +139,7 @@ ENTRIES: list[StdEntry] = [
         "[スレッド]",
     ),
     _entry(
-        r"^_ZNSt(?:3__1)?\d*6thread(?:4join|6detach)",
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*6thread(?:4join|6detach)",
         "std::thread::join / detach",
         [("releases", "this")],
         "",
@@ -167,43 +167,43 @@ ENTRIES: list[StdEntry] = [
     # 値を持つかどうかを `engaged` という状態で表す。`operator*` は値を持たない
     # ときの動作が未定義で、`value()` は例外を投げる（こちらは定義された動作）。
     _entry(
-        r"^_ZN[KR]*St(?:3__1)?\d*(?:optional|expected|__optional_storage_base)I.*E(?:cvb|9has_value)",
+        r"^_ZN[KR]*St(?:\d+__[a-z0-9]+)?\d*(?:optional|expected|__optional_storage_base)I.*E(?:cvb|9has_value)",
         "std::optional::has_value",
         [("returns", "engaged")],
         "値を持つかどうかを返す",
     ),
     _entry(
-        r"^_ZN[KR]*St(?:3__1)?\d*(?:optional|expected)I.*Ede",
+        r"^_ZN[KR]*St(?:\d+__[a-z0-9]+)?\d*(?:optional|expected)I.*Ede",
         "std::optional::operator*",
         [("requires", "engaged this")],
         "値を持たないときの参照外しは未定義動作",
     ),
     _entry(
-        r"^_ZN[KR]*St(?:3__1)?\d*(?:optional|expected)I.*Ept",
+        r"^_ZN[KR]*St(?:\d+__[a-z0-9]+)?\d*(?:optional|expected)I.*Ept",
         "std::optional::operator->",
         [("requires", "engaged this")],
         "値を持たないときの参照外しは未定義動作",
     ),
     _entry(
-        r"^_ZNSt(?:3__1)?\d*(?:optional|expected)I.*EC[12]Ev$",
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*(?:optional|expected)I.*EC[12]Ev$",
         "std::optional::optional()",
         [("clears", "engaged")],
         "値を持たない状態で構築する",
     ),
     _entry(
-        r"^_ZNSt(?:3__1)?\d*optionalI.*E5reset",
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*optionalI.*E5reset",
         "std::optional::reset",
         [("clears", "engaged")],
         "",
     ),
     _entry(
-        r"^_ZNSt(?:3__1)?\d*optionalI.*E7emplace",
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*optionalI.*E7emplace",
         "std::optional::emplace",
         [("sets", "engaged")],
         "",
     ),
     _entry(
-        r"^_ZN[KR]*St(?:3__1)?\d*(?:optional|expected|__optional_storage_base)I.*E5value",
+        r"^_ZN[KR]*St(?:\d+__[a-z0-9]+)?\d*(?:optional|expected|__optional_storage_base)I.*E5value",
         "std::optional::value",
         [("throws", "¬ engaged this")],
         "値を持たないときは std::bad_optional_access を投げる",
@@ -211,50 +211,56 @@ ENTRIES: list[StdEntry] = [
     # --- 連続した列の添字アクセス -------------------------------------------
     # operator[] は範囲外のとき未定義動作。at() は例外を投げるので対象外。
     _entry(
-        r"^_ZNK?St(?:3__1)?\d*(?:vector|array|span|basic_string|basic_string_view)I.*E4size",
+        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|span|basic_string|basic_string_view)I.*E4size",
         "std::vector::size",
         [("counts", "size")],
         "要素数を返す",
     ),
     _entry(
-        r"^_ZNK?St(?:3__1)?\d*(?:vector|array|span|basic_string|basic_string_view)I.*Eix",
+        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|span|basic_string_view)I.*Eix",
         "std::vector::operator[]",
         [("requires", "arg1 < size this"), ("derives", "this")],
         "範囲外の添字は未定義動作。返した参照は、列が変更されると無効になる",
     ),
     _entry(
-        r"^_ZNK?St(?:3__1)?\d*(?:vector|array|basic_string)I.*E(?:5front|4back)",
+        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*basic_stringI.*Eix",
+        "std::basic_string::operator[]",
+        [("requires", "arg1 ≤ size this"), ("derives", "this")],
+        "pos == size() のときは charT() への参照を返す。それを越えると未定義動作",
+    ),
+    _entry(
+        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|basic_string)I.*E(?:5front|4back)",
         "std::vector::front / back",
         [("requires", "0 < size this"), ("derives", "this")],
         "空の列に対しては未定義動作。返した参照は、列が変更されると無効になる",
     ),
     _entry(
-        r"^_ZNSt(?:3__1)?\d*(?:vector|basic_string)I.*E8pop_back",
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*(?:vector|basic_string)I.*E8pop_back",
         "std::vector::pop_back",
         [("requires", "0 < size this"), ("invalidates", "this")],
         "空の列に対しては未定義動作",
     ),
     _entry(
-        r"^_ZNK?St(?:3__1)?\d*(?:vector|array|basic_string|span)I.*E(?:4data|5begin|3end|6cbegin|4cend)",
+        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|basic_string|span)I.*E(?:4data|5begin|3end|6cbegin|4cend|6rbegin|4rend|7crbegin|5crend)",
         "std::vector::data / begin / end",
         [("derives", "this")],
         "返した参照やイテレータは、列が変更されると無効になる",
     ),
     _entry(
-        r"^_ZNSt(?:3__1)?\d*(?:vector|basic_string)I.*E"
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*(?:vector|basic_string)I.*E"
         r"(?:9push_back|12emplace_back|6insert|5erase|5clear|6resize|7reserve|6assign)",
         "std::vector::push_back など",
         [("invalidates", "this")],
         "列を変更するので、取り出してあった参照やイテレータが無効になる",
     ),
     _entry(
-        r"^_ZNK?St(?:3__1)?\d*(?:vector|array|span|basic_string)I.*E5empty",
+        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|span|basic_string)I.*E5empty",
         "std::vector::empty",
-        [("returns", "is_empty")],
-        "",
+        [("returns_pred", "size this ≡ 0")],
+        "要素数が 0 かどうかを返す",
     ),
     _entry(
-        r"^_ZNK?St(?:3__1)?\d*(?:vector|array|basic_string)I.*E2at",
+        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|basic_string)I.*E2at",
         "std::vector::at",
         [("throws", "¬ (arg1 < size this)")],
         "範囲外のときは std::out_of_range を投げる",

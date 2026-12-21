@@ -178,19 +178,48 @@ def parse_module(text: str) -> Module:
     return Module(aliases=aliases, attributes=attributes, funcs=funcs, globals=globals_)
 
 
-_GLOBAL_RE = re.compile(
-    r"cir\.global\s+(?:[\w\"]+\s+)*@(?P<name>[\w.$]+)\s*"
-    r"(?:=\s*(?P<init>.*?))?\s*:\s*(?P<type>![\w.<>, ]+?)\s*(?:\[|align|$)"
+_GLOBAL_NAME_RE = re.compile(
+    r'cir\.global\s+(?:[\w"]+\s+)*@(?:"(?P<qname>(?:[^"\\]|\\.)*)"|(?P<name>[\w.$]+))'
 )
 
 
 def _parse_global(text: str) -> Global | None:
-    m = _GLOBAL_RE.search(text)
+    m = _GLOBAL_NAME_RE.search(text)
     if m is None:
         return None
-    annotations = re.findall(r'#cir\.annotation<"((?:[^"\\]|\\.)*)"', text)
-    annotations = [a.replace('\\"', '"').replace("\\\\", "\\") for a in annotations]
-    return Global(name=m.group("name"), type_text=m.group("type").strip(), annotations=annotations)
+    name = m.group("qname") if m.group("qname") is not None else m.group("name")
+
+    # 型は最後の `: ` のあとから。初期値や属性に `:` が入ることがあるので、
+    # `!` で始まる部分をカッコの対応で切り出す。
+    type_text = ""
+    for match in re.finditer(r":\s*(!\S)", text):
+        start = match.start(1)
+        depth = 0
+        end = len(text)
+        for i in range(start, len(text)):
+            ch = text[i]
+            if ch in "(<[":
+                depth += 1
+            elif ch in ")>]":
+                depth -= 1
+                if depth < 0:
+                    end = i
+                    break
+            elif ch == " " and depth == 0:
+                end = i
+                break
+        candidate = text[start:end].strip()
+        if candidate.startswith("!"):
+            type_text = candidate
+
+    annotations = extract_annotations(text)
+    return Global(name=name, type_text=type_text, annotations=annotations)
+
+
+def extract_annotations(text: str) -> list[str]:
+    """`#cir.annotation<"...">` の中身を取り出す。"""
+    found = re.findall(r'#cir\.annotation<"((?:[^"\\]|\\.)*)"', text)
+    return [a.replace('\\"', '"').replace("\\\\", "\\") for a in found]
 
 
 def _brace_delta(line: str) -> int:
@@ -228,7 +257,23 @@ def _take_block(lines: list[str], start: int) -> tuple[list[str], int]:
     return out, i
 
 
-_FUNC_RE = re.compile(r"cir\.func\s+(?:[\w_]+\s+)*@(?P<sym>[\w.$]+)\((?P<params>.*?)\)\s*(?P<rest>.*)$")
+_FUNC_HEAD_RE = re.compile(
+    r'cir\.func\s+(?:[\w_]+\s+)*@(?:"(?P<qsym>(?:[^"\\]|\\.)*)"|(?P<sym>[\w.$]+))\s*\('
+)
+
+
+def _match_paren(text: str, start: int) -> int:
+    """`text[start]` の `(` に対応する `)` の位置。見つからなければ -1。"""
+    depth = 0
+    for i in range(start, len(text)):
+        ch = text[i]
+        if ch in "(<[":
+            depth += 1
+        elif ch in ")>]":
+            depth -= 1
+            if depth == 0:
+                return i
+    return -1
 
 
 def _parse_func(block: list[str]) -> Func | None:
@@ -240,13 +285,20 @@ def _parse_func(block: list[str]) -> Func | None:
         hi += 1
         header += " " + block[hi].strip()
 
-    m = _FUNC_RE.search(header)
+    m = _FUNC_HEAD_RE.search(header)
     if m is None:
         return None
+    open_paren = m.end() - 1
+    close_paren = _match_paren(header, open_paren)
+    if close_paren < 0:
+        return None
+    symbol = m.group("qsym") if m.group("qsym") is not None else m.group("sym")
+    params_text = header[open_paren + 1 : close_paren]
+    rest = header[close_paren + 1 :]
 
     params: list[tuple[str, str]] = []
     nonnull: set[str] = set()
-    for part in _split_toplevel(m.group("params")):
+    for part in _split_toplevel(params_text):
         part = part.strip()
         if not part:
             continue
@@ -259,18 +311,15 @@ def _parse_func(block: list[str]) -> Func | None:
             if "llvm.nonnull" in attrs:
                 nonnull.add(pm.group(1))
 
-    rest = m.group("rest")
-    rm = re.match(r"->\s*\(?\s*(![\w.<>,! ]+?)\s*(?:\{[^}]*\})?\s*\)?\s", rest + " ")
-    return_type = rm.group(1).strip() if rm else None
+    return_type = extract_return_type(rest)
 
     # `#cir.annotation<"...">` には、ソースに書かれた契約が入っている。
-    annotations = re.findall(r'#cir\.annotation<"((?:[^"\\]|\\.)*)"', header)
-    annotations = [a.replace('\\"', '"').replace("\\\\", "\\") for a in annotations]
+    annotations = extract_annotations(header)
 
     body_lines = block[hi + 1 : -1] if len(block) > hi + 1 else []
     body = parse_region(body_lines)
     return Func(
-        symbol=m.group("sym"),
+        symbol=symbol,
         params=params,
         return_type=return_type,
         body=body,
@@ -278,6 +327,40 @@ def _parse_func(block: list[str]) -> Func | None:
         annotations=annotations,
         nonnull_params=nonnull,
     )
+
+
+def extract_return_type(text: str) -> str | None:
+    """`-> ...` の形から戻り値の型を取り出す。
+
+    型には空白も入れ子の `!` も入る（`!cir.array<!s32i x 4>` など）ので、
+    文字クラスではなくカッコの対応で切り出す。
+    """
+    arrow = text.find("->")
+    if arrow < 0:
+        return None
+    rest = text[arrow + 2 :].lstrip()
+    if rest.startswith("("):
+        end = _match_paren(rest, 0)
+        if end < 0:
+            return None
+        inner = rest[1:end]
+    else:
+        inner = rest
+    inner = re.sub(r"\s*\{[^{}]*\}\s*$", "", inner.strip())
+    # 属性や後続の語を落とす。
+    inner = inner.split(" loc(")[0].strip()
+    if not inner.startswith("!"):
+        return None
+    # 型のあとに別の語が続く場合は、型の部分だけを取る。
+    depth = 0
+    for i, ch in enumerate(inner):
+        if ch in "(<[":
+            depth += 1
+        elif ch in ")>]":
+            depth -= 1
+        elif ch == " " and depth == 0:
+            return inner[:i]
+    return inner
 
 
 def parse_region(lines: list[str]) -> list[Op]:

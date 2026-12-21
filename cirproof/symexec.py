@@ -449,6 +449,16 @@ class Verifier:
         state.data[place.cell] = new
         state.init[place.cell] = z3.K(IDX, z3.BoolVal(True))
 
+    def cell_of(self, place: Place) -> Cell | None:
+        """場所が指している記憶域。null や未知の場所なら None。
+
+        `Place` を受け取ったら必ずこれを通す。null のパスでは `cell` が
+        `NULL_CELL` になるので、辞書を直に引くと落ちる。
+        """
+        if place.is_null:
+            return None
+        return self.cells.get(place.cell)
+
     def forget_reachable(self, state: State, args: list[Value]) -> None:
         """外から触れる記憶域について、知っていることを捨てる。
 
@@ -1354,7 +1364,10 @@ class Verifier:
             ):
                 # operator new は void* を返す。指す型が定まったところで、
                 # その記憶域に値を置けるようにする。
-                cell = self.cells[value.expr.cell]
+                cell = self.cell_of(value.expr)
+                if cell is None:
+                    state.vals[op.results[0]] = Value(dst_ty, value.expr)
+                    return None
                 if isinstance(cell.elem_ty, (VoidType, OpaqueType)) and not isinstance(
                     dst_ty.pointee, (VoidType, OpaqueType)
                 ):
@@ -1438,7 +1451,12 @@ class Verifier:
         base = self.value_of(state, op.operands[0])
         if not isinstance(base.expr, Place):
             raise UnsupportedConstruct("メンバを取り出す先がオブジェクトでない")
-        parent = self.cells[base.expr.cell]
+        if not self.check_access(state, base.expr, op, "メンバへのアクセス"):
+            state.vals[op.results[0]] = Value(ptr_ty, null_place())
+            return None
+        parent = self.cell_of(base.expr)
+        if parent is None:
+            raise UnsupportedConstruct("メンバを取り出す先の記憶域が分からない")
 
         key = (base.expr.cell, index)
         cell = self.member_cells.get(key)
@@ -1694,6 +1712,16 @@ class Verifier:
                 continue
             flag = self.object_flag(state, args[0].expr.cell, clause.expr.name)
             state.pc.append(self.as_bool(result) == flag)
+
+        # 戻り値が、ある条件の真偽を表す（empty が size ≡ 0 を返すなど）。
+        # 独立した旗にすると要素数と食い違うので、条件そのものに結びつける。
+        for clause in callee_spec.of_kind("returns_pred"):
+            if result is None:
+                continue
+            condition = self.eval_spec(
+                clause.expr, state, result, bindings=bindings, local_scope=False
+            )
+            state.pc.append(self.as_bool(result) == self._to_bool(condition))
 
         # 戻り値が、その個数そのものを表す（size など）。
         for clause in callee_spec.of_kind("counts"):
@@ -2001,6 +2029,14 @@ class Verifier:
                 result = Value(ret_ty, Opaque())
             state.vals[op.results[0]] = result
 
+        if callee_spec is None and re.match(r"^_Z(?:nw|na|dl|da)", symbol):
+            # 確保・解放の関数に見えるのに、既知のどの形にも当たらない。
+            # 黙って外部関数として扱うと、解放漏れの検査が消えてしまう。
+            self.gaps.append(
+                f"`{symbol}` は確保または解放の関数に見えるが、既知の形に当たらない"
+                "（資源の検査が行われていない）"
+            )
+
         if callee_spec is None:
             # 契約が無い関数。呼び出し先が何を書き換えたか分からないので、外から
             # 触れる記憶域はすべて未知に戻す。グローバル変数と、渡したポインタの
@@ -2016,6 +2052,7 @@ class Verifier:
             callee_spec.of_kind("requires")
             or callee_spec.of_kind("ensures")
             or callee_spec.of_kind("modifies")
+            or callee_spec.of_kind("returns_pred")
         )
         try:
             bindings = self._callee_bindings(symbol, callee, callee_spec, args)
@@ -2715,12 +2752,21 @@ class Verifier:
         raise UnsupportedConstruct(f"仕様で扱えない値の型: {value.ty}")
 
     def _to_bv(self, expr):
+        if isinstance(expr, Value):
+            raise UnsupportedConstruct(
+                "ポインタやオブジェクトは算術に使えない"
+                "（指す先は `*p`、null との比較は `≡ nullptr` と書くこと）"
+            )
         if z3.is_bool(expr):
             return z3.If(expr, z3.BitVecVal(1, self.spec_width), z3.BitVecVal(0, self.spec_width))
         return expr
 
     @staticmethod
     def _to_bool(expr):
+        if isinstance(expr, Value):
+            raise UnsupportedConstruct(
+                "ポインタやオブジェクトは真偽値として使えない（`≢ nullptr` と書くこと）"
+            )
         if z3.is_bool(expr):
             return expr
         return expr != 0

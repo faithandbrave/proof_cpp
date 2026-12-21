@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import math
 import os
+import traceback
 import re
 import subprocess
 import sys
@@ -282,7 +283,11 @@ def verify_file(
 
     file_specs: list[spec_mod.FunctionSpec] = []
     if spec_path is not None:
-        file_specs = spec_mod.parse_spec_file(spec_path.read_text(encoding="utf-8"))
+        try:
+            file_specs = spec_mod.parse_spec_file(spec_path.read_text(encoding="utf-8"))
+        except spec_mod.SpecError as exc:
+            print(f"仕様ファイル {spec_path} の誤り: {exc}", file=sys.stderr)
+            return 2
 
     if show_env:
         print("== 証明器が前提とする環境 ==")
@@ -473,6 +478,22 @@ def verify_function(
         result = verifier.run_function(func, fspec)
     except UnsupportedConstruct as exc:
         print(f"  [未対応] {exc}")
+        print()
+        return 1, set()
+    except spec_mod.SpecError as exc:
+        print(f"  [仕様の誤り] {exc}")
+        print()
+        return 1, set()
+    except RecursionError:
+        print("  [内部エラー] 入れ子が深すぎて検証できなかった")
+        print()
+        return 1, set()
+    except Exception as exc:  # noqa: BLE001 - 1つの関数で落ちても他は検証する
+        print(f"  [内部エラー] この関数は検証できなかった: {type(exc).__name__}: {exc}")
+        if os.environ.get("PROOF_CPP_DEBUG"):
+            traceback.print_exc()
+        else:
+            print("         （PROOF_CPP_DEBUG=1 を付けると詳しい情報が出る）")
         print()
         return 1, set()
 

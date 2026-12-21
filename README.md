@@ -889,7 +889,7 @@ written in both Japanese and English.
 
 | Example | Subject | Result |
 |---------|---------|--------|
-| `vector.cpp` | Subscripting | Detects a missing check, an empty sequence, and an off-by-one boundary |
+| `vector.cpp` | Subscripting and empty sequences | Detects a missing check, an empty sequence and an off-by-one boundary; proves the form guarded by `empty()` |
 
 ### 11-recursion
 

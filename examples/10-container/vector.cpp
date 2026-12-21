@@ -46,3 +46,22 @@ int off_by_one(std::vector<int>& v, std::size_t i)
     }
     return 0;
 }
+
+// 空でないことを確かめてから先頭を見る。empty() の戻り値は要素数に結びつけて
+// あるので、この形が証明できる。
+// Checks that the sequence is not empty before looking at the front. The result
+// of empty() is tied to the element count, so this form is proved.
+int front_if_nonempty(std::vector<int>& v)
+{
+    if (!v.empty()) {
+        return v.front();
+    }
+    return 0;
+}
+
+// 確かめずに先頭を見ている。
+// Looks at the front without checking.
+int front_unchecked(std::vector<int>& v)
+{
+    return v.front();
+}
