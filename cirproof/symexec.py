@@ -449,6 +449,28 @@ class Verifier:
         state.data[place.cell] = new
         state.init[place.cell] = z3.K(IDX, z3.BoolVal(True))
 
+    def with_members(self, cells: set[int]) -> set[int]:
+        """与えた記憶域と、その中のメンバの記憶域をまとめる。
+
+        メンバは親とは別の記憶域として持っているので、親を未知に戻すときは
+        メンバも一緒に戻さないと、古い知識が残ってしまう。
+        """
+        result = set(cells)
+        changed = True
+        while changed:
+            changed = False
+            for (parent, _), member in self.member_cells.items():
+                if parent in result and member not in result:
+                    result.add(member)
+                    changed = True
+        return result
+
+    def forget_cell(self, state: State, cell: int) -> None:
+        """ひとつの記憶域について、知っていることを捨てる。"""
+        self.reset_storage(state, Place(cell, _zero_offset()))
+        state.counters = {k: v for k, v in state.counters.items() if k[0] != cell}
+        state.flags = {k: v for k, v in state.flags.items() if k[0] != cell}
+
     def cell_of(self, place: Place) -> Cell | None:
         """場所が指している記憶域。null や未知の場所なら None。
 
@@ -466,15 +488,26 @@ class Verifier:
         いるかもしれないし、渡したポインタの指す先も書き換えているかもしれない。
         要素数や状態（`std::optional` が値を持つか、など）も当てにできなくなる。
         """
-        touched = {cell for cell in self.global_cells.values()}
+        touched = set(self.global_cells.values())
         for arg in args:
             if isinstance(arg.expr, Place) and not arg.expr.is_null:
                 touched.add(arg.expr.cell)
 
-        for cell in touched:
-            self.reset_storage(state, Place(cell, _zero_offset()))
-            state.counters = {k: v for k, v in state.counters.items() if k[0] != cell}
-            state.flags = {k: v for k, v in state.flags.items() if k[0] != cell}
+        # 外から渡された記憶域は、呼び出し先からも届きうる。
+        touched |= {ident for ident, cell in self.cells.items() if cell.external}
+
+        # ポインタを辿った先も同じく届きうるので、変化が無くなるまで広げる。
+        changed = True
+        while changed:
+            changed = False
+            for cell in list(touched):
+                for place in state.ptr_data.get(cell, {}).values():
+                    if not place.is_null and place.cell not in touched:
+                        touched.add(place.cell)
+                        changed = True
+
+        for cell in self.with_members(touched):
+            self.forget_cell(state, cell)
 
     def check_access(self, state: State, place: Place, op: Op, what: str) -> bool:
         """参照外しできる場所かを検査する。続行してよければ True。"""
@@ -697,6 +730,11 @@ class Verifier:
                     st.pc.append(self.eval_spec(clause.expr, st, None))
                 if self._satisfiable(st.pc):
                     kept.append(st)
+            if not kept:
+                self.gaps.append(
+                    "事前条件を同時に満たす入力が無い（契約が矛盾しているため、"
+                    "この関数については何も確かめられていない）"
+                )
             states = kept
 
         # 再帰の停止性のために、入口での測度を控えておく。ループ本体の変数を
@@ -2134,7 +2172,9 @@ class Verifier:
                 self.reset_range(state, target, target.offset + low, target.offset + high)
                 continue
             _, place = self._resource_target(clause, args, bindings, result, with_place=True)
-            self.reset_storage(state, place)
+            if not place.is_null:
+                for cell in self.with_members({place.cell}):
+                    self.forget_cell(state, cell)
 
         # 例外が飛びうる呼び出し。自分が「投げない」と宣言していて、try の外なら、
         # その例外は関数の外へ出てしまう。
@@ -2286,6 +2326,26 @@ class Verifier:
             )
         return exits
 
+    def _calls_without_contract(self, ops: list[Op]) -> bool:
+        """このリージョンに、契約の無い関数の呼び出しがあるか。"""
+        found = False
+
+        def walk(op_list: list[Op]) -> None:
+            nonlocal found
+            for op in op_list:
+                if op.name == "cir.call":
+                    m = re.search(r'cir\.call\s+@("[^"]*"|[\w.$]+)\(', op.header)
+                    symbol = _normalise_symbol(m.group(1)) if m else None
+                    if symbol is None or (
+                        symbol not in self.specs and stdlib.lookup(symbol) is None
+                    ):
+                        found = True
+                for region in op.regions:
+                    walk(region.ops)
+
+        walk(ops)
+        return found
+
     def _collect_assigned_cells(self, ops: list[Op], state: State) -> set[int]:
         """リージョン内で書き換えられる記憶域セルを集める。
 
@@ -2345,13 +2405,33 @@ class Verifier:
             )
 
         # (2) 任意の反復の先頭を表す状態を作る。書き換えられるセルを未知の値に置く。
-        assigned = self._collect_assigned_cells(body_ops + step_ops, state)
+        assigned = self.with_members(self._collect_assigned_cells(body_ops + step_ops, state))
         arbitrary = state.fork()
         arbitrary.pc = list(state.pc)
         for cell in assigned:
-            c = self.cells[cell]
-            arbitrary.data[cell] = z3.Array(self.fresh(f"loop{index}.{c.name}"), IDX, self.bv_sort(c.elem_ty))
+            c = self.cells.get(cell)
+            if c is None:
+                continue
+            try:
+                sort = self.bv_sort(c.elem_ty)
+            except UnsupportedConstruct:
+                sort = None
+            if sort is not None:
+                arbitrary.data[cell] = z3.Array(
+                    self.fresh(f"loop{index}.{c.name}"), IDX, sort
+                )
             arbitrary.init[cell] = z3.K(IDX, z3.BoolVal(True))
+            # 個数・状態・ポインタの中身も、反復のあいだに変わりうる。
+            arbitrary.counters = {
+                k: v for k, v in arbitrary.counters.items() if k[0] != cell
+            }
+            arbitrary.flags = {k: v for k, v in arbitrary.flags.items() if k[0] != cell}
+            if cell in arbitrary.ptr_data:
+                arbitrary.ptr_data[cell] = {}
+
+        # 本体に契約の無い呼び出しがあるなら、外から届く記憶域もすべて捨てる。
+        if self._calls_without_contract(body_ops + step_ops):
+            self.forget_reachable(arbitrary, [])
         for clause in invariants:
             arbitrary.pc.append(self.eval_spec(clause.expr, arbitrary, None))
 
