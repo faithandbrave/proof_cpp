@@ -1,0 +1,5 @@
+fn max2(int a, int b) -> int {
+    ensures result == max(a, b);
+    ensures result >= a && result >= b;
+    ensures result == a || result == b;
+}

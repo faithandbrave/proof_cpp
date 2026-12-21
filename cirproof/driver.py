@@ -1,0 +1,479 @@
+"""コマンドラインの入口。
+
+C++ ソースを ClangIR まで降ろし、仕様ファイルおよびソース内の契約注釈と
+突き合わせて検証条件を解く。
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+import z3
+
+from . import spec as spec_mod
+from .parse import Func, Module, parse_module
+from .symexec import Obligation, UnsupportedConstruct, Verifier
+from .target import Environment, LanguageModel, TargetInfo
+
+def _default_clang() -> str:
+    """使う clang++ を決める。
+
+    環境変数 PROOF_CPP_CLANG、リポジトリ直下の .env.local、`PATH` 上の clang++ の
+    順に見る。.env.local はリポジトリに含めない手元用の設定ファイル。
+    """
+    from_env = os.environ.get("PROOF_CPP_CLANG")
+    if from_env:
+        return from_env
+
+    local = Path(__file__).resolve().parent.parent / ".env.local"
+    if local.exists():
+        for line in local.read_text(encoding="utf-8").splitlines():
+            key, _, value = line.partition("=")
+            if key.strip() == "PROOF_CPP_CLANG":
+                return value.strip().strip("\"'")
+    return "clang++"
+
+
+# ClangIR を有効にしてビルドした clang++。環境変数か --clang で指定する。
+DEFAULT_CLANG = _default_clang()
+
+CONTRACT_HEADER = Path(__file__).resolve().parent.parent / "include" / "proof_cpp_contract.h"
+
+
+# --- ClangIR の生成 --------------------------------------------------------
+
+
+def emit_cir(source: Path, std: str, clang: str, extra_args: list[str] | None = None) -> str:
+    """C++ ソースから ClangIR のテキスト表現を得る。"""
+    cmd = [
+        clang,
+        f"-std={std}",
+        "-fclangir",
+        "-emit-cir",
+        "-Xclang",
+        "-emit-cir",
+        "-Wno-unused-command-line-argument",
+        "-o",
+        "-",
+        str(source),
+    ]
+    if CONTRACT_HEADER.exists():
+        cmd[1:1] = ["-include", str(CONTRACT_HEADER)]
+    if extra_args:
+        cmd[1:1] = extra_args
+    proc = run_clang(cmd)
+    if proc.returncode != 0:
+        raise SystemExit(f"ClangIR の生成に失敗した:\n{proc.stderr}")
+    return proc.stdout
+
+
+def run_clang(cmd: list[str]) -> subprocess.CompletedProcess:
+    """clang を起動する。見つからない場合と ClangIR 無効の場合を見分けて案内する。"""
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+    except FileNotFoundError:
+        raise SystemExit(
+            f"clang が見つからない: {cmd[0]}\n"
+            "ClangIR を有効にしてビルドした clang++ のパスを、"
+            "環境変数 PROOF_CPP_CLANG か --clang で指定すること。"
+        ) from None
+    disabled = ("clangir" in proc.stderr and "unknown argument" in proc.stderr) or (
+        "action unknown not compiled in" in proc.stderr
+    )
+    if proc.returncode != 0 and disabled:
+        raise SystemExit(
+            f"この clang は ClangIR を無効にしてビルドされている: {cmd[0]}\n"
+            "ClangIR は既定で無効なため、-DCLANG_ENABLE_CIR=ON を付けてビルドした "
+            "clang++ が要る。"
+        )
+    return proc
+
+
+def emit_llvm_ir(source: Path, std: str, clang: str, out: Path, extra_args: list[str] | None = None) -> None:
+    """検証を通した翻訳単位を、同じ ClangIR の経路で LLVM IR まで降ろす。"""
+    cmd = [
+        clang,
+        f"-std={std}",
+        "-fclangir",
+        "-S",
+        "-emit-llvm",
+        "-Wno-unused-command-line-argument",
+        "-o",
+        str(out),
+        str(source),
+    ]
+    if CONTRACT_HEADER.exists():
+        cmd[1:1] = ["-include", str(CONTRACT_HEADER)]
+    if extra_args:
+        cmd[1:1] = extra_args
+    proc = run_clang(cmd)
+    if proc.returncode != 0:
+        raise SystemExit(f"LLVM IR の生成に失敗した:\n{proc.stderr}")
+
+
+# --- 名前の対応 ------------------------------------------------------------
+
+
+def demangle(symbol: str) -> str:
+    """Itanium ABI のマングル名から関数名を取り出す（単純な形のみ）。"""
+    if not symbol.startswith("_Z"):
+        return symbol
+    rest = symbol[2:]
+    nested = rest.startswith("N")
+    if nested:
+        rest = rest[1:]
+    parts: list[str] = []
+    while rest and rest[0].isdigit():
+        m = re.match(r"(\d+)", rest)
+        length = int(m.group(1))
+        start = m.end()
+        parts.append(rest[start : start + length])
+        rest = rest[start + length :]
+        if not nested:
+            break
+    return "::".join(parts) if parts else symbol
+
+
+def match_function(module: Module, name: str, arity: int | None) -> Func | None:
+    candidates = [f for sym, f in module.funcs.items() if demangle(sym) == name or sym == name]
+    if len(candidates) > 1 and arity is not None:
+        narrowed = [f for f in candidates if len(f.params) == arity]
+        if narrowed:
+            candidates = narrowed
+    return candidates[0] if candidates else None
+
+
+# --- 検証 ------------------------------------------------------------------
+
+
+@dataclass
+class CheckResult:
+    obligation: Obligation
+    status: str  # proved / refuted / unknown
+    model: str = ""
+
+
+def solve(obligation: Obligation, timeout_ms: int) -> CheckResult:
+    solver = z3.Solver()
+    solver.set("timeout", timeout_ms)
+    solver.add(obligation.path)
+    solver.add(z3.Not(obligation.condition))
+    outcome = solver.check()
+    if outcome == z3.unsat:
+        return CheckResult(obligation, "proved")
+    if outcome == z3.sat:
+        return CheckResult(obligation, "refuted", model=format_model(solver.model()))
+    return CheckResult(obligation, "unknown")
+
+
+def format_model(model: z3.ModelRef) -> str:
+    """反例を人が読める形にする。記憶域の記号は省く。"""
+    items = []
+    for decl in sorted(model.decls(), key=lambda d: d.name()):
+        name = decl.name()
+        if name.startswith("call."):
+            # 外部関数の戻り値（＝外部から来た値）は反例として意味があるので出す。
+            name = demangle(name[len("call.") :].split("!")[0]) + "() の戻り値"
+        elif name.startswith("mem.") or name.startswith("loop") or "!" in name:
+            continue
+        value = model[decl]
+        if z3.is_bv_value(value):
+            unsigned = value.as_long()
+            width = value.size()
+            signed = unsigned - (1 << width) if unsigned >= (1 << (width - 1)) else unsigned
+            if signed != unsigned:
+                items.append(f"{name} = {signed} (符号なしでは {unsigned})")
+            else:
+                items.append(f"{name} = {signed}")
+        else:
+            items.append(f"{name} = {value}")
+    return ", ".join(items) if items else "（引数の値に関わらず成り立たない）"
+
+
+KIND_LABEL = {
+    "signed-overflow": "未定義動作: 符号付き整数のオーバーフロー",
+    "unsigned-overflow": "桁あふれ: 符号なし整数",
+    "division-by-zero": "未定義動作: 0 による除算",
+    "shift-amount": "未定義動作: シフト量が範囲外",
+    "shift-negative": "未定義動作: 負値の左シフト",
+    "shift-overflow": "未定義動作: 左シフトの桁あふれ",
+    "uninitialized-read": "未定義動作: 不定値の読み出し",
+    "erroneous-read": "エラー性動作: 不定値の読み出し (C++26)",
+    "out-of-bounds": "未定義動作: 範囲外アクセス",
+    "unreachable": "未定義動作: 到達不能コードへの到達",
+    "call-precondition": "呼び出し先の事前条件",
+    "spec-arith": "仕様の式が意味を持つ条件",
+    "ensures": "事後条件",
+    "invariant-entry": "ループ不変条件（初回到達）",
+    "invariant-preserved": "ループ不変条件（保存）",
+}
+
+
+def verify_file(
+    source: Path,
+    spec_path: Path | None,
+    *,
+    std: str,
+    clang: str,
+    unroll: int,
+    timeout_ms: int,
+    only: list[str] | None,
+    show_cir: bool,
+    show_env: bool,
+    check_all: bool = False,
+    extra_args: list[str] | None = None,
+) -> int:
+    cir_text = emit_cir(source, std, clang, extra_args)
+    if show_cir:
+        print(cir_text)
+
+    module = parse_module(cir_text)
+    env = Environment(
+        target=TargetInfo.from_module_attributes(module.attributes),
+        language=LanguageModel(std=std),
+    )
+
+    file_specs: list[spec_mod.FunctionSpec] = []
+    if spec_path is not None:
+        file_specs = spec_mod.parse_spec_file(spec_path.read_text(encoding="utf-8"))
+
+    if show_env:
+        print("== 証明器が前提とする環境 ==")
+        for line in env.describe():
+            print("  " + line)
+        print()
+
+    # 検証対象を決める。仕様ファイルに書かれた関数と、契約注釈を持つ関数。
+    targets: list[tuple[Func, spec_mod.FunctionSpec | None]] = []
+    used_symbols: set[str] = set()
+    # シンボルごとの契約。呼び出し側の検証（事前条件の証明・事後条件の仮定）に使う。
+    specs_by_symbol: dict[str, spec_mod.FunctionSpec] = {}
+
+    assumed_externals: list[str] = []
+    for fspec in file_specs:
+        func = match_function(module, fspec.name, len(fspec.params))
+        if func is None:
+            print(f"[警告] 仕様に書かれた関数 `{fspec.name}` が ClangIR に見つからない", file=sys.stderr)
+            continue
+        if not func.body:
+            # 本体がない（外部宣言）。検証はできないので、契約は仮定として使う。
+            specs_by_symbol[func.symbol] = fspec
+            used_symbols.add(func.symbol)
+            if fspec.clauses:
+                assumed_externals.append(fspec.name)
+            continue
+        source_spec = spec_mod.parse_contract_annotations(func.annotations, fspec.name, fspec.params)
+        merged = spec_mod.merge_specs(fspec, source_spec)
+        targets.append((func, merged))
+        used_symbols.add(func.symbol)
+        if merged is not None:
+            specs_by_symbol[func.symbol] = merged
+
+    for symbol, func in module.funcs.items():
+        if symbol in used_symbols or not func.annotations:
+            continue
+        if not func.body:
+            source_spec = spec_mod.parse_contract_annotations(func.annotations, demangle(symbol), [])
+            if source_spec is not None:
+                specs_by_symbol[symbol] = source_spec
+                assumed_externals.append(demangle(symbol))
+            continue
+        name = demangle(symbol)
+        # 引数名は CIR の alloca 名から復元するので、ここでは与えない。
+        source_spec = spec_mod.parse_contract_annotations(func.annotations, name, [])
+        if source_spec is not None:
+            targets.append((func, source_spec))
+            specs_by_symbol[symbol] = source_spec
+
+    # 本体を持たない関数（外部宣言）の契約も、呼び出し側の検証に使えるようにする。
+    for fspec in file_specs:
+        func = match_function(module, fspec.name, len(fspec.params))
+        if func is not None and func.symbol not in specs_by_symbol:
+            specs_by_symbol[func.symbol] = fspec
+
+    if check_all:
+        # 契約が無い関数も、未定義動作の検査だけは行う。
+        covered = {f.symbol for f, _ in targets}
+        for symbol, func in module.funcs.items():
+            if symbol not in covered and func.body:
+                targets.append((func, None))
+
+    if only:
+        targets = [(f, s) for f, s in targets if (s.name if s else demangle(f.symbol)) in only]
+
+    if assumed_externals:
+        print(
+            "本体の無い関数の契約は、検証せず仮定として使う（信頼の置きどころ）: "
+            + "、".join(sorted(set(assumed_externals)))
+        )
+        print()
+
+    if not targets:
+        print("検証対象の関数がない（仕様ファイルかソース内の契約注釈が必要）", file=sys.stderr)
+        return 2
+
+    failures = 0
+    for func, fspec in targets:
+        failures += verify_function(
+            module, env, func, fspec, unroll=unroll, timeout_ms=timeout_ms, specs=specs_by_symbol
+        )
+    return 1 if failures else 0
+
+
+def verify_function(
+    module: Module,
+    env: Environment,
+    func: Func,
+    fspec: spec_mod.FunctionSpec | None,
+    *,
+    unroll: int,
+    timeout_ms: int,
+    specs: dict[str, spec_mod.FunctionSpec] | None = None,
+) -> int:
+    label = fspec.name if fspec else demangle(func.symbol)
+    print(f"── 関数 {label}  [{func.symbol}] " + "─" * max(0, 46 - len(label) - len(func.symbol)))
+
+    verifier = Verifier(module, env, default_unroll=unroll, specs=specs)
+    try:
+        result = verifier.run_function(func, fspec)
+    except UnsupportedConstruct as exc:
+        print(f"  [未対応] {exc}")
+        print()
+        return 1
+
+    if fspec and fspec.clauses:
+        origins = {c.origin for c in fspec.clauses}
+        where = {"spec-file": "仕様ファイル", "source": "ソース内の契約 (pre/post)"}
+        print("  契約の出どころ: " + "、".join(sorted(where[o] for o in origins)))
+    else:
+        print("  契約なし（未定義動作の検査のみ）")
+
+    results = [solve(ob, timeout_ms) for ob in result.obligations]
+
+    # 同じ内容の義務をまとめて表示する。
+    proved = [r for r in results if r.status == "proved"]
+    refuted = [r for r in results if r.status == "refuted"]
+    unknown = [r for r in results if r.status == "unknown"]
+
+    print(f"  検証条件: {len(results)} 件（証明 {len(proved)} / 反例 {len(refuted)} / 不明 {len(unknown)}）")
+
+    shown: set[tuple[str, str]] = set()
+    for r in refuted + unknown:
+        key = (r.obligation.kind, r.obligation.message)
+        if key in shown:
+            continue
+        shown.add(key)
+        mark = "反例" if r.status == "refuted" else "不明"
+        print(f"  [{mark}] {KIND_LABEL.get(r.obligation.kind, r.obligation.kind)}")
+        print(f"         {r.obligation.message}")
+        if r.obligation.detail and not r.obligation.detail.startswith("0 行目"):
+            print(f"         該当: {r.obligation.detail}")
+        if r.model:
+            print(f"         反例: {r.model}")
+
+    if proved:
+        kinds: dict[str, int] = {}
+        for r in proved:
+            kinds[r.obligation.kind] = kinds.get(r.obligation.kind, 0) + 1
+        print("  証明できた条件:")
+        for kind, count in sorted(kinds.items()):
+            print(f"    - {KIND_LABEL.get(kind, kind)}: {count} 件")
+
+    if result.assumed_calls:
+        print("  契約を使って置き換えた呼び出し: " + "、".join(result.assumed_calls))
+    externals = [demangle(sym) for sym, is_external in result.unchecked_calls if is_external]
+    missing = [demangle(sym) for sym, is_external in result.unchecked_calls if not is_external]
+    if externals:
+        print(
+            "  外部関数として扱った呼び出し（戻り値は型が許す任意の値。関数の中身と"
+            "副作用は検査対象外）: " + "、".join(sorted(set(externals)))
+        )
+    if missing:
+        print(
+            "  [注意] 契約の無い関数を呼んでいる。契約を書けば呼び出し側も検証できる: "
+            + "、".join(sorted(set(missing)))
+        )
+
+    for warning in result.warnings:
+        print(f"  [注意] {warning}")
+
+    if not refuted and not unknown:
+        if result.warnings or missing:
+            print("  → この関数の検証条件はすべて成立した（ただし上記の注意つき）")
+        else:
+            print("  → 証明できた: 未定義動作が起きず、事後条件を満たす（部分正当性）")
+    else:
+        print("  → 証明できなかった")
+    print()
+    return 1 if (refuted or unknown) else 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="proof_cpp",
+        description="ClangIR と LLVM IR の間で C++ 関数を検証する",
+    )
+    parser.add_argument("source", type=Path, help="検証する C++ ソース")
+    parser.add_argument("-s", "--spec", type=Path, default=None, help="仕様ファイル (.proof)")
+    parser.add_argument("--std", default="c++17", help="言語バージョン (既定: c++17)")
+    parser.add_argument(
+        "--clang",
+        default=DEFAULT_CLANG,
+        help="ClangIR を有効にしてビルドした clang++（既定: 環境変数 PROOF_CPP_CLANG、または clang++）",
+    )
+    parser.add_argument("--unroll", type=int, default=8, help="ループ展開の既定回数")
+    parser.add_argument("--timeout", type=int, default=10000, help="1件あたりの解答制限 (ms)")
+    parser.add_argument("--only", action="append", default=None, help="この関数だけ検証する")
+    parser.add_argument("--show-cir", action="store_true", help="生成した ClangIR を表示する")
+    parser.add_argument("--env", action="store_true", help="前提とする環境・言語仕様を表示する")
+    parser.add_argument(
+        "--all", dest="check_all", action="store_true",
+        help="契約が無い関数も未定義動作の検査だけ行う",
+    )
+    parser.add_argument(
+        "--emit-llvm",
+        type=Path,
+        default=None,
+        metavar="PATH",
+        help="検証がすべて通ったときだけ、同じ経路で LLVM IR を書き出す",
+    )
+    parser.add_argument("-X", dest="extra", action="append", default=None, help="clang へ渡す追加引数")
+    args = parser.parse_args(argv)
+
+    spec_path = args.spec
+    if spec_path is None:
+        candidate = args.source.with_suffix(".proof")
+        if candidate.exists():
+            spec_path = candidate
+
+    status = verify_file(
+        args.source,
+        spec_path,
+        std=args.std,
+        clang=args.clang,
+        unroll=args.unroll,
+        timeout_ms=args.timeout,
+        only=args.only,
+        show_cir=args.show_cir,
+        show_env=args.env,
+        check_all=args.check_all,
+        extra_args=args.extra,
+    )
+
+    if args.emit_llvm is not None:
+        if status == 0:
+            emit_llvm_ir(args.source, args.std, args.clang, args.emit_llvm, args.extra)
+            print(f"検証を通ったので LLVM IR を書き出した: {args.emit_llvm}")
+        else:
+            print("検証を通らなかったので LLVM IR は書き出さない", file=sys.stderr)
+    return status
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

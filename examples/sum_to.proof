@@ -1,0 +1,8 @@
+fn sum_to(int n) -> int {
+    requires 0 <= n && n <= 1000;
+
+    invariant 0 <= i && i <= n;
+    invariant s == i * (i - 1) / 2;
+
+    ensures   result == n * (n - 1) / 2;
+}

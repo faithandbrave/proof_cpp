@@ -1,0 +1,7 @@
+fn my_abs(int x) -> int {
+    // INT_MIN を除かないと -x がオーバーフローする。
+    requires x > INT_MIN;
+
+    ensures  result == abs(x);
+    ensures  result >= 0;
+}

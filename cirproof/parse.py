@@ -1,0 +1,343 @@
+"""ClangIR のテキスト表現を読み取る。
+
+MLIR の汎用構文を完全に実装するのではなく、`clang -fclangir -emit-cir` が出力
+する CIR 方言の形だけを対象にした軽量パーサである。CIR は構造化制御フロー
+(`cir.if` / `cir.for` / `cir.scope`) をリージョンとして保持するため、リージョン
+の入れ子をそのまま木構造として取り出す。
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+
+@dataclass
+class Region:
+    """演算が持つリージョン。`label` は `} body {` のような区切り名。"""
+
+    label: str | None
+    ops: list["Op"] = field(default_factory=list)
+
+
+@dataclass
+class Op:
+    """1つの演算。リージョンを持つ場合は `regions` に入れ子の演算列が入る。"""
+
+    name: str
+    results: list[str] = field(default_factory=list)
+    operands: list[str] = field(default_factory=list)
+    regions: list[Region] = field(default_factory=list)
+    header: str = ""
+    lines: list[str] = field(default_factory=list)
+
+    @property
+    def text(self) -> str:
+        return "\n".join(self.lines)
+
+    def region(self, key: "int | str") -> list["Op"]:
+        """位置またはラベルでリージョンの演算列を取り出す。"""
+        if isinstance(key, int):
+            return self.regions[key].ops if key < len(self.regions) else []
+        for r in self.regions:
+            if r.label == key:
+                return r.ops
+        return []
+
+    def has_region(self, label: str) -> bool:
+        return any(r.label == label for r in self.regions)
+
+    def __repr__(self) -> str:  # pragma: no cover - デバッグ用
+        return f"Op({self.name}, results={self.results}, operands={self.operands})"
+
+
+@dataclass
+class Func:
+    """`cir.func`。"""
+
+    symbol: str
+    params: list[tuple[str, str]]  # (SSA 名, 型表記)
+    return_type: str | None
+    body: list[Op]
+    header: str
+    annotations: list[str] = field(default_factory=list)
+
+
+@dataclass
+class Module:
+    aliases: dict[str, str]
+    attributes: str
+    funcs: dict[str, Func]
+
+
+_LOC_RE = re.compile(r"\s+loc\((?:[^()\[\]]|\[[^\]]*\])*\)")
+_ALIAS_RE = re.compile(r"^(![A-Za-z_][\w.]*)\s*=\s*(.+)$")
+_SSA_RE = re.compile(r"%[\w.]+")
+_RESULT_RE = re.compile(r"^((?:%[\w.]+\s*,\s*)*%[\w.]+)\s*=\s*(.*)$")
+_OPNAME_RE = re.compile(r"^([a-z_][\w.]*)")
+_REGION_LABELS = {"cond", "body", "step", "else", "true", "false", "then", "do", "while"}
+
+
+def strip_locations(text: str) -> str:
+    """`loc(...)` の注記と `#loc` の定義行を取り除く。"""
+    lines = []
+    for line in text.splitlines():
+        if re.match(r"^#loc\d*\s*=", line.strip()):
+            continue
+        # loc(...) は入れ子になり得るため、収束するまで繰り返し削る。
+        prev = None
+        while prev != line:
+            prev = line
+            line = _LOC_RE.sub("", line)
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def parse_module(text: str) -> Module:
+    text = strip_locations(text)
+    lines = text.splitlines()
+
+    aliases: dict[str, str] = {}
+    attributes = ""
+    funcs: dict[str, Func] = {}
+
+    i = 0
+    while i < len(lines):
+        stripped = lines[i].strip()
+        if not stripped:
+            i += 1
+            continue
+
+        if stripped.startswith("module"):
+            attributes = stripped
+            i += 1
+            continue
+
+        if stripped.startswith("!"):
+            m = _ALIAS_RE.match(stripped)
+            if m:
+                aliases[m.group(1)] = m.group(2).rstrip()
+                i += 1
+                continue
+
+        if stripped.startswith("cir.func") or stripped.startswith("cir.global"):
+            block, i = _take_block(lines, i)
+            if block[0].strip().startswith("cir.func"):
+                func = _parse_func(block)
+                if func is not None:
+                    funcs[func.symbol] = func
+            continue
+
+        i += 1
+
+    return Module(aliases=aliases, attributes=attributes, funcs=funcs)
+
+
+def _brace_delta(line: str) -> int:
+    """行内の波カッコの差分。文字列リテラル内は数えない。"""
+    delta = 0
+    in_string = False
+    prev = ""
+    for ch in line:
+        if ch == '"' and prev != "\\":
+            in_string = not in_string
+        elif not in_string:
+            if ch == "{":
+                delta += 1
+            elif ch == "}":
+                delta -= 1
+        prev = ch
+    return delta
+
+
+def _take_block(lines: list[str], start: int) -> tuple[list[str], int]:
+    """`start` 行から始まる1つの演算（リージョン込み）を切り出す。"""
+    depth = 0
+    out: list[str] = []
+    i = start
+    while i < len(lines):
+        line = lines[i]
+        out.append(line)
+        depth += _brace_delta(line)
+        i += 1
+        if depth <= 0:
+            # 閉じたあとに `{` が続かなければ演算は終わり。
+            if depth == 0 and out[-1].rstrip().endswith("{"):
+                continue
+            break
+    return out, i
+
+
+_FUNC_RE = re.compile(r"cir\.func\s+(?:[\w_]+\s+)*@(?P<sym>[\w.$]+)\((?P<params>.*?)\)\s*(?P<rest>.*)$")
+
+
+def _parse_func(block: list[str]) -> Func | None:
+    header = block[0].strip()
+    # 引数リストが複数行にまたがることは現状の出力では無いが、念のため
+    # ヘッダ行が `{` で終わるまで連結する。
+    hi = 0
+    while not header.rstrip().endswith("{") and hi + 1 < len(block):
+        hi += 1
+        header += " " + block[hi].strip()
+
+    m = _FUNC_RE.search(header)
+    if m is None:
+        return None
+
+    params: list[tuple[str, str]] = []
+    for part in _split_toplevel(m.group("params")):
+        part = part.strip()
+        if not part:
+            continue
+        pm = re.match(r"(%[\w.]+)\s*:\s*(.+)$", part)
+        if pm:
+            ty = pm.group(2).strip()
+            ty = re.sub(r"\s*\{.*\}$", "", ty).strip()  # `{llvm.noundef}` を落とす
+            params.append((pm.group(1), ty))
+
+    rest = m.group("rest")
+    rm = re.match(r"->\s*\(?\s*(![\w.<>, ]+?)\s*(?:\{[^}]*\})?\s*\)?\s", rest + " ")
+    return_type = rm.group(1).strip() if rm else None
+
+    # `#cir.annotation<"...">` には、ソースに書かれた契約が入っている。
+    annotations = re.findall(r'#cir\.annotation<"((?:[^"\\]|\\.)*)"', header)
+    annotations = [a.replace('\\"', '"').replace("\\\\", "\\") for a in annotations]
+
+    body_lines = block[hi + 1 : -1] if len(block) > hi + 1 else []
+    body = parse_region(body_lines)
+    return Func(
+        symbol=m.group("sym"),
+        params=params,
+        return_type=return_type,
+        body=body,
+        header=header,
+        annotations=annotations,
+    )
+
+
+def parse_region(lines: list[str]) -> list[Op]:
+    """リージョン本体の行列から演算列を作る。"""
+    ops: list[Op] = []
+    i = 0
+    while i < len(lines):
+        if not lines[i].strip():
+            i += 1
+            continue
+        block, i = _take_block(lines, i)
+        op = _parse_op(block)
+        if op is not None:
+            ops.append(op)
+    return ops
+
+
+def _parse_op(block: list[str]) -> Op | None:
+    header = block[0].strip()
+    if not header or header.startswith("//"):
+        return None
+
+    results: list[str] = []
+    rm = _RESULT_RE.match(header)
+    rhs = header
+    if rm:
+        results = [r.strip() for r in rm.group(1).split(",")]
+        rhs = rm.group(2).strip()
+
+    nm = _OPNAME_RE.match(rhs)
+    if nm is None:
+        return None
+    name = nm.group(1)
+
+    op = Op(name=name, results=results, header=header, lines=list(block))
+
+    # リージョンを切り出す。
+    regions, head_text = _split_regions(block)
+    op.regions = regions
+    op.header = head_text
+
+    # オペランドはヘッダ（リージョンに入る前）の部分から拾う。
+    operand_src = head_text
+    if rm:
+        operand_src = operand_src.split("=", 1)[1] if "=" in operand_src else operand_src
+    op.operands = [s for s in _SSA_RE.findall(operand_src) if s not in results]
+    return op
+
+
+def _split_regions(block: list[str]) -> tuple[list[Region], str]:
+    """演算の塊からリージョン（出現順）を取り出す。"""
+    regions: list[Region] = []
+    head_parts: list[str] = []
+    current_label: str | None = None
+    current_lines: list[str] = []
+    depth = 0
+
+    for line in block:
+        stripped = line.strip()
+        delta = _brace_delta(line)
+
+        if depth == 0:
+            head_parts.append(stripped)
+            if delta > 0:
+                current_label = _region_label(stripped)
+                current_lines = []
+                depth += delta
+            continue
+
+        new_depth = depth + delta
+
+        if new_depth == 0 and stripped.startswith("}"):
+            regions.append(Region(current_label, parse_region(current_lines)))
+            current_label, current_lines = None, []
+            depth = 0
+            head_parts.append(stripped)
+            continue
+
+        if depth == 1 and new_depth == 1 and stripped.startswith("}") and stripped.rstrip().endswith("{"):
+            # `} body {` のようにリージョンが連続する場合。
+            regions.append(Region(current_label, parse_region(current_lines)))
+            current_label, current_lines = _region_label(stripped), []
+            head_parts.append(stripped)
+            depth = 1
+            continue
+
+        current_lines.append(line)
+        depth = new_depth
+
+    return regions, " ".join(head_parts)
+
+
+def _region_label(line: str) -> str | None:
+    """`} body {` や `cir.for : cond {` からリージョン名を取り出す。"""
+    before = line.rstrip()
+    if not before.endswith("{"):
+        return None
+    before = before[:-1].strip()
+    m = re.search(r"([A-Za-z_][\w]*)\s*$", before)
+    if m and m.group(1) in _REGION_LABELS:
+        return m.group(1)
+    return None
+
+
+def _split_toplevel(text: str, sep: str = ",") -> list[str]:
+    """カッコの入れ子を考慮して分割する。"""
+    out: list[str] = []
+    depth = 0
+    buf: list[str] = []
+    in_string = False
+    prev = ""
+    for ch in text:
+        if ch == '"' and prev != "\\":
+            in_string = not in_string
+        if not in_string:
+            if ch in "<([{":
+                depth += 1
+            elif ch in ">)]}":
+                depth -= 1
+            elif ch == sep and depth == 0:
+                out.append("".join(buf))
+                buf = []
+                prev = ch
+                continue
+        buf.append(ch)
+        prev = ch
+    out.append("".join(buf))
+    return out
