@@ -14,6 +14,10 @@ fn deref_checked (p : int*) -> int {
 
 fn add_to (p : int*) (d : int) -> int {
     requires { p ≢ nullptr }
+
+    -- *p を書き換える。挙げておかないとフレーム条件で落ちる。
+    -- It writes *p. Without listing it, the frame condition fails.
+    modifies { p }
     requires { -1000 ≤ d × d ≤ 1000 }
     requires { -1000000 ≤ *p × *p ≤ 1000000 }
 }

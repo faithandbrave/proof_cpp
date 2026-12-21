@@ -32,3 +32,17 @@ fn use_after_clear () -> int {
     -- clear_both says nothing about q afterwards, so the value of y is unknown.
     ensures { result ≡ 0 }
 }
+
+fn write_one (p : int*) (q : int*) -> void {
+    requires { p ≢ nullptr × q ≢ nullptr }
+
+    modifies { p }
+}
+
+fn write_both (p : int*) (q : int*) -> void {
+    requires { p ≢ nullptr × q ≢ nullptr }
+
+    -- q を書き換えているのに挙げていないので、フレーム条件が破れる。
+    -- q is written without being listed, so the frame condition fails.
+    modifies { p }
+}

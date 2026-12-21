@@ -44,6 +44,15 @@ CASES = [
         ["証明できた"],
     ),
     ("05-contract/frame.cpp", "c++17", {"only": ["use_after_clear"]}, 1, ["事後条件 `result ≡ 0`"]),
+    # modifies は仮定するだけでなく、本体が守っているかも確かめる。
+    ("05-contract/frame.cpp", "c++17", {"only": ["write_one"]}, 0, ["証明できた"]),
+    (
+        "05-contract/frame.cpp",
+        "c++17",
+        {"only": ["write_both"]},
+        1,
+        ["`q` は `modifies` に挙がっていないので"],
+    ),
     # 書き換える範囲を限ったフレーム条件。
     ("05-contract/frame_range.cpp", "c++17", {"only": ["keeps_tail"]}, 0, ["証明できた"]),
     (

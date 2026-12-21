@@ -124,6 +124,16 @@ int keeps_tail()            // → result ≡ 42 is proved
 }
 ```
 
+`modifies` is not only assumed at the call site; the body is checked against it.
+Writing to storage that was not listed yields a counterexample, so the contract
+and the implementation cannot drift apart.
+
+```
+── function write_both ──   // *p = 1; *q = 2; with only modifies { p }
+  [counterexample] frame condition
+         `q` is not listed in `modifies`, so this function does not change it
+```
+
 When a function without a contract is called, everything known about storage
 reachable from outside is dropped: global variables and whatever the pointers
 passed to it point at, along with counts and states such as whether a

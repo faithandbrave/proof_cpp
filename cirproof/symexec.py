@@ -159,6 +159,9 @@ class State:
     vals: dict[str, Value] = field(default_factory=dict)
     data: dict[int, z3.ExprRef] = field(default_factory=dict)  # cell -> Array(idx, bv)
     init: dict[int, z3.ExprRef] = field(default_factory=dict)  # cell -> Array(idx, bool)
+    # 関数の入口での記憶域。`modifies` に挙げていないものが変わっていないかを
+    # 出口で確かめるために控えておく。
+    entry_data: dict[int, z3.ExprRef] = field(default_factory=dict)
     # ポインタを格納する記憶域。ポインタは Z3 の値ではなく場所なので別に持つ。
     # cell -> {オフセット: 指している場所}
     ptr_data: dict[int, dict[int, Place]] = field(default_factory=dict)
@@ -183,6 +186,7 @@ class State:
             vals=dict(self.vals),
             data=dict(self.data),
             init=dict(self.init),
+            entry_data=dict(self.entry_data),
             ptr_data={k: dict(v) for k, v in self.ptr_data.items()},
             names=dict(self.names),
             dead=set(self.dead),
@@ -737,6 +741,14 @@ class Verifier:
                 )
             states = kept
 
+        # `modifies` を確かめるために、外から見える記憶域の入口での中身を控える。
+        for st in states:
+            st.entry_data = {
+                cell: st.data[cell]
+                for cell in st.data
+                if self._externally_visible(cell)
+            }
+
         # 再帰の停止性のために、入口での測度を控えておく。ループ本体の変数を
         # 参照している測度は入口では評価できないので、ループ用とみなして飛ばす。
         if fspec and states:
@@ -750,6 +762,26 @@ class Verifier:
                 self.entry_measures.append((clause, value))
 
         finals = self.exec_ops(func.body, states)
+
+        # `modifies` に挙げていない記憶域が変わっていないかを確かめる。契約を
+        # 持つ関数の本体は、宣言した範囲の外を書き換えてはならない。
+        if fspec:
+            allowed = self._declared_modifies(fspec, states)
+            for st in finals:
+                for cell, before in st.entry_data.items():
+                    if cell in allowed or cell not in st.data:
+                        continue
+                    info = self.cells.get(cell)
+                    name = info.name if info is not None else str(cell)
+                    self.obligations.append(
+                        Obligation(
+                            kind="frame",
+                            message=f"`{name}` は `modifies` に挙がっていないので、"
+                            "この関数では変わらない",
+                            condition=st.data[cell] == before,
+                            path=st.path,
+                        )
+                    )
 
         # 関数を抜けるときにロックが残っていないかを調べる。自分で `acquires` を
         # 宣言している関数は、その分を持ったまま返ってよい。
@@ -2325,6 +2357,50 @@ class Verifier:
                 "`invariant` と `decreases` を与えるか、`unroll` を増やすこと"
             )
         return exits
+
+    def _externally_visible(self, cell: int) -> bool:
+        """その記憶域が、関数の外から見えるか。
+
+        引数が指す先、グローバル変数、確保した記憶域がこれにあたる。局所変数は
+        関数を抜ければ消えるので、`modifies` の対象にならない。
+        """
+        info = self.cells.get(cell)
+        if info is None:
+            return False
+        return info.external or info.heap
+
+    def _declared_modifies(
+        self, fspec: spec_mod.FunctionSpec, states: list[State]
+    ) -> set[int]:
+        """`modifies` に挙げられた記憶域。"""
+        allowed: set[int] = set()
+        if not states:
+            return allowed
+        state = states[0]
+        for clause in fspec.of_kind("modifies"):
+            expr = clause.expr
+            base = expr.base if isinstance(expr, (spec_mod.Index, spec_mod.Range)) else expr
+            place = self._entry_place(base, state)
+            if place is not None and not place.is_null:
+                allowed |= self.with_members({place.cell})
+        return allowed
+
+    def _entry_place(self, expr, state: State) -> Place | None:
+        """契約に書かれた名前が、入口の時点で指していた場所。
+
+        同名の局所変数ではなく引数のほうを見る。`modifies { p }` の `p` は、
+        関数に入ってきたときのポインタを指す。
+        """
+        if not isinstance(expr, spec_mod.Ref):
+            return None
+        if expr.name in self.entry_ssa:
+            value = state.vals.get(self.entry_ssa[expr.name])
+            if value is not None and isinstance(value.expr, Place):
+                return value.expr
+            return None
+        if expr.name in self.global_cells:
+            return Place(self.global_cells[expr.name], _zero_offset())
+        return None
 
     def _calls_without_contract(self, ops: list[Op]) -> bool:
         """このリージョンに、契約の無い関数の呼び出しがあるか。"""

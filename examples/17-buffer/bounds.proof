@@ -18,6 +18,8 @@ fn fill_off_by_one (dst : int*) (n : int) -> void {
 
     -- 条件が `k <= n` なので、k は n まで進む。
     -- The condition is `k <= n`, so k reaches n.
+    modifies { dst[0 .. n] }
+
     invariant { 0 ≤ k × k ≤ n + 1 }
     decreases { n - k }
 }
@@ -26,6 +28,8 @@ fn fill (dst : int*) (n : int) -> void {
     requires { dst ≢ nullptr }
     requires { size dst ≡ n }
     requires { 0 ≤ n × n ≤ 1000 }
+
+    modifies { dst[0 .. n - 1] }
 
     invariant { 0 ≤ k × k ≤ n }
     decreases { n - k }

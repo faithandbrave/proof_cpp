@@ -37,3 +37,18 @@ int use_after_clear()
     clear_both(&x, &y);
     return x + y;
 }
+
+// 宣言どおり *p だけを書き換える。
+// Writes only *p, as declared.
+void write_one(int* p, int* q)
+{
+    *p = 1;
+}
+
+// q も書き換えているのに、modifies に挙げていない。
+// Writes q as well, without listing it in modifies.
+void write_both(int* p, int* q)
+{
+    *p = 1;
+    *q = 2;
+}
