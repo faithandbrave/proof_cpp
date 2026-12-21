@@ -188,6 +188,42 @@ class StdlibTest(unittest.TestCase):
             assert entry is not None
             self.assertEqual(entry.name, name, symbol)
 
+    def test_abi_tag_between_name_and_arguments(self) -> None:
+        """libc++ は ABI タグを関数名と引数列のあいだに入れる。
+
+        末尾を `$` で固定したパターンはこれを飛ばせない。実測したシンボルで、
+        どれが当たるかを押さえておく。とくに optional の既定構築が当たらないと、
+        値を持たない optional の参照外しが「証明できた」と報告される。
+        """
+        cases = {
+            "_ZNSt3__18optionalIiEC1B11n240000qe23Ev": "std::optional::optional()",
+            "_ZNSt3__112shared_mutex4lockB11n240000qe23Ev": "std::mutex::lock",
+            "_ZNSt3__112shared_mutex6unlockB11n240000qe23Ev": "std::mutex::unlock",
+            "_ZNSt3__112shared_mutex11lock_sharedB11n240000qe23Ev":
+                "std::shared_mutex::lock_shared",
+            "_ZNSt3__112shared_mutex13unlock_sharedB11n240000qe23Ev":
+                "std::shared_mutex::unlock_shared",
+            "_ZNKSt3__16futureIiE4waitB11n240000qe23Ev": "std::future::wait / get",
+            "_ZNSt3__16futureIiE3getEv": "std::future::wait / get",
+            "_ZNKSt14__basic_futureIiE4waitEv": "std::future::wait / get",
+            "_ZNSt3__111unique_lockINS_5mutexEE7releaseB11n240000qe23Ev":
+                "std::unique_lock::release",
+            "_ZNSt3__15mutex8try_lockB11n240000qe23Ev": "std::mutex::try_lock",
+            "_ZNSt3__16thread4joinB11n240000qe23Ev": "std::thread::join / detach",
+        }
+        for symbol, name in cases.items():
+            entry = stdlib.find(symbol)
+            self.assertIsNotNone(entry, symbol)
+            assert entry is not None
+            self.assertEqual(entry.name, name, symbol)
+
+    def test_rvalue_qualified_member(self) -> None:
+        """`&&` 修飾のメンバ関数は N のあとに O が付く。"""
+        entry = stdlib.find("_ZNOSt3__18optionalIiEdeB11n240000qe23Ev")
+        self.assertIsNotNone(entry)
+        assert entry is not None
+        self.assertEqual(entry.name, "std::optional::operator*")
+
     def test_new_delete_variants(self) -> None:
         """整列指定と nothrow を取りこぼすと、解放漏れの検査が消えるか偽陽性が出る。"""
         for symbol in (

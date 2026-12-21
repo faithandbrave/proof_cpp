@@ -2650,8 +2650,24 @@ class Verifier:
         # ロックを保持したまま、待つ操作を呼んでいないか。他のスレッドはその
         # あいだロックを取れないので、待ち時間が呼び出し先の都合で決まる。
         if callee_spec.of_kind("blocking"):
+            # 待つあいだ手放されるロックは数えない。`condition_variable::wait` は
+            # 渡したロックを保持して呼ぶことが規格の事前条件なので
+            # （[thread.condition.condvar]/7）、これを数えると正しい用法が
+            # すべて誤りになる。
+            released = set()
+            for arg in args[1:]:
+                if not isinstance(arg.expr, Place):
+                    continue
+                owned = state.owns.get(arg.expr.cell)
+                if owned:
+                    released.add(owned)
+                guard = self.cells.get(arg.expr.cell)
+                if guard is not None:
+                    released.add(guard.name)
             holding = sorted(
-                name for name, kind in state.held.items() if kind.startswith("lock")
+                name
+                for name, kind in state.held.items()
+                if kind.startswith("lock") and name not in released
             )
             if holding:
                 self.require(

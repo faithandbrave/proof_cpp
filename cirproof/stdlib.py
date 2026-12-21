@@ -46,19 +46,27 @@ def _entry(
 
 # ロックを扱う型。`lock_guard` / `unique_lock` / `scoped_lock` は、構築で取得し
 # 破棄で解放する。CIR では構築が C1/C2、破棄が D0/D1/D2 として現れる。
-_LOCKABLE = r"(?:mutex|timed_mutex|shared_mutex|shared_timed_mutex)"
+# libc++ は多くのメンバ関数名に `B11n240000qe23` のような ABI タグを、関数名と
+# 引数列のあいだに入れる。末尾を `$` で固定するパターンは、これを飛ばさないと
+# 当たらない。
+_NS = r"St(?:\d+__[a-z0-9]+)?"
+_TAG = r"(?:B\d+[0-9a-z_]+)?"
+# const / volatile / 左辺値参照 / 右辺値参照の修飾。`&&` 修飾は O になる。
+_CV = r"[KVRO]*"
+
+_LOCKABLE = r"(?:mutex|timed_mutex|shared_mutex|shared_timed_mutex|__shared_mutex_base)"
 _RECURSIVE = r"(?:recursive_mutex|recursive_timed_mutex)"
 
 ENTRIES: list[StdEntry] = [
     # --- std::mutex とその仲間 --------------------------------------------
     _entry(
-        rf"^_ZNSt(?:\d+__[a-z0-9]+)?\d*{_LOCKABLE}4lockEv$",
+        rf"^_ZN{_NS}\d*{_LOCKABLE}4lock{_TAG}Ev$",
         "std::mutex::lock",
         [("acquires", "this")],
         "規格はこの呼び出しでロックを取得すると定めている",
     ),
     _entry(
-        rf"^_ZNSt(?:\d+__[a-z0-9]+)?\d*{_LOCKABLE}6unlockEv$",
+        rf"^_ZN{_NS}\d*{_LOCKABLE}6unlock{_TAG}Ev$",
         "std::mutex::unlock",
         [("releases", "this")],
         "規格は、呼び出し元がロックを保持していることを事前条件としている",
@@ -67,7 +75,7 @@ ENTRIES: list[StdEntry] = [
     # 同じスレッドが段を重ねて取得できる（[thread.mutex.recursive]/2）。
     # 取得した段数だけ unlock を呼ぶ必要がある。
     _entry(
-        rf"^_ZNSt(?:\d+__[a-z0-9]+)?\d*{_RECURSIVE}4lockEv$",
+        rf"^_ZN{_NS}\d*{_RECURSIVE}4lock{_TAG}Ev$",
         "std::recursive_mutex::lock",
         [("acquires", "this")],
         "同じスレッドが段を重ねて取得できる",
@@ -75,12 +83,57 @@ ENTRIES: list[StdEntry] = [
         "[再帰]",
     ),
     _entry(
-        rf"^_ZNSt(?:\d+__[a-z0-9]+)?\d*{_RECURSIVE}6unlockEv$",
+        rf"^_ZN{_NS}\d*{_RECURSIVE}6unlock{_TAG}Ev$",
         "std::recursive_mutex::unlock",
         [("releases", "this")],
         "取得した段数だけ呼ぶ必要がある",
         "",
         "[再帰]",
+    ),
+    # --- 共有ロック（読み取りロック）----------------------------------------
+    # [thread.sharedmutex.requirements]。複数のスレッドが同時に保持できるが、
+    # 同じスレッドが重ねて取るのは未定義動作。
+    _entry(
+        rf"^_ZN{_NS}\d*(?:shared_mutex|shared_timed_mutex|__shared_mutex_base)"
+        rf"11lock_shared{_TAG}Ev$",
+        "std::shared_mutex::lock_shared",
+        [("acquires", "this")],
+        "読み取りロックを取得する。解放は unlock_shared で行う",
+        "",
+        "[共有]",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*(?:shared_mutex|shared_timed_mutex|__shared_mutex_base)"
+        rf"13unlock_shared{_TAG}Ev$",
+        "std::shared_mutex::unlock_shared",
+        [("releases", "this")],
+        "規格は、呼び出し元が読み取りロックを保持していることを事前条件としている",
+        "",
+        "[共有]",
+    ),
+    # --- 取れたかどうかが戻り値で決まる操作 ----------------------------------
+    # try_lock は取得できたかどうかが分からないので、どちらの道も仮定できない。
+    # 黙って「取らなかった」ことにすると、続く unlock を誤って咎める。
+    _entry(
+        rf"^_ZN{_NS}\d*(?:{_LOCKABLE}|{_RECURSIVE}|unique_lockI.*E)"
+        rf"(?:8try_lock|12try_lock_for|14try_lock_until|15try_lock_shared){_TAG}",
+        "std::mutex::try_lock",
+        [],
+        "",
+        "",
+        "",
+        "try_lock は取得できたかどうかが戻り値で決まるため、まだ扱えない",
+    ),
+    # unique_lock::release は所有を外すだけで、ロックは解放しない
+    # （[thread.lock.unique.mod]）。解放したと記録すると、解放忘れを見逃す。
+    _entry(
+        rf"^_ZN{_NS}\d*unique_lockI.*E7release{_TAG}Ev$",
+        "std::unique_lock::release",
+        [],
+        "",
+        "",
+        "",
+        "release() はロックを解放せずに所有だけ外すため、まだ扱えない",
     ),
     # --- RAII のロックガード ------------------------------------------------
     # タグ付きの構築は意味が違うので、ふつうの構築より先に照合する。
@@ -234,7 +287,7 @@ ENTRIES: list[StdEntry] = [
         "指定の時間だけ眠る",
     ),
     _entry(
-        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*6thread4joinEv$",
+        rf"^_ZN{_NS}\d*6thread4join{_TAG}Ev$",
         "std::thread::join",
         [("releases", "this"), ("blocking", "true")],
         "対象のスレッドが終わるまで待つ",
@@ -242,16 +295,15 @@ ENTRIES: list[StdEntry] = [
         "[スレッド]",
     ),
     _entry(
-        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*18condition_variable4wait|"
-        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*18condition_variable9wait_for|"
-        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*18condition_variable11wait_until",
+        rf"^_ZN{_NS}\d*(?:18condition_variable|22condition_variable_any)"
+        rf"(?:4wait|9wait_for|11wait_until)",
         "std::condition_variable::wait",
         [("blocking", "true")],
         "通知が来るまで待つ。渡したロックは待っているあいだ手放される",
     ),
     _entry(
-        r"^_ZNKSt(?:\d+__[a-z0-9]+)?\d*6future4waitEv$|"
-        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*6future3getEv$",
+        rf"^_ZN{_CV}{_NS}\d*(?:future|shared_future|__basic_future)I.*E"
+        rf"(?:4wait|3get|8wait_for|10wait_until){_TAG}",
         "std::future::wait / get",
         [("blocking", "true")],
         "結果が用意されるまで待つ",
@@ -311,25 +363,25 @@ ENTRIES: list[StdEntry] = [
     # 値を持つかどうかを `engaged` という状態で表す。`operator*` は値を持たない
     # ときの動作が未定義で、`value()` は例外を投げる（こちらは定義された動作）。
     _entry(
-        r"^_ZN[KR]*St(?:\d+__[a-z0-9]+)?\d*(?:optional|expected|__optional_storage_base)I.*E(?:cvb|9has_value)",
+        rf"^_ZN{_CV}{_NS}\d*(?:optional|expected|__optional_storage_base)I.*E(?:cvb|9has_value)",
         "std::optional::has_value",
         [("returns", "engaged")],
         "値を持つかどうかを返す",
     ),
     _entry(
-        r"^_ZN[KR]*St(?:\d+__[a-z0-9]+)?\d*(?:optional|expected)I.*Ede",
+        rf"^_ZN{_CV}{_NS}\d*(?:optional|expected)I.*Ede",
         "std::optional::operator*",
         [("requires", "engaged this")],
         "値を持たないときの参照外しは未定義動作",
     ),
     _entry(
-        r"^_ZN[KR]*St(?:\d+__[a-z0-9]+)?\d*(?:optional|expected)I.*Ept",
+        rf"^_ZN{_CV}{_NS}\d*(?:optional|expected)I.*Ept",
         "std::optional::operator->",
         [("requires", "engaged this")],
         "値を持たないときの参照外しは未定義動作",
     ),
     _entry(
-        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*(?:optional|expected)I.*EC[12]Ev$",
+        rf"^_ZN{_NS}\d*(?:optional|expected)I.*EC[12]{_TAG}Ev$",
         "std::optional::optional()",
         [("clears", "engaged")],
         "値を持たない状態で構築する",
@@ -372,7 +424,7 @@ ENTRIES: list[StdEntry] = [
         "",
     ),
     _entry(
-        r"^_ZN[KR]*St(?:\d+__[a-z0-9]+)?\d*(?:optional|expected|__optional_storage_base)I.*E5value",
+        rf"^_ZN{_CV}{_NS}\d*(?:optional|expected|__optional_storage_base)I.*E5value",
         "std::optional::value",
         [("throws", "¬ engaged this")],
         "値を持たないときは std::bad_optional_access を投げる",

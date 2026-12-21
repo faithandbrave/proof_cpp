@@ -503,6 +503,10 @@ Matching is done on the mangled name by substring, which absorbs the spelling di
 | Subject | Contract |
 |---------|----------|
 | `std::mutex::lock` / `unlock` (including `shared_mutex` and friends) | Acquire and release; acquiring twice is self-deadlock |
+| `std::shared_mutex::lock_shared` / `unlock_shared` | A read lock, taken and released |
+| `std::mutex::try_lock` / `std::unique_lock::release` | Whether the lock was taken is decided by the return value, and release drops ownership without unlocking, so verification stops there |
+| `std::condition_variable::wait` | The lock passed in is released while waiting. Holding a different lock meanwhile is reported |
+| `std::future::wait` / `get` | Waits for the result |
 | `std::recursive_mutex` | May be acquired in levels, and needs one release per level |
 | `std::lock_guard` / `std::unique_lock` / `std::scoped_lock` | Acquire on construction, release on destruction; `defer_lock` takes nothing, `adopt_lock` inherits, `try_to_lock` is refused as unsupported |
 | `operator new` / `operator delete` | Acquire and release |

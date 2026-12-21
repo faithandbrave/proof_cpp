@@ -523,11 +523,15 @@ void free_int(int* p) frees(p);
 |------|------|
 | `std::mutex::lock` / `unlock`（`shared_mutex` などを含む） | 取得と解放。二重取得は自己デッドロック |
 | `std::recursive_mutex` | 段を重ねて取得でき、取得した段数だけ解放が要る |
+| `std::shared_mutex::lock_shared` / `unlock_shared` | 読み取りロックの取得と解放 |
+| `std::mutex::try_lock` / `std::unique_lock::release` | 取得できたかどうかが戻り値で決まる、あるいは所有だけ外すため、未対応として打ち切る |
 | `std::lock_guard` / `std::unique_lock` / `std::scoped_lock` | 構築で取得し、破棄で解放する。`defer_lock` は取らず、`adopt_lock` は引き継ぎ、`try_to_lock` は未対応として打ち切る |
 | `operator new` / `operator delete` | 確保と解放 |
 | `std::unique_ptr` | 受け取ったポインタを握り、破棄で解放する |
 | `std::optional` / `std::expected` | 値を持つかどうか。`operator*` は値があることが事前条件 |
 | `std::vector` / `array` / `span` / `string` | 要素数。`operator[]` は添字が範囲内、`front` / `back` / `pop_back` は空でないことが事前条件 |
+| `std::condition_variable::wait` | 渡したロックは待つあいだ手放される。別のロックを保持したまま待っていれば報告する |
+| `std::future::wait` / `get` | 結果が出るまで待つ |
 | `std::thread` | 構築で手に入れ、`join` / `detach` で手放す。どちらもせずに破棄すると `std::terminate` が呼ばれる |
 | `fopen` / `fclose` | 開いたファイルを閉じたか。`fopen` は失敗すると null を返す |
 | `malloc` / `calloc` / `free` | 確保と解放。失敗すると null を返す。`new` とは種別を分けてあるので取り違えも検出する |
