@@ -4718,7 +4718,26 @@ class Verifier:
             op = node.op
             if op in ("×", "∨", "→"):
                 lhs = self._to_bool(recur(node.lhs))
-                rhs = self._to_bool(recur(node.rhs))
+                # 右側が読めないときは、左側で話が尽きていないかを見る。C++ の
+                # 短絡評価と同じで、`p ≢ nullptr × *p > 0` のように「確かめて
+                # から使う」書き方をそのまま許すために要る。先に左を調べると
+                # 節ごとに求解が増えるので、読めなかったときだけ調べる。
+                # When the right side cannot be read, the left side may already
+                # settle the matter, as C++ short-circuits, so that
+                # `p ≢ nullptr × *p > 0` -- check first, then use -- can be
+                # written as it reads. The check runs only on failure, so that
+                # an ordinary clause costs no extra solving.
+                try:
+                    rhs = self._to_bool(recur(node.rhs))
+                except UnsupportedConstruct:
+                    # 右側が読めなかった。左側で話が尽きているなら、読む必要も
+                    # ない。求解を1回だけここで使う。
+                    if op == "∨":
+                        if not self._satisfiable([*state.pc, z3.Not(lhs)]):
+                            return lhs
+                    elif not self._satisfiable([*state.pc, lhs]):
+                        return lhs if op == "×" else z3.BoolVal(True)
+                    raise
                 if op == "×":
                     return z3.And(lhs, rhs)
                 if op == "∨":

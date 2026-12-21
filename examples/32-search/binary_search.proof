@@ -1,0 +1,24 @@
+-- 不変条件が区間を囲い、測度がその幅。幅は反復ごとに真に減るので必ず止まる。
+-- The invariant fences the interval and the measure is its width, which
+-- strictly decreases, so the loop finishes.
+fn binary_search (a : int*) (n : int) (key : int) -> int {
+    requires { a ≢ nullptr }
+    requires { 0 ≤ n × n ≤ 1000 × size a ≡ n }
+
+    invariant { 0 ≤ lo × lo ≤ hi × hi ≤ n }
+    decreases { hi - lo }
+
+    ensures { -1 ≤ result × result < n }
+}
+
+-- 同じ不変条件で、測度が減らない。
+-- The same invariant, with a measure that does not decrease.
+fn binary_search_stuck (a : int*) (n : int) (key : int) -> int {
+    requires { a ≢ nullptr }
+    requires { 0 ≤ n × n ≤ 1000 × size a ≡ n }
+
+    invariant { 0 ≤ lo × lo ≤ hi × hi ≤ n }
+    decreases { hi - lo }
+
+    ensures { -1 ≤ result × result < n }
+}

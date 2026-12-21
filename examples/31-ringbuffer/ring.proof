@@ -1,0 +1,33 @@
+-- 型の不変条件。公開する操作の入口で仮定し、出口で証明義務になる。
+-- The type invariant: assumed at the entry of each operation, an obligation at
+-- its exit.
+type Ring {
+    invariant { 0 < cap × cap ≤ 1000 }
+    invariant { 0 ≤ head × head < cap }
+    invariant { 0 ≤ len × len ≤ cap }
+    invariant { data ≢ nullptr × size data ≡ cap }
+}
+
+fn ring_size (r : Ring*) -> int {
+    requires { r ≢ nullptr }
+    ensures  { result ≡ r.len }
+}
+
+fn ring_full (r : Ring*) -> bool {
+    requires { r ≢ nullptr }
+    ensures  { result ≡ (r.len ≡ r.cap) }
+}
+
+fn ring_push (r : Ring*) (value : int) -> void {
+    requires { r ≢ nullptr × r.len < r.cap }
+    modifies { r }
+    modifies { *r.data }
+    ensures  { r.len ≡ old (r.len) + 1 }
+}
+
+fn ring_push_broken (r : Ring*) (value : int) -> void {
+    requires { r ≢ nullptr × r.len < r.cap }
+    modifies { r }
+    modifies { *r.data }
+    ensures  { r.len ≡ old (r.len) + 1 }
+}

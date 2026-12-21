@@ -759,8 +759,16 @@ def verify_file(
         return 2
 
     # 契約の書かれていない関数の効果を、本体から読み取って呼び出し側へ渡す。
+    # 検証する関数から（呼び出しをたどって）届く関数だけを読む。翻訳単位の全関数を
+    # 読むと、`--only` で 1 つに絞っても関数の数だけ記号実行が走る。
     inferred_names = infer_effect_specs(
-        module, env, specs_by_symbol, type_specs, unroll=unroll, timeout_ms=timeout_ms
+        module,
+        env,
+        specs_by_symbol,
+        type_specs,
+        unroll=unroll,
+        timeout_ms=timeout_ms,
+        reachable=reachable_symbols(module, [f.symbol for f, _ in targets]),
     )
     if inferred_names:
         print(
@@ -924,6 +932,35 @@ _EFFECT_SOURCES = {
 }
 
 
+def reachable_symbols(module: Module, roots: list[str]) -> set[str]:
+    """与えた関数から、呼び出しをたどって届く関数のマングル名。"""
+    calls: dict[str, set[str]] = {}
+    for symbol, func in module.funcs.items():
+        found: set[str] = set()
+
+        def walk(ops: list[Op], into: set[str] = found) -> None:
+            for op in ops:
+                if op.name == "cir.call":
+                    m = re.search(r'cir\.call\s+@("[^"]*"|[\w.$]+)\(', op.header)
+                    if m is not None:
+                        into.add(m.group(1).strip('"'))
+                for region in op.regions:
+                    walk(region.ops, into)
+
+        walk(func.body or [])
+        calls[symbol] = found
+
+    seen = set(roots)
+    queue = list(roots)
+    while queue:
+        current = queue.pop()
+        for callee in calls.get(current, ()):  # noqa: SIM118 - 既定値を使う
+            if callee not in seen:
+                seen.add(callee)
+                queue.append(callee)
+    return seen
+
+
 def infer_effect_specs(
     module: Module,
     env: Environment,
@@ -932,6 +969,7 @@ def infer_effect_specs(
     *,
     unroll: int,
     timeout_ms: int,
+    reachable: set[str] | None = None,
 ) -> set[str]:
     """契約の無い関数の効果を本体から読み取り、契約として登録する。
 
@@ -953,7 +991,10 @@ def infer_effect_specs(
     candidates = [
         (symbol, func)
         for symbol, func in module.funcs.items()
-        if func.body and not is_generated(symbol) and stdlib.find(symbol) is None
+        if func.body
+        and not is_generated(symbol)
+        and stdlib.find(symbol) is None
+        and (reachable is None or symbol in reachable)
     ]
     if not candidates:
         return set()
@@ -971,7 +1012,10 @@ def infer_effect_specs(
                 timeout_ms=timeout_ms,
             )
             try:
-                result = verifier.run_function(func, None)
+                # 契約があるなら渡す。渡さないと不変条件が使われず、ループを
+                # 展開しきれない関数で記号実行が膨れ上がる。ここで見るのは
+                # 効果だけで、立った証明義務は使わない。
+                result = verifier.run_function(func, specs.get(symbol))
             except Exception:  # noqa: BLE001 - 読み取れない関数は飛ばす
                 continue
             clauses = [

@@ -1,0 +1,16 @@
+-- 取りうる状態は 0 から 3 まで。遷移の前後でその囲いを越えない。
+-- The reachable states run from 0 to 3, and a transition never leaves that
+-- fence.
+fn step (s : int) (event : int) -> int {
+    requires { 0 ≤ s × s ≤ 3 }
+    ensures  { 0 ≤ result × result ≤ 3 }
+    -- 終端状態からは出ない。
+    -- The terminal state is never left.
+    ensures  { s ≡ 3 → result ≡ 3 }
+}
+
+fn step_broken (s : int) (event : int) -> int {
+    requires { 0 ≤ s × s ≤ 3 }
+    ensures  { 0 ≤ result × result ≤ 3 }
+    ensures  { s ≡ 3 → result ≡ 3 }
+}

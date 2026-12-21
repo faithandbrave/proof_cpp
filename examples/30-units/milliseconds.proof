@@ -1,0 +1,27 @@
+-- 事後条件が、変換の中身そのものを述べる。1000 倍を忘れた実装では成り立たない。
+-- The postcondition states the conversion itself, which the version that
+-- forgets the factor does not satisfy.
+fn to_milliseconds (seconds : int) -> int {
+    requires { 0 ≤ seconds × seconds ≤ 1000000 }
+    ensures  { result ≡ seconds * 1000 }
+}
+
+fn to_milliseconds_broken (seconds : int) -> int {
+    requires { 0 ≤ seconds × seconds ≤ 1000000 }
+    ensures  { result ≡ seconds * 1000 }
+}
+
+-- 受け取る側が、単位ごと範囲を宣言する。ミリ秒として 1 秒から 60 秒まで。
+-- The receiving side declares the range in its own unit: one to sixty seconds,
+-- counted in milliseconds.
+fn wait_for (timeout_ms : int) -> int {
+    requires { 1000 ≤ timeout_ms × timeout_ms ≤ 60000 }
+}
+
+fn wait_seconds (seconds : int) -> int {
+    requires { 1 ≤ seconds × seconds ≤ 60 }
+}
+
+fn wait_seconds_broken (seconds : int) -> int {
+    requires { 1 ≤ seconds × seconds ≤ 60 }
+}

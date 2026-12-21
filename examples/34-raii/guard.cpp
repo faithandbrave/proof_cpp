@@ -1,0 +1,48 @@
+// 自前の RAII ガード。
+// A hand-written RAII guard.
+//
+// 標準の `lock_guard` と同じことを、自分の型でも宣言できる。構築で資源を握り
+// (`owns`)、破棄でそれを手放す (`frees(owned)`) と書けば、どの経路でも手放す
+// ことを確かめられる。手で閉じる版は、途中で返る経路で閉じ忘れる。
+// The same thing `lock_guard` does can be declared for one's own type: taking
+// the resource in the constructor (`owns`) and releasing it in the destructor
+// (`frees(owned)`) is enough to check that every path releases it. The version
+// that closes by hand misses the early return.
+#include <cstdio>
+
+struct FileGuard {
+    std::FILE* f;
+
+    explicit FileGuard(std::FILE* handle) pre(arg1 != nullptr) owns(arg1) : f(handle) {}
+    ~FileGuard() frees(owned) { std::fclose(f); }
+};
+
+// ガードに預ける。途中で返っても、破棄で閉じられる。
+// Hands it to the guard. An early return still closes it.
+int with_guard(const char* path, int flag)
+{
+    std::FILE* f = std::fopen(path, "r");
+    if (f == nullptr) {
+        return -1;
+    }
+    FileGuard guard(f);
+    if (flag < 0) {
+        return -2;
+    }
+    return 0;
+}
+
+// 手で閉じている。途中で返る経路で閉じ忘れる。
+// Closes by hand, and the early return leaks.
+int by_hand(const char* path, int flag)
+{
+    std::FILE* f = std::fopen(path, "r");
+    if (f == nullptr) {
+        return -1;
+    }
+    if (flag < 0) {
+        return -2;
+    }
+    std::fclose(f);
+    return 0;
+}

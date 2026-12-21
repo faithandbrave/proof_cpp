@@ -1028,6 +1028,81 @@ CASES = [
         1,
         ["`Stack::push` の事前条件"],
     ),
+    # 単位の取り違え。
+    (
+        "30-units/milliseconds.cpp",
+        "c++17",
+        {"only": ["to_milliseconds", "wait_seconds"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "30-units/milliseconds.cpp",
+        "c++17",
+        {"only": ["to_milliseconds_broken", "wait_seconds_broken"]},
+        1,
+        ["事後条件 `result ≡ seconds * 1000`", "`wait_for` の事前条件"],
+    ),
+    # 固定長リングバッファ。巻き戻しを忘れると領域の外へ書く。
+    (
+        "31-ringbuffer/ring.cpp",
+        "c++17",
+        {"only": ["ring_size", "ring_full", "ring_push"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "31-ringbuffer/ring.cpp",
+        "c++17",
+        {"only": ["ring_push_broken"]},
+        1,
+        ["範囲外アクセス"],
+    ),
+    # 二分探索。止まることまで証明する。
+    (
+        "32-search/binary_search.cpp",
+        "c++17",
+        {"only": ["binary_search"]},
+        0,
+        ["全正当性"],
+    ),
+    (
+        "32-search/binary_search.cpp",
+        "c++17",
+        {"only": ["binary_search_stuck"]},
+        1,
+        ["測度 `hi - lo` が反復で減る"],
+    ),
+    # 状態機械。遷移が取りうる状態の囲いを出ない。
+    (
+        "33-state/transition.cpp",
+        "c++17",
+        {"only": ["step"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "33-state/transition.cpp",
+        "c++17",
+        {"only": ["step_broken"]},
+        1,
+        ["事後条件 `0 ≤ result × result ≤ 3`"],
+    ),
+    # 自前の RAII ガード。
+    (
+        "34-raii/guard.cpp",
+        "c++17",
+        {"only": ["with_guard", "FileGuard::FileGuard"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "34-raii/guard.cpp",
+        "c++17",
+        {"only": ["by_hand"], "check_all": True},
+        1,
+        ["資源の解放忘れ"],
+    ),
 ]
 
 
