@@ -222,6 +222,9 @@ _CLAUSE_KINDS = (
     "owns",
     "decreases",
     "modifies",
+    "sets",
+    "clears",
+    "returns",
 )
 
 
@@ -475,6 +478,9 @@ _CONTRACT_KINDS = {
     "owns": "owns",
     "decreases": "decreases",
     "modifies": "modifies",
+    "sets": "sets",
+    "clears": "clears",
+    "returns": "returns",
 }
 
 

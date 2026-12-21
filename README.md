@@ -338,6 +338,7 @@ implementations (libc++'s `std::__1`, ABI tags).
 | `std::lock_guard` / `std::unique_lock` / `std::scoped_lock` | Acquire on construction, release on destruction |
 | `operator new` / `operator delete` | Acquire and release |
 | `std::unique_ptr` | Takes the pointer it is given, releases it on destruction |
+| `std::optional` / `std::expected` | Whether a value is held; `operator*` requires that it is |
 
 This turns "RAII is safer than doing it by hand" into a proof. The two functions
 below, from `examples/08-stdlib/lock_guard.cpp`, have the same shape and
@@ -370,6 +371,23 @@ access after the release each come back as a counterexample.
 
 Destructor calls appear in ClangIR as `cir.cleanup.scope`, so symbolic execution
 can follow the fact that destruction happens along every path.
+
+For `std::optional`, whether a value is held is tracked as a state, and the
+result of `has_value` or `operator bool` is tied to it. Checking before
+dereferencing is proved; skipping the check, or getting it the wrong way round,
+produces a counterexample.
+
+```
+── function unchecked ──
+  [counterexample] precondition of the callee
+         `std::optional::operator*` requires `engaged this` to hold before the call
+         counterexample: o.engaged = false
+── function checked ──
+  → proved: no undefined behaviour, postconditions hold (partial correctness)
+```
+
+No precondition is placed on `value()`: throwing when no value is held is what
+the standard prescribes, not undefined behaviour.
 
 ## Requirements
 
@@ -648,6 +666,12 @@ written in both Japanese and English.
 |---------|---------|--------|
 | `lock_guard.cpp` | `std::mutex` and RAII | Hand-written `lock` / `unlock` leaks on one path; `lock_guard` does not |
 | `new_delete.cpp` | `new` and `delete` | Detects forgotten releases, double deletes and access after the release |
+
+### 09-optional
+
+| Example | Subject | Result |
+|---------|---------|--------|
+| `optional.cpp` | Whether a value is held | Detects a missing check, and a check the wrong way round |
 
 Regression tests:
 

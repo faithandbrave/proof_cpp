@@ -61,9 +61,14 @@ def null_place() -> Place:
 
 
 @dataclass(frozen=True)
+class Opaque:
+    """中身を追わない値。クラスや構造体を、場所としてだけ扱うときに使う。"""
+
+
+@dataclass(frozen=True)
 class Value:
     ty: Type
-    expr: object  # BitVecRef / BoolRef / Place
+    expr: object  # BitVecRef / BoolRef / Place / Opaque
 
 
 @dataclass
@@ -127,6 +132,8 @@ class State:
     held: dict[str, str] = field(default_factory=dict)
     # RAII の所有関係。ガードオブジェクトの記憶域 -> 握っている資源の名前
     owns: dict[int, str] = field(default_factory=dict)
+    # オブジェクトの状態。(記憶域, 状態名) -> その状態が成り立つか
+    flags: dict[tuple[int, str], z3.BoolRef] = field(default_factory=dict)
     status: str = "run"  # run / return / break / continue
     retval: Value | None = None
 
@@ -141,6 +148,7 @@ class State:
             dead=set(self.dead),
             held=dict(self.held),
             owns=dict(self.owns),
+            flags=dict(self.flags),
             status=self.status,
             retval=self.retval,
         )
@@ -293,18 +301,34 @@ class Verifier:
         state.init[cell] = z3.K(IDX, z3.BoolVal(initialized))
 
     def load_mem(self, state: State, place: Place, ty: Type) -> Value:
-        cell = self.cells[place.cell]
+        if place.cell not in state.data:
+            return Value(ty, Opaque())
         raw = z3.Select(state.data[place.cell], place.offset)
         if isinstance(ty, BoolType):
             return Value(ty, raw != 0)
         return Value(ty, raw)
 
     def store_mem(self, state: State, place: Place, value: Value) -> None:
+        if isinstance(value.expr, Opaque) or place.cell not in state.data:
+            # 中身を追わない値。初期化されたことだけを覚えておく。
+            state.init[place.cell] = z3.Store(
+                state.init[place.cell], place.offset, z3.BoolVal(True)
+            )
+            return
         raw = value.expr
         if isinstance(value.ty, BoolType):
             raw = z3.If(raw, z3.BitVecVal(1, 8), z3.BitVecVal(0, 8))
         state.data[place.cell] = z3.Store(state.data[place.cell], place.offset, raw)
         state.init[place.cell] = z3.Store(state.init[place.cell], place.offset, z3.BoolVal(True))
+
+    def object_flag(self, state: State, cell: int, name: str) -> z3.BoolRef:
+        """オブジェクトの状態を表す真偽値。初めて参照したときは未知とする。"""
+        key = (cell, name)
+        if key not in state.flags:
+            label = self.cells[cell].name if cell in self.cells else str(cell)
+            # 反例に出すので、読める名前にしておく（末尾の番号は表示で落とす）。
+            state.flags[key] = z3.Bool(f"flag.{label}.{name}#{cell}")
+        return state.flags[key]
 
     def reset_storage(self, state: State, place: Place) -> None:
         """記憶域の内容を未知の値に戻す。呼び出し先が書き換えた場合に使う。"""
@@ -435,6 +459,9 @@ class Verifier:
                 state.vals[ssa] = Value(ty, z3.Bool(f"{pname}"))
             elif isinstance(ty, PtrType):
                 pointer_params.append((ssa, ty, pname))
+            elif isinstance(ty, (OpaqueType, ArrayType)):
+                # クラスや構造体。中身は追わず、場所としてだけ扱う。
+                state.vals[ssa] = Value(ty, Opaque())
             else:
                 raise UnsupportedConstruct(f"引数の型 {ty} には対応していない")
 
@@ -1066,6 +1093,22 @@ class Verifier:
     def op_cir_get_element(self, op: Op, state: State):
         return self.op_cir_ptr_stride(op, state)
 
+    def op_cir_base_class_addr(self, op: Op, state: State):
+        """基底クラスの部分オブジェクトを指すポインタ。
+
+        中身は追わないので、同じ記憶域を指すものとして扱う。オブジェクトの状態
+        （`std::optional` が値を持つか、など）は記憶域に紐づくため、基底を経由
+        した呼び出しでも同じ状態が見える。
+        """
+        value = self.value_of(state, op.operands[0])
+        m = re.search(r"->\s*(!cir\.ptr<.*>)\s*$", op.header.strip())
+        ty = self.ty(m.group(1)) if m else value.ty
+        state.vals[op.results[0]] = Value(ty, value.expr)
+        return None
+
+    def op_cir_derived_class_addr(self, op: Op, state: State):
+        return self.op_cir_base_class_addr(op, state)
+
     # ---- グローバル変数 --------------------------------------------------
 
     def _collect_globals(self, ops: list[Op]) -> list[tuple[str, str]]:
@@ -1195,6 +1238,23 @@ class Verifier:
                 )
                 continue
             del state.held[target]
+
+        # オブジェクトの状態を書き換える（std::optional が値を持つかなど）。
+        for kind, value in (("sets", True), ("clears", False)):
+            for clause in callee_spec.of_kind(kind):
+                if not isinstance(clause.expr, spec_mod.Ref):
+                    continue
+                if args and isinstance(args[0].expr, Place):
+                    state.flags[(args[0].expr.cell, clause.expr.name)] = z3.BoolVal(value)
+
+        # 戻り値が、その状態そのものを表す（has_value など）。
+        for clause in callee_spec.of_kind("returns"):
+            if not isinstance(clause.expr, spec_mod.Ref) or result is None:
+                continue
+            if not (args and isinstance(args[0].expr, Place)):
+                continue
+            flag = self.object_flag(state, args[0].expr.cell, clause.expr.name)
+            state.pc.append(self.as_bool(result) == flag)
 
         # RAII のガードが資源を握る。デストラクタはここに記録した名前を解放する。
         for clause in callee_spec.of_kind("owns"):
@@ -1403,7 +1463,7 @@ class Verifier:
                     self.cells[cell].heap = True
                 result = Value(ret_ty, Place(cell, _zero_offset()))
             else:
-                raise UnsupportedConstruct(f"`{symbol}` の戻り値の型 {ret_ty} には対応していない")
+                result = Value(ret_ty, Opaque())
             state.vals[op.results[0]] = result
 
         if callee_spec is None:
@@ -1476,13 +1536,20 @@ class Verifier:
         args: list[Value],
     ) -> dict[str, Value]:
         """呼び出し先の仮引数名と実引数を対応づける。"""
+        if args:
+            # メンバ関数の契約では `this` でレシーバを指せる。
+            base = {"this": args[0]}
+        else:
+            base = {}
         names = [n for n in callee_spec.param_names if n]
         if len(names) < len(args) and callee is not None:
             inferred = self._infer_param_names(callee)
             names = [inferred.get(ssa, f"arg{i}") for i, (ssa, _) in enumerate(callee.params)]
         if len(names) < len(args):
+            if base:
+                return base
             raise UnsupportedConstruct(f"`{symbol}` の仮引数名が分からないため契約を適用できない")
-        return {name: value for name, value in zip(names, args)}
+        return {**base, **{name: value for name, value in zip(names, args)}}
 
     # ---- ループ ----------------------------------------------------------
 
@@ -1821,6 +1888,11 @@ class Verifier:
                 return z3.If(a < b, a, b) if node.name == "min" else z3.If(a < b, b, a)
             if node.name == "cond" and len(args) == 3:
                 return z3.If(self._to_bool(args[0]), args[1], args[2])
+            if len(node.args) == 1:
+                # `engaged this` のように、オブジェクトの状態を問う述語。
+                target = recur(node.args[0])
+                if isinstance(target, Value) and isinstance(target.expr, Place):
+                    return self.object_flag(state, target.expr.cell, node.name)
             raise UnsupportedConstruct(f"仕様で未対応の関数 `{node.name}`")
 
         raise UnsupportedConstruct(f"仕様で未対応の式 {node}")

@@ -165,6 +165,21 @@ CASES = [
         ],
     ),
     ("08-stdlib/new_delete.cpp", "c++17", {"only": ["balanced"], "check_all": True}, 0, ["証明できた"]),
+    # std::optional の有効性。
+    (
+        "09-optional/optional.cpp",
+        "c++17",
+        {"only": ["checked", "checked_with_has_value"], "check_all": True},
+        0,
+        ["std::optional::has_value", "証明できた"],
+    ),
+    (
+        "09-optional/optional.cpp",
+        "c++17",
+        {"only": ["unchecked", "inverted"], "check_all": True},
+        1,
+        ["`engaged this` を呼び出し前に満たす", "o.engaged = 偽"],
+    ),
     # 契約なしの未定義動作検査。
     (
         "01-integer/undefined_behavior.cpp",

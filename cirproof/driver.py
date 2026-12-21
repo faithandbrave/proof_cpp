@@ -158,13 +158,19 @@ def format_model(model: z3.ModelRef) -> str:
     items = []
     for decl in sorted(model.decls(), key=lambda d: d.name()):
         name = decl.name()
+        if name.startswith("flag."):
+            body = name[len("flag.") :].split("#")[0]
+            items.append(f"{body} = {'真' if z3.is_true(model[decl]) else '偽'}")
+            continue
         if name.startswith("null."):
             if z3.is_true(model[decl]):
                 items.append(f"{name[len('null.'):]} = nullptr")
             continue
         if name.startswith("call."):
             # 外部関数の戻り値（＝外部から来た値）は反例として意味があるので出す。
-            name = demangle(name[len("call.") :].split("!")[0]) + "() の戻り値"
+            symbol = name[len("call.") :].split("!")[0]
+            entry = stdlib.find(symbol)
+            name = (entry.name if entry else demangle(symbol)) + "() の戻り値"
         elif name.startswith("mem.") or name.startswith("loop") or "!" in name:
             continue
         value = model[decl]

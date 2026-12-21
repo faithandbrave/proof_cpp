@@ -107,6 +107,45 @@ ENTRIES: list[StdEntry] = [
         [("frees", "owned")],
         "",
     ),
+    # --- std::optional / std::expected の有効性 -----------------------------
+    # 値を持つかどうかを `engaged` という状態で表す。`operator*` は値を持たない
+    # ときの動作が未定義で、`value()` は例外を投げる（こちらは定義された動作）。
+    _entry(
+        r"^_ZN[KR]*St(?:3__1)?\d*(?:optional|expected|__optional_storage_base)I.*E(?:cvb|9has_value)",
+        "std::optional::has_value",
+        [("returns", "engaged")],
+        "値を持つかどうかを返す",
+    ),
+    _entry(
+        r"^_ZN[KR]*St(?:3__1)?\d*(?:optional|expected)I.*Ede",
+        "std::optional::operator*",
+        [("requires", "engaged this")],
+        "値を持たないときの参照外しは未定義動作",
+    ),
+    _entry(
+        r"^_ZN[KR]*St(?:3__1)?\d*(?:optional|expected)I.*Ept",
+        "std::optional::operator->",
+        [("requires", "engaged this")],
+        "値を持たないときの参照外しは未定義動作",
+    ),
+    _entry(
+        r"^_ZNSt(?:3__1)?\d*(?:optional|expected)I.*EC[12]Ev$",
+        "std::optional::optional()",
+        [("clears", "engaged")],
+        "値を持たない状態で構築する",
+    ),
+    _entry(
+        r"^_ZNSt(?:3__1)?\d*optionalI.*E5resetEv",
+        "std::optional::reset",
+        [("clears", "engaged")],
+        "",
+    ),
+    _entry(
+        r"^_ZNSt(?:3__1)?\d*optionalI.*E7emplace",
+        "std::optional::emplace",
+        [("sets", "engaged")],
+        "",
+    ),
 ]
 
 

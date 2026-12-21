@@ -318,6 +318,7 @@ void free_int(int* p) frees(p);
 | `std::lock_guard` / `std::unique_lock` / `std::scoped_lock` | 構築で取得し、破棄で解放する |
 | `operator new` / `operator delete` | 確保と解放 |
 | `std::unique_ptr` | 受け取ったポインタを握り、破棄で解放する |
+| `std::optional` / `std::expected` | 値を持つかどうか。`operator*` は値があることが事前条件 |
 
 これにより、RAII を使うと手書きより安全だということが証明の形で出る。
 `examples/08-stdlib/lock_guard.cpp` の次の2つは、同じ構造で結果が分かれる。
@@ -348,6 +349,22 @@ void manual_early_return(int x)         // → 反例: x = -1
 
 デストラクタの呼び出しは ClangIR に `cir.cleanup.scope` として現れるので、
 どの経路を通っても破棄が走ることを、記号実行がそのまま追える。
+
+`std::optional` では「値を持つか」を状態として追う。`has_value` や
+`operator bool` の戻り値をその状態と結びつけるので、判定してから参照外しして
+いれば証明でき、判定を省いたり向きを取り違えたりすると反例が出る。
+
+```
+── 関数 unchecked ──
+  [反例] 呼び出し先の事前条件
+         `std::optional::operator*` の事前条件 `engaged this` を呼び出し前に満たす
+         反例: o.engaged = 偽
+── 関数 checked ──
+  → 証明できた: 未定義動作が起きず、事後条件を満たす（部分正当性）
+```
+
+なお `value()` には事前条件を課していない。値を持たないときに例外を投げるのは
+規格が定めた動作であり、未定義動作ではないためである。
 
 ## 必要なもの
 
@@ -616,6 +633,12 @@ size_t の幅        : 64 bit
 |----|------|------|
 | `lock_guard.cpp` | `std::mutex` と RAII | 手書きの `lock` / `unlock` は経路で漏れ、`lock_guard` は漏れない |
 | `new_delete.cpp` | `new` と `delete` | 解放忘れ・二重解放・解放後のアクセスを検出 |
+
+### 09-optional — `std::optional`
+
+| 例 | 内容 | 結果 |
+|----|------|------|
+| `optional.cpp` | 値の有無 | 判定を省いた場合と、向きを取り違えた場合を検出 |
 
 回帰テスト:
 
