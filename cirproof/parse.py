@@ -98,8 +98,9 @@ _RESULT_RE = re.compile(r"^((?:%[\w.]+\s*,\s*)*%[\w.]+)\s*=\s*(.*)$")
 _OPNAME_RE = re.compile(r"^([a-z_][\w.]*)")
 _REGION_LABELS = {
     "cond", "body", "step", "else", "true", "false", "then", "do", "while",
-    # cir.cleanup.scope の後始末リージョン。all は常に、eh は例外時だけ走る。
-    "all", "eh",
+    # cir.cleanup.scope の後始末リージョン。all と normal は常に走り、eh は
+    # 例外が飛んだときだけ走る。`delete[]` の解放呼び出しは normal に入る。
+    "all", "normal", "eh",
 }
 
 

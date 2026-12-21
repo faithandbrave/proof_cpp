@@ -782,7 +782,9 @@ class Verifier:
             for cell in self.with_members(touched):
                 state.derived.pop(cell, None)
 
-    def check_access(self, state: State, place: Place, op: Op, what: str) -> bool:
+    def check_access(
+        self, state: State, place: Place, op: Op, what: str, *, writing: bool = False
+    ) -> bool:
         """参照外しできる場所かを検査する。続行してよければ True。"""
         if place.origin is not None and place.version is not None:
             # 取り出したあとに元が変更されていないか。
@@ -800,15 +802,31 @@ class Verifier:
             )
         if not place.is_null and place.cell in self.cells:
             cell = self.cells[place.cell]
-            if cell.guarded_by is not None and cell.guarded_by not in state.held:
-                self.require(
-                    state,
-                    z3.BoolVal(False),
-                    "unguarded-access",
-                    f"`{cell.name}` は `{cell.guarded_name or cell.guarded_by}` が"
-                    f"守っているが、ロックを保持しないまま{what}している",
-                    op.header.strip(),
-                )
+            if cell.guarded_by is not None:
+                holding = state.held.get(cell.guarded_by, "")
+                lock_name = cell.guarded_name or cell.guarded_by
+                if not holding.startswith("lock"):
+                    self.require(
+                        state,
+                        z3.BoolVal(False),
+                        "unguarded-access",
+                        f"`{cell.name}` は `{lock_name}` が"
+                        f"守っているが、ロックを保持しないまま{what}している",
+                        op.header.strip(),
+                    )
+                elif writing and holding == "lock[共有]":
+                    # 読み取りロックでは書き込みを守れない。ほかのスレッドも
+                    # 同時に読み取りロックを取れるので、読み手と競合する
+                    # （[thread.sharedmutex.requirements]/3）。
+                    self.require(
+                        state,
+                        z3.BoolVal(False),
+                        "unguarded-access",
+                        f"`{cell.name}` へ書き込んでいるが、`{lock_name}` を"
+                        "読み取りロックでしか保持していない。書き込みには"
+                        "排他ロックが要る",
+                        op.header.strip(),
+                    )
         if place.is_null:
             self.require(
                 state,
@@ -1303,7 +1321,7 @@ class Verifier:
         ptr = self.value_of(state, op.operands[1])
         assert isinstance(ptr.expr, Place)
         place = ptr.expr
-        if not self.check_access(state, place, op, "書き込み"):
+        if not self.check_access(state, place, op, "書き込み", writing=True):
             return None
         self.check_bounds(state, place, op)
 
@@ -1643,7 +1661,9 @@ class Verifier:
         self.stdlib_used.append(name)
         # null・寿命・範囲は、ふつうのアクセスと同じ検査にかける。
         for place, role in ((dst.expr, "コピー先"), (src.expr, "コピー元")):
-            if not self.check_access(state, place, op, f"{name} の{role}"):
+            if not self.check_access(
+                state, place, op, f"{name} の{role}", writing=(role == "コピー先")
+            ):
                 return None
         if not overlap_allowed:
             bytes_ = self._to_offset(self._value_to_bv(count))
@@ -2162,6 +2182,16 @@ class Verifier:
             )
             return None
 
+        if kind == "ptr_to_bool":
+            # `if (p)` の形。null 検査のいちばん普通の書き方なので、これが
+            # 通らないと「null を弾いてから使う」コードが検証できない。
+            if not isinstance(value.expr, Place):
+                raise UnsupportedConstruct("真偽値へ変換する先がポインタでない")
+            state.vals[op.results[0]] = Value(
+                BoolType(), z3.BoolVal(not value.expr.is_null)
+            )
+            return None
+
         if kind == "int_to_bool":
             state.vals[op.results[0]] = Value(BoolType(), value.expr != 0)
             return None
@@ -2255,7 +2285,9 @@ class Verifier:
         初期値が読めればそのまま写し、読めなければ中身を未知にして初期化済みと
         だけ記録する（安全側）。
         """
-        m = re.search(r"cir\.copy\s+(%[\w.]+)\s+to\s+(%[\w.]+)", op.header)
+        m = re.search(
+            r"cir\.copy\s+(%[\w.]+)(?:\s+align\(\d+\))?\s+to\s+(%[\w.]+)", op.header
+        )
         if m is None:
             raise UnsupportedConstruct(f"読み取れない copy: {op.header.strip()}")
         source = self.value_of(state, m.group(1))
@@ -2355,6 +2387,15 @@ class Verifier:
             raise UnsupportedConstruct(f"メンバの型が読めない: {op.header.strip()}")
 
         base = self.value_of(state, op.operands[0])
+        if "union<" in str(base.ty):
+            # 共用体はメンバが記憶域を共有する。メンバごとに別の記憶域として
+            # 扱うと、非アクティブなメンバを読んだときに前に書いた値が残って
+            # いることになり、成り立たないことを証明してしまう。型の別名を
+            # 展開した綴りで見ないと、`!rec_U` のままでは判別できない。
+            raise UnsupportedConstruct(
+                "共用体のメンバへのアクセスには対応していない"
+                "（非アクティブなメンバの読み出しを区別できないため）"
+            )
         if not isinstance(base.expr, Place):
             raise UnsupportedConstruct("メンバを取り出す先がオブジェクトでない")
         if not self.check_access(state, base.expr, op, "メンバへのアクセス"):
@@ -3094,9 +3135,11 @@ class Verifier:
         実行し、元の終了状態に戻す。
         """
         body = op.region(0)
-        # `cleanup all` は常に走る。`cleanup eh` は例外が飛んだときだけなので、
-        # 例外を追跡していない現状では実行しない。
-        cleanup = op.region("all")
+        # `cleanup all` と `cleanup normal` は常に走る。`cleanup eh` は例外が
+        # 飛んだときだけなので、例外を追跡していない現状では実行しない。
+        # `delete[]` の解放呼び出しは normal のほうに入るので、これを歩かないと
+        # 正しく解放しているコードが解放漏れに見える。
+        cleanup = op.region("all") or op.region("normal")
 
         out: list[State] = []
         for st in self.exec_ops(body, [state]):
