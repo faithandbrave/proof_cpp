@@ -221,6 +221,7 @@ class Verifier:
         default_unroll: int = 8,
         specs: dict[str, spec_mod.FunctionSpec] | None = None,
         check_nan: bool = False,
+        timeout_ms: int = 10000,
     ):
         self.module = module
         self.env = env
@@ -228,6 +229,9 @@ class Verifier:
         self.default_unroll = default_unroll
         # 浮動小数点の結果が NaN や無限大にならないことも確かめるか。
         self._check_nan = check_nan
+        self.timeout_ms = timeout_ms
+        # パス条件の到達可能性の判定結果を覚えておく。
+        self._sat_cache: dict[str, bool] = {}
         # 呼び出し先の契約。呼び出し側では、事前条件を証明義務に、事後条件を
         # 仮定に変える（モジュラ検証）。
         self.specs: dict[str, spec_mod.FunctionSpec] = specs or {}
@@ -327,6 +331,59 @@ class Verifier:
         self.obligations.append(
             Obligation(kind=kind, message=message, condition=condition, path=state.path, detail=detail)
         )
+
+    @staticmethod
+    def _used_pointer_params(func: Func) -> set[str]:
+        """本体で実際に使われるポインタ引数の SSA 名。
+
+        触れもしない引数について null のパスを作ると、パスの数だけが増えて何も
+        得られない。引数は一度 alloca に入ってから読み出されるので、そこを辿る。
+        """
+        alloca_of: dict[str, str] = {}  # alloca の SSA -> 引数の SSA
+        loaded: dict[str, str] = {}  # 読み出した値の SSA -> 引数の SSA
+        used: set[str] = set()
+        touching = {
+            "cir.load",
+            "cir.store",
+            "cir.get_member",
+            "cir.ptr_stride",
+            "cir.get_element",
+            "cir.cmp",
+            "cir.call",
+            "cir.copy",
+            "cir.base_class_addr",
+            "cir.cast",
+        }
+
+        def walk(ops: list[Op]) -> None:
+            for op in ops:
+                if (
+                    op.name == "cir.store"
+                    and len(op.operands) >= 2
+                    and op.operands[0].startswith("%arg")
+                ):
+                    alloca_of[op.operands[1]] = op.operands[0]
+                elif (
+                    op.name == "cir.load"
+                    and op.operands
+                    and op.operands[0] in alloca_of
+                    and op.results
+                ):
+                    loaded[op.results[0]] = alloca_of[op.operands[0]]
+                    for region in op.regions:
+                        walk(region.ops)
+                    continue
+                if op.name in touching:
+                    for operand in op.operands:
+                        if operand in loaded:
+                            used.add(loaded[operand])
+                        elif operand.startswith("%arg"):
+                            used.add(operand)
+                for region in op.regions:
+                    walk(region.ops)
+
+        walk(func.body)
+        return used
 
     @staticmethod
     def _infer_param_names(func: Func) -> dict[str, str]:
@@ -631,6 +688,7 @@ class Verifier:
         self.loop_count = 0
         self.loops_with_measure = 0
         self.gaps = []
+        self._sat_cache = {}
         self.current_symbol = func.symbol
         self.entry_measures = []
         self.recursive_calls = 0
@@ -713,6 +771,7 @@ class Verifier:
         # null の場合に分けて、どちらでも問題が起きないことを確かめる。
         # 事前条件に `p != nullptr` と書けば、null のパスはそこで落ちる。
         # 参照からできた引数には llvm.nonnull が付くので、その場合は分けない。
+        used_pointers = self._used_pointer_params(func)
         states = [state]
         for ssa, ty, pname in pointer_params:
             branched: list[State] = []
@@ -722,7 +781,8 @@ class Verifier:
                 valid.vals[ssa] = Value(ty, Place(param_cells[ssa], _zero_offset()))
                 branched.append(valid)
 
-                if ssa in func.nonnull_params:
+                if ssa in func.nonnull_params or ssa not in used_pointers:
+                    # 参照もされない引数で場合分けしても、得られるものがない。
                     continue
 
                 as_null = st.fork()
@@ -2925,10 +2985,36 @@ class Verifier:
     # -- 充足可能性の簡易判定 ----------------------------------------------
 
     def _satisfiable(self, constraints: list) -> bool:
+        """そのパス条件を満たす入力があるか。
+
+        分岐のたびに呼ぶので、まず簡約で片が付くかを見る（展開後の条件は定数に
+        なることが多い）。残ったものは結果を覚えておき、同じ条件を解き直さない。
+        判定できなかった場合は到達可能として扱い、その旨を記録する。
+        """
+        if not constraints:
+            return True
+        combined = z3.simplify(z3.And(*constraints))
+        if z3.is_true(combined):
+            return True
+        if z3.is_false(combined):
+            return False
+
+        key = combined.sexpr()
+        cached = self._sat_cache.get(key)
+        if cached is not None:
+            return cached
+
         solver = z3.Solver()
-        solver.set("timeout", 5000)
-        solver.add(*constraints)
-        return solver.check() != z3.unsat
+        solver.set("timeout", self.timeout_ms)
+        solver.add(combined)
+        outcome = solver.check()
+        if outcome == z3.unknown:
+            self.gaps.append(
+                "パスに到達できるかどうかを判定できなかった（解答時間が尽きた）"
+            )
+        result = outcome != z3.unsat
+        self._sat_cache[key] = result
+        return result
 
     # -- 仕様の式を Z3 式に変換 --------------------------------------------
 

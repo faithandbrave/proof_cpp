@@ -477,7 +477,12 @@ def verify_function(
     print(f"── 関数 {label}  [{func.symbol}] " + "─" * max(0, 46 - len(label) - len(func.symbol)))
 
     verifier = Verifier(
-        module, env, default_unroll=unroll, specs=specs, check_nan=check_nan
+        module,
+        env,
+        default_unroll=unroll,
+        specs=specs,
+        check_nan=check_nan,
+        timeout_ms=timeout_ms,
     )
     try:
         result = verifier.run_function(func, fspec)
@@ -509,7 +514,21 @@ def verify_function(
     else:
         print("  契約なし（未定義動作の検査のみ）")
 
-    results = [solve(ob, timeout_ms) for ob in result.obligations]
+    # 同じ条件の義務は一度だけ解く。ループを展開すると同じものが何十件も並ぶ。
+    solved: dict[tuple, CheckResult] = {}
+    results: list[CheckResult] = []
+    for obligation in result.obligations:
+        key = (
+            obligation.kind,
+            obligation.message,
+            obligation.condition.sexpr() if hasattr(obligation.condition, "sexpr") else str(obligation.condition),
+            obligation.path.sexpr() if hasattr(obligation.path, "sexpr") else str(obligation.path),
+        )
+        found = solved.get(key)
+        if found is None:
+            found = solve(obligation, timeout_ms)
+            solved[key] = found
+        results.append(found)
 
     # 同じ内容の義務をまとめて表示する。
     proved = [r for r in results if r.status == "proved"]
