@@ -19,6 +19,109 @@ CLANG = DEFAULT_CLANG
 
 # (ソース, 言語バージョン, 追加引数, 期待する終了コード, 出力に含まれるべき文字列)
 CASES = [
+    # 浮動小数点は、同じプロセスで式が溜まると求解が遅くなるので先に回す。
+    # 浮動小数点が NaN にならないこと。
+    (
+        "14-float/nan.cpp",
+        "c++17",
+        {"only": ["divide_guarded", "product", "is_nan"], "timeout_ms": 180000},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "14-float/nan.cpp",
+        "c++17",
+        {"only": ["divide", "difference"], "timeout_ms": 180000},
+        1,
+        ["事後条件 `¬ isnan result`"],
+    ),
+    (
+        "14-float/nan.cpp",
+        "c++17",
+        {"only": ["difference"], "check_nan": True, "check_all": True, "timeout_ms": 180000},
+        1,
+        ["浮動小数点の減算の結果が NaN になる", "∞"],
+    ),
+    # 例外を投げないと宣言した関数。
+    (
+        "15-exception/noexcept.cpp",
+        "c++17",
+        {"only": ["checked_value", "checked_at"]},
+        0,
+        ["証明できた"],
+    ),
+    # try の catch 節は検証が届かないので、証明しきれていないと報告する。
+    (
+        "15-exception/noexcept.cpp",
+        "c++17",
+        {"only": ["caught_value"]},
+        1,
+        ["catch 節の中は検証していない", "証明しきれていない"],
+    ),
+    (
+        "15-exception/noexcept.cpp",
+        "c++17",
+        {"only": ["unchecked_value", "unchecked_at"]},
+        1,
+        [
+            "投げないと宣言した関数から例外が出ていく",
+            "`std::optional::value` が例外を投げる条件",
+            "`std::vector::at` が例外を投げる条件",
+        ],
+    ),
+    # 構造体のメンバごとの追跡。
+    (
+        "16-struct/member.cpp",
+        "c++17",
+        {"only": ["fully_initialised", "from_reference"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "16-struct/member.cpp",
+        "c++17",
+        {"only": ["partly_initialised", "member_of_local"], "check_all": True},
+        1,
+        ["不定値の読み出し", "ポインタを返している"],
+    ),
+    # ポインタで渡された領域の境界。
+    ("17-buffer/bounds.cpp", "c++17", {"only": ["checked", "fill"]}, 0, ["全正当性"]),
+    (
+        "17-buffer/bounds.cpp",
+        "c++17",
+        {"only": ["unchecked", "fill_off_by_one"]},
+        1,
+        ["範囲外アクセス（要素数 契約の `size`）", "a.size = 0"],
+    ),
+    # C の確保関数は null を返しうる。
+    ("18-cmemory/malloc.cpp", "c++17", {"only": ["checked"]}, 0, ["証明できた"]),
+    (
+        "18-cmemory/malloc.cpp",
+        "c++17",
+        {"only": ["unchecked", "leaked_on_error", "mismatched"]},
+        1,
+        [
+            "null ポインタの参照外し",
+            "malloc() の戻り値 = nullptr",
+            "確保した記憶域を解放しないまま",
+            "確保と解放の対応が違う",
+        ],
+    ),
+    # switch 文。
+    (
+        "19-switch/dispatch.cpp",
+        "c++17",
+        {"only": ["with_default", "falls_through"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "19-switch/dispatch.cpp",
+        "c++17",
+        {"only": ["without_default"], "check_all": True},
+        1,
+        ["0 による除算"],
+    ),
     ("01-integer/add.cpp", "c++17", {}, 0, ["証明できた"]),
     ("01-integer/abs.cpp", "c++17", {}, 0, ["証明できた"]),
     ("01-integer/max2.cpp", "c++17", {}, 0, ["証明できた"]),
@@ -354,108 +457,6 @@ CASES = [
         {"only": ["dangling_reference", "front_then_clear"]},
         1,
         ["無効になった参照・イテレータの使用", "そのあと `v` が変更されている"],
-    ),
-    # 浮動小数点が NaN にならないこと。
-    (
-        "14-float/nan.cpp",
-        "c++17",
-        {"only": ["divide_guarded", "product", "is_nan"], "timeout_ms": 180000},
-        0,
-        ["証明できた"],
-    ),
-    (
-        "14-float/nan.cpp",
-        "c++17",
-        {"only": ["divide", "difference"], "timeout_ms": 180000},
-        1,
-        ["事後条件 `¬ isnan result`"],
-    ),
-    (
-        "14-float/nan.cpp",
-        "c++17",
-        {"only": ["difference"], "check_nan": True, "check_all": True, "timeout_ms": 180000},
-        1,
-        ["浮動小数点の減算の結果が NaN になる", "∞"],
-    ),
-    # 例外を投げないと宣言した関数。
-    (
-        "15-exception/noexcept.cpp",
-        "c++17",
-        {"only": ["checked_value", "checked_at"]},
-        0,
-        ["証明できた"],
-    ),
-    # try の catch 節は検証が届かないので、証明しきれていないと報告する。
-    (
-        "15-exception/noexcept.cpp",
-        "c++17",
-        {"only": ["caught_value"]},
-        1,
-        ["catch 節の中は検証していない", "証明しきれていない"],
-    ),
-    (
-        "15-exception/noexcept.cpp",
-        "c++17",
-        {"only": ["unchecked_value", "unchecked_at"]},
-        1,
-        [
-            "投げないと宣言した関数から例外が出ていく",
-            "`std::optional::value` が例外を投げる条件",
-            "`std::vector::at` が例外を投げる条件",
-        ],
-    ),
-    # 構造体のメンバごとの追跡。
-    (
-        "16-struct/member.cpp",
-        "c++17",
-        {"only": ["fully_initialised", "from_reference"], "check_all": True},
-        0,
-        ["証明できた"],
-    ),
-    (
-        "16-struct/member.cpp",
-        "c++17",
-        {"only": ["partly_initialised", "member_of_local"], "check_all": True},
-        1,
-        ["不定値の読み出し", "ポインタを返している"],
-    ),
-    # ポインタで渡された領域の境界。
-    ("17-buffer/bounds.cpp", "c++17", {"only": ["checked", "fill"]}, 0, ["全正当性"]),
-    (
-        "17-buffer/bounds.cpp",
-        "c++17",
-        {"only": ["unchecked", "fill_off_by_one"]},
-        1,
-        ["範囲外アクセス（要素数 契約の `size`）", "a.size = 0"],
-    ),
-    # C の確保関数は null を返しうる。
-    ("18-cmemory/malloc.cpp", "c++17", {"only": ["checked"]}, 0, ["証明できた"]),
-    (
-        "18-cmemory/malloc.cpp",
-        "c++17",
-        {"only": ["unchecked", "leaked_on_error", "mismatched"]},
-        1,
-        [
-            "null ポインタの参照外し",
-            "malloc() の戻り値 = nullptr",
-            "確保した記憶域を解放しないまま",
-            "確保と解放の対応が違う",
-        ],
-    ),
-    # switch 文。
-    (
-        "19-switch/dispatch.cpp",
-        "c++17",
-        {"only": ["with_default", "falls_through"], "check_all": True},
-        0,
-        ["証明できた"],
-    ),
-    (
-        "19-switch/dispatch.cpp",
-        "c++17",
-        {"only": ["without_default"], "check_all": True},
-        1,
-        ["0 による除算"],
     ),
     # 未定義動作のパターン集。
     (
