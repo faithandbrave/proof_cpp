@@ -453,6 +453,33 @@ with `invalidates`. The same clauses on your own container give the same check.
 C++ references never hold null, so a parameter that came from a reference is not
 split into a null case: ClangIR marks it `llvm.nonnull`, and that is read.
 
+## The bounds of a region passed as a pointer
+
+Unlike an array, a pointer carries no size. Declaring `size p` in the contract is
+what lets the subscript be checked against it. In real code it is the buffer and
+length passed as arguments, rather than a local array, where bounds are crossed.
+
+```
+fn checked (a : int*) (n : int) (i : int) -> int {
+    requires { a ≢ nullptr }
+    requires { size a ≡ n }
+    requires { 0 ≤ i × i < n }
+}
+```
+
+Declare the size without constraining the subscript and a counterexample comes
+back.
+
+```
+  [counterexample] undefined behaviour: out-of-bounds access
+         out-of-bounds access to `a` (element count from the `size` contract)
+         counterexample: a.size = 0, i = 2147483646, n = 0
+```
+
+Filling a range works the same way: `k <= n` yields a counterexample writing one
+past the end, while `k < n` proves both that the writes are in range and that
+the loop terminates.
+
 ## Acquiring and releasing storage
 
 The same mechanism covers storage management. Declare `allocates` on the
@@ -869,6 +896,12 @@ written in both Japanese and English.
 | Example | Subject | Result |
 |---------|---------|--------|
 | `factorial.cpp` | Recursion depth | Detects a measure that does not fall, and one that breaks the lower bound |
+
+### 17-buffer
+
+| Example | Subject | Result |
+|---------|---------|--------|
+| `bounds.cpp` | Bounds | Subscript range and off-by-one, against a declared `size` |
 
 ### 16-struct
 

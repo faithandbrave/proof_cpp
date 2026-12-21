@@ -310,6 +310,15 @@ CASES = [
         1,
         ["不定値の読み出し", "ポインタを返している"],
     ),
+    # ポインタで渡された領域の境界。
+    ("17-buffer/bounds.cpp", "c++17", {"only": ["checked", "fill"]}, 0, ["全正当性"]),
+    (
+        "17-buffer/bounds.cpp",
+        "c++17",
+        {"only": ["unchecked", "fill_off_by_one"]},
+        1,
+        ["範囲外アクセス（要素数 契約の `size`）", "a.size = 0"],
+    ),
     # 未定義動作のパターン集。
     (
         "12-undefined/patterns.cpp",

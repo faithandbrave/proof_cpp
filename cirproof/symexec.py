@@ -523,19 +523,34 @@ class Verifier:
             return False
         return True
 
+    def element_count(self, state: State, cell: int):
+        """その記憶域の要素数。分からなければ None。
+
+        ローカル配列のように静的に分かるものと、契約に `size p` と書いて宣言した
+        ものの両方を見る。ポインタで渡された領域は後者でしか分からない。
+        """
+        info = self.cells.get(cell)
+        if info is not None and info.count is not None:
+            return z3.BitVecVal(info.count, 64), str(info.count)
+        key = (cell, "size")
+        if key in state.counters:
+            return self._offset_of(state.counters[key]), "契約の `size`"
+        return None
+
     def check_bounds(self, state: State, place: Place, op: Op) -> None:
         cell = self.cells[place.cell]
-        if cell.count is None:
-            return  # 大きさが分からない外部の記憶域は、仕様で保証してもらう
+        limit = self.element_count(state, place.cell)
+        if limit is None:
+            # 大きさが分からない。契約に `size p` を書けば検査できる。
+            return
+        bound, described = limit
         off = place.offset
-        in_range = z3.And(
-            z3.UGE(off, z3.BitVecVal(0, 64)), z3.ULT(off, z3.BitVecVal(cell.count, 64))
-        )
+        in_range = z3.And(z3.UGE(off, z3.BitVecVal(0, 64)), z3.ULT(off, bound))
         self.require(
             state,
             in_range,
             "out-of-bounds",
-            f"`{cell.name}` の範囲外アクセス（要素数 {cell.count}）",
+            f"`{cell.name}` の範囲外アクセス（要素数 {described}）",
             op.header.strip(),
         )
 
@@ -1371,13 +1386,14 @@ class Verifier:
         """
         base, moved = self._strided_place(op, state)
         cell = self.cells.get(moved.cell)
-        if cell is not None and cell.count is not None and not moved.is_null:
-            limit = z3.BitVecVal(cell.count, 64)
+        limit = None if moved.is_null else self.element_count(state, moved.cell)
+        if cell is not None and limit is not None:
+            bound, described = limit
             self.require(
                 state,
-                z3.And(z3.UGE(moved.offset, z3.BitVecVal(0, 64)), z3.ULE(moved.offset, limit)),
+                z3.And(z3.UGE(moved.offset, z3.BitVecVal(0, 64)), z3.ULE(moved.offset, bound)),
                 "pointer-range",
-                f"`{cell.name}`（要素数 {cell.count}）の範囲を越えたポインタを作っている",
+                f"`{cell.name}`（要素数 {described}）の範囲を越えたポインタを作っている",
                 op.header.strip(),
             )
         state.vals[op.results[0]] = Value(base.ty, moved)
@@ -2223,10 +2239,17 @@ class Verifier:
         return exits
 
     def _collect_assigned_cells(self, ops: list[Op], state: State) -> set[int]:
-        """リージョン内で書き換えられる記憶域セルを集める。"""
+        """リージョン内で書き換えられる記憶域セルを集める。
+
+        ループに入る前の時点では、本体の中で作られるポインタ（`p[k]` など）の
+        行き先までは分からない。その場合は、外から触れる記憶域をすべて書き換え
+        られうるものとして扱う。局所の変数は追えるので、不変条件は使える。
+        """
         found: set[int] = set()
+        unresolved = False
 
         def walk(op_list: list[Op]) -> None:
+            nonlocal unresolved
             for op in op_list:
                 if op.name == "cir.store":
                     target = op.operands[1] if len(op.operands) > 1 else None
@@ -2234,14 +2257,19 @@ class Verifier:
                     if value is not None and isinstance(value.expr, Place):
                         found.add(value.expr.cell)
                     else:
-                        # 書き込み先が追えない場合は安全側に倒す。
-                        raise UnsupportedConstruct(
-                            "ループ本体の書き込み先が特定できないため、不変条件による検証ができない"
-                        )
+                        unresolved = True
                 for region in op.regions:
                     walk(region.ops)
 
         walk(ops)
+
+        if unresolved:
+            # 安全側に倒して、ポインタ経由で届く記憶域をまとめて未知にする。
+            found |= {
+                ident for ident, cell in self.cells.items() if cell.external or cell.heap
+            }
+            found |= set(self.global_cells.values())
+            found |= set(self.member_cells.values())
         return found
 
     def _loop_with_invariant(
