@@ -44,6 +44,15 @@ CASES = [
         ["証明できた"],
     ),
     ("05-contract/frame.cpp", "c++17", {"only": ["use_after_clear"]}, 1, ["事後条件 `result ≡ 0`"]),
+    # 書き換える範囲を限ったフレーム条件。
+    ("05-contract/frame_range.cpp", "c++17", {"only": ["keeps_tail"]}, 0, ["証明できた"]),
+    (
+        "05-contract/frame_range.cpp",
+        "c++17",
+        {"only": ["forgets_prefix"]},
+        1,
+        ["事後条件 `result ≡ 42`"],
+    ),
     # 外部入力の扱い。
     (
         "05-contract/input_validation.cpp",

@@ -110,6 +110,20 @@ int use_untouched()     // → result ≡ 2 is proved
 }
 ```
 
+The range that gets written can be narrowed. Writing
+`modifies { p[0 .. n - 1] }` says that everything outside it is unchanged, so the
+caller keeps what it knew even across a function that fills part of an array.
+
+```cpp
+int keeps_tail()            // → result ≡ 42 is proved
+{
+    int a[8];
+    a[7] = 42;
+    fill_prefix(a, 4);      // modifies { p[0 .. n - 1] }
+    return a[7];
+}
+```
+
 When a function without a contract is called, the storage behind every pointer
 passed to it is reset. That is the conservative reading, and it states the fact
 that nothing is known about what the callee did. Writing a contract is what buys
@@ -690,6 +704,7 @@ written in both Japanese and English.
 | `contract_in_source.cpp` | In-source contracts | `pre` / `post` read through ClangIR |
 | `pipeline.cpp` | Verification across functions | The caller that fails to forward preconditions is refuted |
 | `frame.cpp` | Frame condition | Shows that knowledge about unmodified storage is preserved |
+| `frame_range.cpp` | A narrowed frame | Values outside the written range stay known across the call |
 | `input_validation.cpp` | External input | Points out missing validation and makes the trust boundary explicit |
 
 ### 06-concurrency
@@ -761,8 +776,6 @@ report notes it.
 
 Not supported at present:
 
-- The granularity of `modifies` (a whole piece of storage; a range such as
-  `p[0..n)` cannot be given)
 - Access to class members (`cir.get_member`) and destructor bodies
 - Threads themselves (lock checking covers only the static properties:
   acquisition order and forgotten releases)

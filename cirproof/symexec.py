@@ -369,6 +369,30 @@ class Verifier:
             state.ptr_data[place.cell] = {}
         state.init[place.cell] = z3.K(IDX, z3.BoolVal(True))
 
+    def reset_range(self, state: State, place: Place, low, high) -> None:
+        """記憶域のうち、与えた範囲の要素だけを未知の値に戻す。
+
+        範囲の外は元のままだと分かるので、呼び出し元の知識を保てる。
+        """
+        if place.is_null or place.cell not in state.data:
+            self.reset_storage(state, place)
+            return
+        cell = self.cells[place.cell]
+        old = state.data[place.cell]
+        new = z3.Array(self.fresh(f"mem.{cell.name}"), IDX, old.range())
+        index = z3.BitVec(self.fresh("idx"), 64)
+        state.pc.append(
+            z3.ForAll(
+                [index],
+                z3.Implies(
+                    z3.Or(z3.ULT(index, low), z3.UGT(index, high)),
+                    z3.Select(new, index) == z3.Select(old, index),
+                ),
+            )
+        )
+        state.data[place.cell] = new
+        state.init[place.cell] = z3.K(IDX, z3.BoolVal(True))
+
     def check_access(self, state: State, place: Place, op: Op, what: str) -> bool:
         """参照外しできる場所かを検査する。続行してよければ True。"""
         if not place.is_null and place.cell in self.cells:
@@ -1210,6 +1234,25 @@ class Verifier:
 
     # ---- ロックの状態 ----------------------------------------------------
 
+    def _spec_place(self, expr, state: State, bindings: dict[str, Value]) -> Place | None:
+        """仕様の式が指している場所を求める。"""
+        value = self.eval_spec(expr, state, None, bindings=bindings, local_scope=False)
+        if isinstance(value, Value) and isinstance(value.expr, Place):
+            return value.expr
+        return None
+
+    @staticmethod
+    def _offset_of(value):
+        """仕様の式の値を、記憶域の添字（64 ビット）に合わせる。"""
+        if z3.is_bool(value):
+            raise UnsupportedConstruct("添字に真偽値は書けない")
+        width = value.size()
+        if width > 64:
+            return z3.Extract(63, 0, value)
+        if width < 64:
+            return z3.SignExt(64 - width, value)
+        return value
+
     def _resource_target(
         self,
         clause: spec_mod.Clause,
@@ -1641,6 +1684,30 @@ class Verifier:
         # 呼び出し先が書き換える記憶域の内容を、未知の値に戻す。`modifies` に
         # 挙がっていないものは変わらないので、呼び出し元の知識をそのまま保てる。
         for clause in callee_spec.of_kind("modifies"):
+            expr = clause.expr
+            if isinstance(expr, (spec_mod.Range, spec_mod.Index)):
+                target = self._spec_place(expr.base, state, bindings)
+                if target is None:
+                    continue
+                if isinstance(expr, spec_mod.Index):
+                    low = high = self._offset_of(
+                        self.eval_spec(
+                            expr.index, state, result, bindings=bindings, local_scope=False
+                        )
+                    )
+                else:
+                    low = self._offset_of(
+                        self.eval_spec(
+                            expr.low, state, result, bindings=bindings, local_scope=False
+                        )
+                    )
+                    high = self._offset_of(
+                        self.eval_spec(
+                            expr.high, state, result, bindings=bindings, local_scope=False
+                        )
+                    )
+                self.reset_range(state, target, target.offset + low, target.offset + high)
+                continue
             _, place = self._resource_target(clause, args, bindings, result, with_place=True)
             self.reset_storage(state, place)
 

@@ -1,0 +1,18 @@
+fn fill_prefix (p : int*) (n : int) -> void {
+    requires { p ≢ nullptr }
+    requires { 0 ≤ n }
+
+    -- 書き換えるのは先頭の n 要素だけ。
+    -- Only the first n elements are written.
+    modifies { p[0 .. n - 1] }
+}
+
+fn keeps_tail () -> int {
+    ensures { result ≡ 42 }
+}
+
+fn forgets_prefix () -> int {
+    -- a[0] は書き換えられたので、42 だとは言えない。
+    -- a[0] was written, so it cannot be claimed to be 42.
+    ensures { result ≡ 42 }
+}

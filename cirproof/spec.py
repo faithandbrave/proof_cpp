@@ -82,6 +82,23 @@ class Let(Expr):
 
 
 @dataclass
+class Index(Expr):
+    """`p[i]`。記憶域の1要素を指す。"""
+
+    base: Expr
+    index: Expr
+
+
+@dataclass
+class Range(Expr):
+    """`p[lo .. hi]`。記憶域の連続した範囲を指す。"""
+
+    base: Expr
+    low: Expr
+    high: Expr
+
+
+@dataclass
 class Call(Expr):
     name: str
     args: list[Expr]
@@ -147,7 +164,7 @@ _TOKEN_RE = re.compile(
   | (?P<number>0[xX][0-9a-fA-F]+|\d+)
   | (?P<ident>[A-Za-z_][A-Za-z_0-9']*)
   | (?P<op>
-        <<|>>|<=|>=|==|!=|&&|\|\||->|
+        <<|>>|<=|>=|==|!=|&&|\|\||->|\.\.|
         [≤≥≡≢∧∨¬→×λ]|
         [-+*/%<>!?:;,(){}=\[\].\\]
     )
@@ -446,6 +463,21 @@ class Parser:
         return tok.kind == "op" and tok.text == "("
 
     def parse_atom(self) -> Expr:
+        node = self.parse_atom_head()
+        # `p[i]` や `p[lo .. hi]` の後置。
+        while self.at("["):
+            self.expect("[")
+            low = self.parse_expr()
+            if self.accept(".."):
+                high = self.parse_expr()
+                self.expect("]")
+                node = Range(node, low, high)
+            else:
+                self.expect("]")
+                node = Index(node, low)
+        return node
+
+    def parse_atom_head(self) -> Expr:
         tok = self.current
         if tok.kind == "number":
             self.pos += 1
