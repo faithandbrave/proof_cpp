@@ -648,6 +648,8 @@ The same clauses on your own container give the same check.
 
 An iterator is wrapped in `__wrap_iter` (libc++) or `__normal_iterator` (libstdc++) and comes back by value.
 There is no place to mark, so the variable holding it remembers which sequence and which generation it came from, and the dereference operators (`operator*` / `operator->` / `operator[]`) inherit that.
+Assignment and copy construction carry the origin over to the destination.
+Without that, tracking an iterator that was taken again stops right there.
 
 ### Across a function with no contract
 
@@ -1233,6 +1235,7 @@ Their comments are written in both Japanese and English.
 | Example | Subject | Result |
 |---------|---------|--------|
 | [`reference.cpp`](examples/13-invalidation/reference.cpp) / [`reference.proof`](examples/13-invalidation/reference.proof) | Reference validity | Catches a reference used across a modification of the sequence |
+| [`iterator.cpp`](examples/13-invalidation/iterator.cpp) | Iterator validity | Dereference through the wrapper, and reassignment carrying the origin over |
 | [`across_functions.cpp`](examples/13-invalidation/across_functions.cpp) | Across a call | Effects read off a body with no contract: invalidation, ownership, the kind of allocation |
 | [`escaping.cpp`](examples/13-invalidation/escaping.cpp) | A local's address | Returned, stored in a global or member, or stored by a callee |
 

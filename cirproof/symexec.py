@@ -194,6 +194,10 @@ class State:
     # 記憶域そのものが、どの列のどの世代から取り出されたか。イテレータは値で
     # 返るため場所に印を付けられない。入れ物のほうに覚えておく。
     derived: dict[int, tuple[int, z3.ExprRef]] = field(default_factory=dict)
+    # 値で返ってきた、列から取り出したものの由来。SSA 名 -> (もとの列, 世代)。
+    # 書き込まれる先に移すまでの控えで、パスごとに別でなければならない。
+    # 検証器側に持つと、同じ演算を各パスが順に通るあいだに上書きし合う。
+    pending_derive: dict[str, tuple[int, z3.ExprRef]] = field(default_factory=dict)
     # try の中にいる深さ。0 なら、ここで飛んだ例外は関数の外へ出ていく。
     in_try: int = 0
     status: str = "run"  # run / return / break / continue
@@ -217,6 +221,7 @@ class State:
             flags=dict(self.flags),
             counters=dict(self.counters),
             derived=dict(self.derived),
+            pending_derive=dict(self.pending_derive),
             in_try=self.in_try,
             status=self.status,
             retval=self.retval,
@@ -324,9 +329,6 @@ class Verifier:
         self._old_allowed = False
         # 入れ子の量化子で、束縛変数の名前がぶつからないようにする。
         self._quant_depth = 0
-        # 値で返ってきた、列から取り出したもの（イテレータ）の由来。
-        # SSA 名 -> (もとの列の記憶域, その時点の世代)。
-        self._pending_derive: dict[str, tuple[int, z3.ExprRef]] = {}
 
     # -- 補助 --------------------------------------------------------------
 
@@ -915,7 +917,6 @@ class Verifier:
         self.lock_decls = {}
         self.lock_summary = set()
         self.inferred = set()
-        self._pending_derive = {}
         self.call_sites = []
         self._counter = 0
         self._loop_counter = 0
@@ -1307,7 +1308,7 @@ class Verifier:
         self.check_bounds(state, place, op)
 
         # 値で返ってきたイテレータが、変数に入るところで由来を移す。
-        tag = self._pending_derive.pop(op.operands[0], None)
+        tag = state.pending_derive.pop(op.operands[0], None)
         if tag is not None and not place.is_null:
             state.derived[place.cell] = tag
 
@@ -2781,6 +2782,23 @@ class Verifier:
             # 呼び出し側から見れば、この関数も無効化する関数である。
             self._note_inferred("invalidates", target)
 
+        # イテレータの代入とコピー。入れ替え先が、もとの由来を引き継ぐ。
+        # これがないと、取り直したイテレータの追跡がそこで切れてしまう。
+        for clause in callee_spec.of_kind("rederives"):
+            if not (args and isinstance(args[0].expr, Place)) or args[0].expr.is_null:
+                continue
+            try:
+                _, source = self._resource_target(
+                    clause, args, bindings, result, with_place=True
+                )
+            except UnsupportedConstruct:
+                continue
+            inherited = None if source.is_null else state.derived.get(source.cell)
+            if inherited is None:
+                state.derived.pop(args[0].expr.cell, None)
+            else:
+                state.derived[args[0].expr.cell] = inherited
+
         # 列から参照やイテレータを取り出す。いまの世代を覚えておく。
         for clause in callee_spec.of_kind("derives"):
             if result is None:
@@ -2805,7 +2823,7 @@ class Verifier:
             elif op.results:
                 # 値で返ってきた（`vector::begin` のイテレータなど）。場所が
                 # 無いので印を付けられない。書き込まれる先に移すまで控える。
-                self._pending_derive[op.results[0]] = (origin, version)
+                state.pending_derive[op.results[0]] = (origin, version)
 
         # オブジェクトの状態を書き換える（std::optional が値を持つかなど）。
         for kind, value in (("sets", True), ("clears", False)):

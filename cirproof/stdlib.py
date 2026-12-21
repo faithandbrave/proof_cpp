@@ -646,6 +646,14 @@ ENTRIES: list[StdEntry] = [
         "取り出し元の列が変更されていれば、そのイテレータは無効になっている",
     ),
     _entry(
+        # イテレータの代入とコピー構築。入れ替え先がもとの由来を引き継ぐ。
+        # `aS` が operator=、`C1` / `C2` がコンストラクタ。
+        rf"^_ZN{_NS}\d*(?:__wrap_iter|__normal_iterator)I.*E(?:aS|C[12]){_TAG}E",
+        "イテレータの代入・コピー構築",
+        [("rederives", "arg1")],
+        "入れ替え先のイテレータは、入れ替え元と同じ列の同じ世代から取り出したものになる",
+    ),
+    _entry(
         # basic_string は [string.require]/4.2 で、列挙された 9 個
         # （operator[] / at / data / front / back / begin / rbegin / end / rend）
         # 以外のすべての非 const メンバ関数が無効化すると定めている。vector が

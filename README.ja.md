@@ -664,6 +664,8 @@ int taken_again(std::vector<int>& v)          // → 証明できた
 
 イテレータは `__wrap_iter`（libc++）や `__normal_iterator`（libstdc++）でラップされ、値で返る。
 場所がないので印を付けられないため、入れ物となる変数のほうに「どの列のどの世代から取り出したか」を覚えておき、参照外しの演算子 (`operator*` / `operator->` / `operator[]`) でそこから引き継ぐ。
+代入とコピー構築は、入れ替え先がもとの由来を引き継ぐ。
+これがないと、取り直したイテレータの追跡がそこで切れる。
 
 ### 契約の無い関数をまたぐとき
 
@@ -1248,6 +1250,7 @@ size_t の幅        : 64 bit
 | 例 | 内容 | 結果 |
 |----|------|------|
 | [`reference.cpp`](examples/13-invalidation/reference.cpp) / [`reference.proof`](examples/13-invalidation/reference.proof) | 参照の有効性 | 列の変更をまたいで参照を使っている箇所を検出 |
+| [`iterator.cpp`](examples/13-invalidation/iterator.cpp) | イテレータの有効性 | ラッパ越しの参照外しと、由来を引き継ぐ代入 |
 | [`across_functions.cpp`](examples/13-invalidation/across_functions.cpp) | 呼び出しをまたぐ | 契約の無い本体から読み取った効果（無効化、所有権、確保の種別） |
 | [`escaping.cpp`](examples/13-invalidation/escaping.cpp) | 局所変数のアドレス | 返す、グローバルやメンバへ入れる、呼び出し先に入れさせる |
 

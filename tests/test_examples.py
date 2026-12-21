@@ -291,6 +291,21 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # イテレータの有効性。値で返るので、入れ物のほうに由来を覚えておく。
+    (
+        "13-invalidation/iterator.cpp",
+        "c++17",
+        {"only": ["grown", "reassigned"], "check_all": True},
+        1,
+        ["無効になった参照・イテレータの使用"],
+    ),
+    (
+        "13-invalidation/iterator.cpp",
+        "c++17",
+        {"only": ["plain", "retaken"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
     # 局所変数のアドレスが関数より長く残る場所へ渡る経路。
     (
         "13-invalidation/escaping.cpp",
