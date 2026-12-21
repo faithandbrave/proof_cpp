@@ -342,9 +342,13 @@ class CheckResult:
     obligation: Obligation
     status: str  # proved / refuted / unknown
     model: str = ""
+    # unknown のとき、z3 が決められなかった理由。
+    reason: str = ""
 
 
-def solve(obligation: Obligation, timeout_ms: int) -> CheckResult:
+def solve(
+    obligation: Obligation, timeout_ms: int, unsigned: set[str] | None = None
+) -> CheckResult:
     solver = z3.Solver()
     solver.set("timeout", timeout_ms)
     solver.add(obligation.path)
@@ -353,8 +357,25 @@ def solve(obligation: Obligation, timeout_ms: int) -> CheckResult:
     if outcome == z3.unsat:
         return CheckResult(obligation, "proved")
     if outcome == z3.sat:
-        return CheckResult(obligation, "refuted", model=format_model(solver.model()))
-    return CheckResult(obligation, "unknown")
+        return CheckResult(
+            obligation, "refuted", model=format_model(solver.model(), unsigned)
+        )
+    # なぜ決まらなかったのかを控える。制限時間なら伸ばせば決まるかもしれないが、
+    # 量化子で決められないなら伸ばしても無駄である。次の一手が変わる。
+    return CheckResult(obligation, "unknown", reason=solver.reason_unknown())
+
+
+def _unknown_hint(reason: str) -> str:
+    """z3 が決められなかった理由を、次の一手つきで書く。"""
+    text = reason.strip()
+    if "timeout" in text or "canceled" in text:
+        return f"{text}（制限時間。`--timeout` を増やすと決まるかもしれない）"
+    if "quantifier" in text or "incomplete" in text:
+        return (
+            f"{text}（量化子を含む式を決めきれない。"
+            "不変条件を補うか、`∀` の範囲を絞ること。制限時間を増やしても変わらない）"
+        )
+    return text
 
 
 def format_float(value: z3.FPNumRef) -> str:
@@ -396,8 +417,12 @@ def source_line(path: str, line_no: int) -> str | None:
     return lines[line_no - 1].rstrip()
 
 
-def format_model(model: z3.ModelRef) -> str:
-    """反例を人が読める形にする。記憶域の記号は省く。"""
+def format_model(model: z3.ModelRef, unsigned: set[str] | None = None) -> str:
+    """反例を人が読める形にする。記憶域の記号は省く。
+
+    `unsigned` に挙げた名前は符号なしの型なので、符号付きの読みは出さない。
+    `size_t` の引数に `-2` と出ては、読み手が値を取り違える。
+    """
     items = []
     for decl in sorted(model.decls(), key=lambda d: d.name()):
         name = decl.name()
@@ -427,13 +452,19 @@ def format_model(model: z3.ModelRef) -> str:
             items.append(f"{name} = {format_float(value)}")
             continue
         if z3.is_bv_value(value):
-            unsigned = value.as_long()
+            unsigned_value = value.as_long()
             width = value.size()
-            signed = unsigned - (1 << width) if unsigned >= (1 << (width - 1)) else unsigned
-            if signed != unsigned:
-                items.append(f"{name} = {signed} (符号なしでは {unsigned})")
+            as_signed = (
+                unsigned_value - (1 << width)
+                if unsigned_value >= (1 << (width - 1))
+                else unsigned_value
+            )
+            if unsigned is not None and name in unsigned:
+                items.append(f"{name} = {unsigned_value}")
+            elif as_signed != unsigned_value:
+                items.append(f"{name} = {as_signed} (符号なしでは {unsigned_value})")
             else:
-                items.append(f"{name} = {signed}")
+                items.append(f"{name} = {as_signed}")
         else:
             items.append(f"{name} = {value}")
     return ", ".join(items) if items else "（引数の値に関わらず成り立たない）"
@@ -1058,6 +1089,17 @@ def verify_function(
         print(f"  [仕様の誤り] {exc}")
         print()
         return 1, None
+    except (AssertionError, ValueError) as exc:
+        # 検証器が読めない形に当たっている。文面の無い AssertionError のまま
+        # 出すと、開発者には何も分からない。未対応として扱い、どこで止まったかを
+        # 言う。
+        if os.environ.get("PROOF_CPP_DEBUG"):
+            traceback.print_exc()
+        detail = str(exc) or "検証器が読めない形に当たった"
+        print(f"  [未対応] {detail}")
+        print("         （PROOF_CPP_DEBUG=1 を付けると、どの演算で止まったかが出る）")
+        print()
+        return 1, None
     except RecursionError:
         print("  [内部エラー] 入れ子が深すぎて検証できなかった")
         print()
@@ -1095,7 +1137,7 @@ def verify_function(
         )
         found = solved.get(key)
         if found is None:
-            found = solve(obligation, timeout_ms)
+            found = solve(obligation, timeout_ms, result.unsigned_symbols)
             solved[key] = found
         results.append(found)
 
@@ -1115,6 +1157,8 @@ def verify_function(
         mark = "反例" if r.status == "refuted" else "不明"
         print(f"  [{mark}] {KIND_LABEL.get(r.obligation.kind, r.obligation.kind)}")
         print(f"         {r.obligation.message}")
+        if r.status == "unknown" and r.reason:
+            print(f"         決められなかった理由: {_unknown_hint(r.reason)}")
         if r.obligation.loc is not None:
             path, line_no, column = r.obligation.loc
             print(f"         該当: {path}:{line_no}:{column}")

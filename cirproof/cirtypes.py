@@ -146,5 +146,8 @@ def parse_type(text: str, aliases: dict[str, str] | None = None) -> Type:
 
 
 def _strip_outer(text: str, prefix: str) -> str:
-    assert text.startswith(prefix) and text.endswith(">")
+    if not (text.startswith(prefix) and text.endswith(">")):
+        # 読めない型（関数ポインタなど）を assert で落とすと、呼び出し側には
+        # 文面の無い内部エラーとして出てしまう。何が読めなかったかを言う。
+        raise ValueError(f"`{prefix}…>` の形ではない型: {text}")
     return text[len(prefix) : -1]

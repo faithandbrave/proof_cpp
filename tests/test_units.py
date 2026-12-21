@@ -12,8 +12,11 @@ from __future__ import annotations
 
 import unittest
 
+import z3
+
 from cirproof import stdlib
 from cirproof.cirtypes import ArrayType, BoolType, IntType, PtrType, parse_type
+from cirproof.driver import _unknown_hint, format_model
 from cirproof.parse import _parse_func, _parse_global, demangle, extract_return_type
 from cirproof.spec import SpecError, parse_spec_file
 from cirproof.target import Environment, LanguageModel, TargetInfo
@@ -398,6 +401,39 @@ class TargetTest(unittest.TestCase):
     def test_uninitialised_read_by_version(self) -> None:
         self.assertTrue(LanguageModel("c++23").uninitialized_read_is_ub)
         self.assertFalse(LanguageModel("c++26").uninitialized_read_is_ub)
+
+
+class FormatModel(unittest.TestCase):
+    """反例の値の書き方。符号なしの型を符号付きとして読ませない。"""
+
+    @staticmethod
+    def _model(name: str, width: int, value: int) -> z3.ModelRef:
+        solver = z3.Solver()
+        solver.add(z3.BitVec(name, width) == z3.BitVecVal(value, width))
+        assert solver.check() == z3.sat
+        return solver.model()
+
+    def test_signed_value_shows_both_readings(self) -> None:
+        model = self._model("i", 64, (1 << 64) - 2)
+        self.assertEqual(
+            format_model(model), "i = -2 (符号なしでは 18446744073709551614)"
+        )
+
+    def test_unsigned_parameter_shows_only_the_unsigned_reading(self) -> None:
+        model = self._model("i", 64, (1 << 64) - 2)
+        self.assertEqual(format_model(model, {"i"}), "i = 18446744073709551614")
+
+
+class UnknownHint(unittest.TestCase):
+    """決められなかった理由に、次の一手を添える。"""
+
+    def test_timeout_suggests_raising_the_limit(self) -> None:
+        self.assertIn("--timeout", _unknown_hint("timeout"))
+
+    def test_quantifier_says_the_limit_will_not_help(self) -> None:
+        text = _unknown_hint("(incomplete quantifiers)")
+        self.assertIn("量化子", text)
+        self.assertIn("制限時間を増やしても変わらない", text)
 
 
 if __name__ == "__main__":

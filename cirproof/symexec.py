@@ -139,6 +139,13 @@ def _zero_offset() -> z3.ExprRef:
     return z3.BitVecVal(0, 64)
 
 
+def op_text(value: Value) -> str:
+    """値を報告に出すための短い書き方。"""
+    if isinstance(value.expr, FunctionRef):
+        return f"関数 `{value.expr.symbol}` への参照"
+    return f"{value.ty} の値"
+
+
 def _normalise_symbol(name: str) -> str:
     """asm ラベル付きの名前を、ふつうのシンボル名に直す。
 
@@ -332,6 +339,8 @@ class Verifier:
             self.member_names[(key, offset)] = name
         self.entry_ssa: dict[str, str] = {}
         self.current_op: Op | None = None
+        # 記号の名前と、それが符号なしの型かどうか。反例の表示に使う。
+        self.unsigned_symbols: set[str] = set()
         self.fspec: spec_mod.FunctionSpec | None = None
         self._result_names: set[str] = {"result"}
         # `old(...)` を使ってよい文脈か。事後条件とループ不変条件では、入口から
@@ -548,6 +557,19 @@ class Verifier:
         raw = value.expr
         if isinstance(value.ty, BoolType):
             raw = z3.If(raw, z3.BitVecVal(1, 8), z3.BitVecVal(0, 8))
+        if isinstance(raw, (Place, FunctionRef)):
+            # 関数への参照など、記憶域の中身として表せない値。そのまま Z3 へ
+            # 渡すと文面の無い例外になるので、読めなかったことを言う。
+            raise UnsupportedConstruct(
+                f"この値は記憶域に入れられない: {op_text(value)}"
+            )
+        expected = state.data[place.cell].range()
+        if z3.is_bv(raw) and raw.size() != expected.size():
+            raise UnsupportedConstruct(
+                f"記憶域の要素は {expected.size()} ビットだが、"
+                f"{raw.size()} ビットの値を入れようとしている"
+                "（型を読み替えて書き込む形には対応していない）"
+            )
         state.data[place.cell] = z3.Store(state.data[place.cell], place.offset, raw)
         state.init[place.cell] = z3.Store(state.init[place.cell], place.offset, z3.BoolVal(True))
 
@@ -565,8 +587,12 @@ class Verifier:
                 self.fresh(f"count.{label}.{name}#{cell}"), self.spec_width
             )
             state.counters[key] = value
-            # 個数は負にならない。
+            # 個数は負にならず、ポインタで数えられる範囲に収まる。上限を置かない
+            # と、反例に 2^126 のような、どの機械にも載らない要素数が出る。
             state.pc.append(value >= 0)
+            limit = 1 << (self.env.target.pointer_width - 1)
+            if limit < (1 << (self.spec_width - 1)):
+                state.pc.append(value < z3.BitVecVal(limit, self.spec_width))
         return state.counters[key]
 
     def object_flag(self, state: State, cell: int, name: str) -> z3.BoolRef:
@@ -995,6 +1021,8 @@ class Verifier:
             self.entry_ssa.setdefault(f"arg{index}", ssa)
             if isinstance(ty, IntType):
                 state.vals[ssa] = Value(ty, z3.BitVec(f"{pname}", ty.width))
+                if not ty.signed:
+                    self.unsigned_symbols.add(pname)
             elif isinstance(ty, FloatType):
                 state.vals[ssa] = Value(ty, z3.FP(f"{pname}", self.fp_sort(ty)))
             elif isinstance(ty, BoolType):
@@ -1299,6 +1327,7 @@ class Verifier:
             lock_summary=set(self.lock_summary),
             call_sites=list(self.call_sites),
             inferred=self._common_effects(func, finals),
+            unsigned_symbols=set(self.unsigned_symbols),
         )
 
     # -- 演算列の実行 ------------------------------------------------------
@@ -4879,6 +4908,8 @@ class FunctionResult:
     )
     # 本体から読み取った効果。(種別, 対象の綴り, 種別の修飾)。
     inferred: set[tuple[str, str, str]] = field(default_factory=set)
+    # 符号なしの型として渡された引数の記号名。反例の表示に使う。
+    unsigned_symbols: set[str] = field(default_factory=set)
     stdlib_used: list[str] = field(default_factory=list)
     loop_count: int = 0
     loops_with_measure: int = 0
