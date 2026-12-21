@@ -113,6 +113,9 @@ class Cell:
     # そのまま答えてよい（クラスのオブジェクトは 1 要素として持つので、
     # 同じ扱いにすると `size v` が 1 になってしまう）。
     is_array: bool = False
+    # 確保したバイト数。`operator new[]` の引数から読む。要素型が定まった
+    # ところで要素数に直す。
+    alloc_bytes: int | None = None
 
 
 IDX = z3.BitVecSort(64)
@@ -695,9 +698,17 @@ class Verifier:
         m = re.search(r"!cir\.array<.* x (\d+)>", text)
         return int(m.group(1)) if m is not None else None
 
+    # 既定で偽として扱う旗。立てる側（`v.end()` など）がすべて分かっている
+    # ものに限る。未知としてしまうと、どこから来たか分からないイテレータの
+    # 参照外しが必ず事前条件違反になり、使いものにならない。偽と置くぶんには、
+    # 検査が増えこそすれ、いま通っているものが通らなくなることはない。
+    _DEFAULT_FALSE_FLAGS = frozenset({"past_end"})
+
     def object_flag(self, state: State, cell: int, name: str) -> z3.BoolRef:
         """オブジェクトの状態を表す真偽値。初めて参照したときは未知とする。"""
         key = (cell, name)
+        if key not in state.flags and name in self._DEFAULT_FALSE_FLAGS:
+            state.flags[key] = z3.BoolVal(False)
         if key not in state.flags:
             label = self.cells[cell].name if cell in self.cells else str(cell)
             # 反例に出すので、読める名前にしておく（末尾の番号は表示で落とす）。
@@ -1027,6 +1038,28 @@ class Verifier:
         if key in state.counters:
             return self._offset_of(state.counters[key]), "契約の `size`"
         return None
+
+    def _region_bytes(self, state: State, place: Place):
+        """その記憶域が何バイトあるか。分からなければ上限なしとして大きな値。
+
+        `memcpy` の長さはバイトで数えるので、要素数（`size`）のままでは収まるか
+        どうかを言えない。要素の幅を掛けて揃える。
+        """
+        if place.is_null or place.cell not in self.cells:
+            return z3.BitVecVal(0, self.spec_width)
+        info = self.cells[place.cell]
+        width = self._element_bytes(info.elem_ty)
+        count = self.element_count(state, place.cell)
+        if count is None:
+            # 大きさが分からない。収まることを示せないよう、0 として扱う
+            # （契約に `size p` を書けば数えられる）。
+            return z3.BitVecVal(0, self.spec_width)
+        bv = count[0]
+        if bv.size() < self.spec_width:
+            bv = z3.ZeroExt(self.spec_width - bv.size(), bv)
+        elif bv.size() > self.spec_width:
+            bv = z3.Extract(self.spec_width - 1, 0, bv)
+        return bv * z3.BitVecVal(width, self.spec_width)
 
     def check_bounds(self, state: State, place: Place, op: Op) -> None:
         cell = self.cells[place.cell]
@@ -1848,8 +1881,36 @@ class Verifier:
                 state, place, op, f"{name} の{role}", writing=(role == "コピー先")
             ):
                 return None
+        # コピーする長さは、両方の領域に収まっていなければならない
+        # （ISO C 7.26.2.1 / 7.26.2.2）。要素数ではなくバイトで数える。
+        length = self._to_offset(self._value_to_bv(count))
+        for place, role in ((dst.expr, "コピー先"), (src.expr, "コピー元")):
+            limit = self._region_bytes(state, place)
+            if limit.size() != length.size():
+                limit = (
+                    z3.Extract(length.size() - 1, 0, limit)
+                    if limit.size() > length.size()
+                    else z3.ZeroExt(length.size() - limit.size(), limit)
+                )
+            info = self.cells.get(place.cell)
+            if info is None or (info.count is None and (place.cell, "size") not in state.counters):
+                # 大きさが分からない領域。契約に `size p` を書けば数えられる。
+                self.gaps.append(
+                    f"{name} の{role}の大きさが分からないため、"
+                    f"長さが収まるかどうかを確かめていない"
+                    "（契約に `size p` を書くと確かめられる）"
+                )
+                continue
+            self.require(
+                state,
+                z3.ULE(length + self._to_offset(place.offset), limit),
+                "out-of-bounds",
+                f"{name} の長さ（{role}は `{info.name}`）がその領域に収まっている",
+                header,
+            )
+
         if not overlap_allowed:
-            bytes_ = self._to_offset(self._value_to_bv(count))
+            bytes_ = length
             dst_span = self._bytes_span(dst.expr, bytes_)
             src_span = self._bytes_span(src.expr, bytes_)
             self.require(
@@ -2404,6 +2465,13 @@ class Verifier:
                     dst_ty.pointee, (VoidType, OpaqueType)
                 ):
                     cell.elem_ty = dst_ty.pointee
+                    # `new T[n]` は確保するバイト数しか渡してこない。要素型が
+                    # 定まったところで要素数に直すと、範囲外の添字を検査できる。
+                    if cell.count is None and cell.alloc_bytes is not None:
+                        width = self._element_bytes(cell.elem_ty)
+                        if width > 0 and cell.alloc_bytes % width == 0:
+                            cell.count = cell.alloc_bytes // width
+                            cell.is_array = True
                 if value.expr.cell not in state.data:
                     try:
                         sort = self.bv_sort(cell.elem_ty)
@@ -3912,6 +3980,12 @@ class Verifier:
                 self.alloc_state_cell(state, cell, initialized=not allocating)
                 if allocating:
                     self.cells[cell].heap = True
+                    # 確保した大きさが定数なら控える。要素型が定まったところで
+                    # 要素数に直す（`op_cir_cast` の bitcast）。
+                    if args and not isinstance(args[0].expr, (Place, Opaque)):
+                        simplified = z3.simplify(args[0].expr)
+                        if z3.is_bv_value(simplified):
+                            self.cells[cell].alloc_bytes = simplified.as_long()
                 result = Value(ret_ty, Place(cell, _zero_offset()))
             else:
                 result = Value(ret_ty, Opaque())
@@ -4887,6 +4961,14 @@ class Verifier:
             if len(node.args) == 1:
                 # `engaged this` や `size this` のように、オブジェクトの状態を問う。
                 target = recur(node.args[0])
+                if (
+                    node.name == "bytes_of"
+                    and isinstance(target, Value)
+                    and isinstance(target.expr, Place)
+                ):
+                    # その領域が何バイトあるか。`memcpy` の長さはバイトで数える
+                    # ので、要素数のままでは収まるかどうかを言えない。
+                    return self._region_bytes(state, target.expr)
                 if isinstance(target, Value) and isinstance(target.expr, Place):
                     if node.name in COUNTER_NAMES:
                         info = self.cells.get(target.expr.cell)

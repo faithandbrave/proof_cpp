@@ -720,9 +720,21 @@ ENTRIES: list[StdEntry] = [
         [("invalidates", "this"), ("resizes", "size this")],
         "容量だけが変わる。要素数は変わらないが、参照やイテレータは無効になる",
     ),
+    # 終端のイテレータは、要素を指していない。参照外しは未定義動作
+    # （[iterator.requirements.general]/8）。どこを指しているかを追うかわりに、
+    # 「終端から取った」という旗を立てて、参照外しのところで見る。
+    # The end iterator points at no element, and dereferencing it is undefined
+    # ([iterator.requirements.general]/8). Rather than track the position, mark
+    # what came from the end and look at the mark where it is dereferenced.
     _entry(
-        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|basic_string|basic_string_view|span|deque)I.*E(?:4data|5c_str|5begin|3end|6cbegin|4cend|6rbegin|4rend|7crbegin|5crend)",
-        "std::vector::data / begin / end",
+        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|basic_string|basic_string_view|span|deque)I.*E(?:3end|4cend|4rend|5crend)",
+        "std::vector::end",
+        [("derives", "this"), ("sets_result", "past_end")],
+        "終端のイテレータは要素を指していない。参照外しは未定義動作",
+    ),
+    _entry(
+        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|basic_string|basic_string_view|span|deque)I.*E(?:4data|5c_str|5begin|6cbegin|6rbegin|7crbegin)",
+        "std::vector::data / begin",
         [("derives", "this")],
         "返した参照やイテレータは、列が変更されると無効になる",
     ),
@@ -734,8 +746,19 @@ ENTRIES: list[StdEntry] = [
         rf"^_ZNK?(?:{_NS}|9__gnu_cxx)\d*(?:__wrap_iter|__normal_iterator)I.*E"
         rf"(?:de|pt|ix){_TAG}[Ev]",
         "イテレータの参照外し (operator* / operator-> / operator[])",
-        [("derives", "this")],
-        "取り出し元の列が変更されていれば、そのイテレータは無効になっている",
+        [("requires", "¬ past_end this"), ("derives", "this")],
+        "取り出し元の列が変更されていれば、そのイテレータは無効になっている。"
+        "終端のイテレータは要素を指していないので参照外しできない",
+    ),
+    _entry(
+        # イテレータを動かす演算。動かした先は終端とは限らないので、旗を下ろす。
+        # `pp` が operator++、`mm` が operator--、`pL` / `mI` が += / -=。
+        # Moving an iterator: where it lands need not be the end, so the mark
+        # comes off.
+        rf"^_ZN{_NS}\d*(?:__wrap_iter|__normal_iterator)I.*E(?:pp|mm|pL|mI){_TAG}",
+        "イテレータを動かす (operator++ / operator-- / += / -=)",
+        [("clears", "past_end")],
+        "動かした先は終端とは限らない",
     ),
     _entry(
         # イテレータの代入とコピー構築。入れ替え先がもとの由来を引き継ぐ。

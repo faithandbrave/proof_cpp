@@ -3,19 +3,25 @@
 -- `bytes p n` is n bytes from p. memcpy takes a size in bytes, which is divided
 -- by the element size to become an index.
 
+-- 領域の大きさを宣言しないと、コピーする長さが収まるかどうかを確かめられない。
+-- 収まることは `size` から数える（要素数 × 要素の大きさ）。
+-- Without the size of the region declared, there is nothing to check the copied
+-- length against. It is counted from `size`: the element count times the
+-- element's width.
 fn copy_apart (dst : int*) (src : int*) (n : int) -> void {
     requires { dst ≢ nullptr × src ≢ nullptr × 0 ≤ n }
+    requires { size dst ≡ n × size src ≡ n }
     requires { separated (bytes dst (n * 4)) (bytes src (n * 4)) }
     modifies { dst }
 }
 
 fn shift_left_broken (a : int*) (n : int) -> void {
-    requires { a ≢ nullptr × 0 < n }
+    requires { a ≢ nullptr × 0 < n × size a ≡ n }
     modifies { a }
 }
 
 fn shift_left_ok (a : int*) (n : int) -> void {
-    requires { a ≢ nullptr × 0 < n }
+    requires { a ≢ nullptr × 0 < n × size a ≡ n }
     modifies { a }
 }
 

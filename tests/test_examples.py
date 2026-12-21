@@ -1103,6 +1103,14 @@ CASES = [
         1,
         ["資源の解放忘れ"],
     ),
+    # memcpy の長さが領域に収まること、ヒープの範囲外、終端イテレータの参照外し。
+    (
+        "18-cmemory/memcpy.cpp",
+        "c++17",
+        {"only": ["copy_apart", "shift_left_ok", "copy_halves"]},
+        0,
+        ["証明できた"],
+    ),
 ]
 
 

@@ -18,13 +18,13 @@ void copy_apart(int* dst, const int* src, int n) {
 // 同じ配列の中で 1 要素ずらしてコピーしている。領域が重なるので未定義動作。
 // Copying one element along inside the same array: the regions overlap.
 void shift_left_broken(int* a, int n) {
-    std::memcpy(a, a + 1, n * sizeof(int));
+    std::memcpy(a, a + 1, (n - 1) * sizeof(int));
 }
 
 // memmove なら重なっていてよい。
 // memmove allows the overlap.
 void shift_left_ok(int* a, int n) {
-    std::memmove(a, a + 1, n * sizeof(int));
+    std::memmove(a, a + 1, (n - 1) * sizeof(int));
 }
 
 // 同じ配列でも、範囲が離れていれば重ならない。
