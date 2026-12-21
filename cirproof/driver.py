@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import json
 import math
 import os
 import re
+import shlex
 import subprocess
 import sys
 import traceback
@@ -77,6 +79,83 @@ def emit_cir(source: Path, std: str, clang: str, extra_args: list[str] | None = 
     if proc.returncode != 0:
         raise SystemExit(f"ClangIR の生成に失敗した:\n{proc.stderr}")
     return proc.stdout
+
+
+# コンパイルデータベースから拾う引数。インクルードパスとマクロ定義、言語の
+# 版と、意味づけを変えるもの（`-fno-exceptions` など）を取る。最適化や警告、
+# 出力先はソースの意味を変えないので持ち込まない。
+_COMPILE_DB_PREFIXES = ("-I", "-isystem", "-iquote", "-D", "-U", "-include", "-std=")
+_COMPILE_DB_EXACT = ("-isystem", "-iquote", "-include", "-I", "-D", "-U")
+
+
+def compile_db_args(db: Path, source: Path) -> list[str]:
+    """`compile_commands.json` から、この翻訳単位のコンパイル引数を拾う。
+
+    実プロジェクトはインクルードパスとマクロ定義が無いとコンパイルすら通らない。
+    CMake が `CMAKE_EXPORT_COMPILE_COMMANDS=ON` で書き出すこの表を読めば、
+    同じ引数をそのまま使える。
+    """
+    path = db / "compile_commands.json" if db.is_dir() else db
+    if not path.exists():
+        raise SystemExit(f"コンパイルデータベースが無い: {path}")
+    try:
+        entries = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise SystemExit(f"コンパイルデータベースを読めない: {path}: {exc}") from None
+
+    wanted = source.resolve()
+    chosen: dict | None = None
+    for entry in entries:
+        directory = Path(entry.get("directory", "."))
+        listed = Path(entry.get("file", ""))
+        if not listed.is_absolute():
+            listed = directory / listed
+        if listed.resolve() == wanted:
+            chosen = entry
+            break
+    if chosen is None:
+        raise SystemExit(
+            f"コンパイルデータベース {path} に {source} の項目が無い。"
+            "そのファイルを含むターゲットをビルドしてから書き出すこと"
+        )
+
+    directory = Path(chosen.get("directory", "."))
+    if "arguments" in chosen:
+        words = list(chosen["arguments"])[1:]
+    else:
+        words = shlex.split(chosen.get("command", ""))[1:]
+
+    picked: list[str] = []
+    index = 0
+    while index < len(words):
+        word = words[index]
+        if word in _COMPILE_DB_EXACT and index + 1 < len(words):
+            picked.extend([word, _absolute(words[index + 1], directory, word)])
+            index += 2
+            continue
+        if word.startswith(_COMPILE_DB_PREFIXES):
+            for prefix in ("-I", "-isystem", "-iquote"):
+                if word.startswith(prefix) and len(word) > len(prefix):
+                    picked.append(
+                        prefix + _absolute(word[len(prefix) :], directory, prefix)
+                    )
+                    break
+            else:
+                picked.append(word)
+            index += 1
+            continue
+        if word.startswith("-f") and ("exceptions" in word or "rtti" in word):
+            picked.append(word)
+        index += 1
+    return picked
+
+
+def _absolute(value: str, directory: Path, flag: str) -> str:
+    """コンパイルデータベースの相対パスを、その項目の作業ディレクトリで解決する。"""
+    if flag in ("-D", "-U"):
+        return value
+    candidate = Path(value)
+    return str(candidate if candidate.is_absolute() else (directory / candidate))
 
 
 def run_clang(cmd: list[str]) -> subprocess.CompletedProcess:
@@ -1132,11 +1211,28 @@ def main(argv: list[str] | None = None) -> int:
         help="clang へ渡す追加引数。1つずつ `=` で繋いで書く (例: -X=-Iinclude)",
     )
     parser.add_argument(
+        "--compile-db",
+        type=Path,
+        default=None,
+        help="compile_commands.json（かそれを置くディレクトリ）から、"
+        "この翻訳単位のインクルードパス・マクロ定義・言語の版を拾う",
+    )
+    parser.add_argument(
         "--strict-spec",
         action="store_true",
         help="`-s` で渡した仕様ファイルの関数が、この翻訳単位に見つからないときも失敗にする",
     )
     args = parser.parse_args(argv)
+
+    extra_args: list[Path] | list[str] = list(args.extra or [])
+    std = args.std
+    if args.compile_db is not None:
+        picked = compile_db_args(args.compile_db, args.source)
+        for word in picked:
+            if word.startswith("-std=") and "--std" not in (argv or sys.argv[1:]):
+                std = word[len("-std=") :]
+            else:
+                extra_args.append(word)
 
     spec_path: list[Path] = list(args.spec or [])
     if not spec_path:
@@ -1150,7 +1246,7 @@ def main(argv: list[str] | None = None) -> int:
     status = verify_file(
         args.source,
         spec_path,
-        std=args.std,
+        std=std,
         clang=args.clang,
         unroll=args.unroll,
         timeout_ms=args.timeout,
@@ -1159,14 +1255,14 @@ def main(argv: list[str] | None = None) -> int:
         show_env=args.env,
         check_all=args.check_all,
         check_nan=args.check_nan,
-        extra_args=args.extra,
+        extra_args=extra_args or None,
         strict_spec=args.strict_spec,
         spec_is_default=not args.spec,
     )
 
     if args.emit_llvm is not None:
         if status == 0:
-            emit_llvm_ir(args.source, args.std, args.clang, args.emit_llvm, args.extra)
+            emit_llvm_ir(args.source, std, args.clang, args.emit_llvm, extra_args or None)
             print(f"検証を通ったので LLVM IR を書き出した: {args.emit_llvm}")
         else:
             print("検証を通らなかったので LLVM IR は書き出さない", file=sys.stderr)

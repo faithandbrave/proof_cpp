@@ -18,6 +18,51 @@ CLANG = DEFAULT_CLANG
 
 # (ソース, 言語バージョン, 追加引数, 期待する終了コード, 出力に含まれるべき文字列)
 CASES = [
+    # ヘッダに書いた契約が、定義側と呼び出し側の両方で使われること。
+    (
+        "28-translation-unit/shape.cpp",
+        "c++17",
+        {"check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "28-translation-unit/caller.cpp",
+        "c++17",
+        {"only": ["scaled"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "28-translation-unit/caller.cpp",
+        "c++17",
+        {"only": ["bad_bound", "unbounded_area"], "check_all": True},
+        1,
+        ["`shape::clamp_to` の事前条件", "`shape::area` の事前条件"],
+    ),
+    # 契約ファイルを `-s` で渡す道。
+    (
+        "28-translation-unit/caller_via_spec.cpp",
+        "c++17",
+        {
+            "spec": "28-translation-unit/library.proof",
+            "only": ["scaled_up"],
+            "check_all": True,
+        },
+        0,
+        ["証明できた", "信頼の置きどころ"],
+    ),
+    (
+        "28-translation-unit/caller_via_spec.cpp",
+        "c++17",
+        {
+            "spec": "28-translation-unit/library.proof",
+            "only": ["zero_factor"],
+            "check_all": True,
+        },
+        1,
+        ["`shape::scale` の事前条件"],
+    ),
     # 境界の検査がループの中でも効くこと。off-by-one は反例になる。
     (
         "17-buffer/bounds.cpp",
@@ -981,7 +1026,9 @@ def run_case(name: str, std: str, options: dict) -> tuple[int, str]:
     with contextlib.redirect_stdout(buffer):
         code = verify_file(
             source,
-            spec_path if spec_path.exists() else None,
+            [EXAMPLES / options["spec"]]
+            if options.get("spec")
+            else (spec_path if spec_path.exists() else None),
             std=std,
             clang=CLANG,
             unroll=options.get("unroll", 8),

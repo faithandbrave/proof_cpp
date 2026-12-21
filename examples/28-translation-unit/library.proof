@@ -1,0 +1,19 @@
+-- 契約ファイルで書く道。ヘッダに注釈を入れたくないときは、`.proof` に書いて
+-- `-s` で渡す。こちらは仮引数名がそのまま使える。
+-- The contract-file route. When annotations in the header are unwanted, write
+-- them in a `.proof` and pass it with `-s`. Parameter names work as written.
+--
+--   ./verify examples/28-translation-unit/caller_via_spec.cpp \
+--       -s examples/28-translation-unit/library.proof
+--
+-- 呼び出し側の翻訳単位にはこれらの本体が無いので、契約は検証されず仮定として
+-- 使われる。報告は「信頼の置きどころ」としてその名前を挙げる。
+-- The calling translation unit holds none of these bodies, so the contracts are
+-- assumed rather than verified, and the report names them as where trust is
+-- placed.
+
+fn shape::scale (value : int) (factor : int) -> int {
+    requires { 0 ≤ value × value ≤ 1000 }
+    requires { 0 < factor × factor ≤ 100 }
+    ensures  { 0 ≤ result × result ≤ 100000 }
+}

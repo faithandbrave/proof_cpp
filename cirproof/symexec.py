@@ -109,6 +109,10 @@ class Cell:
     # 書き換わるうえ、`u8*` への bitcast でも書き換わるので、メンバの位置を
     # 引くにはこちらを使う。
     declared_ty: str = ""
+    # 配列として宣言された記憶域か。`size` を問われたとき、宣言された要素数を
+    # そのまま答えてよい（クラスのオブジェクトは 1 要素として持つので、
+    # 同じ扱いにすると `size v` が 1 になってしまう）。
+    is_array: bool = False
 
 
 IDX = z3.BitVecSort(64)
@@ -351,7 +355,15 @@ class Verifier:
     def ty(self, text: str) -> Type:
         return parse_type(text, self.aliases)
 
-    def new_cell(self, name: str, elem_ty: Type, count: int | None, *, external: bool = False) -> int:
+    def new_cell(
+        self,
+        name: str,
+        elem_ty: Type,
+        count: int | None,
+        *,
+        external: bool = False,
+        is_array: bool = False,
+    ) -> int:
         ident = len(self.cells)
         self.cells[ident] = Cell(
             ident,
@@ -361,6 +373,7 @@ class Verifier:
             external,
             scope_depth=self.scope_depth,
             declared_ty=str(elem_ty),
+            is_array=is_array,
         )
         return ident
 
@@ -993,7 +1006,7 @@ class Verifier:
             pointee = ptr_ty.pointee if isinstance(ptr_ty, PtrType) else ptr_ty
             if isinstance(pointee, ArrayType):
                 element, count = self._flatten_array(pointee)
-                cell = self.new_cell(gname, element, count, external=True)
+                cell = self.new_cell(gname, element, count, external=True, is_array=True)
             else:
                 cell = self.new_cell(gname, pointee, 1, external=True)
             self.global_cells[gname] = cell
@@ -1317,7 +1330,7 @@ class Verifier:
 
         if isinstance(pointee, ArrayType):
             element, count = self._flatten_array(pointee)
-            cell = self.new_cell(name, element, count)
+            cell = self.new_cell(name, element, count, is_array=True)
         else:
             cell = self.new_cell(name, pointee, 1)
 
@@ -4457,6 +4470,17 @@ class Verifier:
                 target = recur(node.args[0])
                 if isinstance(target, Value) and isinstance(target.expr, Place):
                     if node.name in COUNTER_NAMES:
+                        info = self.cells.get(target.expr.cell)
+                        if (
+                            info is not None
+                            and info.is_array
+                            and info.count is not None
+                            and node.name != "capacity"
+                        ):
+                            # 配列として宣言されているなら、要素数は型に書いて
+                            # ある。呼び出し側が `size a ≡ n` を満たせるように、
+                            # 記号ではなくその値を返す。
+                            return z3.BitVecVal(info.count, self.spec_width)
                         return self.object_counter(state, target.expr.cell, node.name)
                     return self.object_flag(state, target.expr.cell, node.name)
             raise UnsupportedConstruct(f"仕様で未対応の関数 `{node.name}`")
@@ -4508,7 +4532,9 @@ class Verifier:
         pointee = ptr_ty.pointee
         if isinstance(pointee, ArrayType):
             element, count = self._flatten_array(pointee)
-            cell = self.new_cell(wanted, element, count, external=parent.external)
+            cell = self.new_cell(
+                wanted, element, count, external=parent.external, is_array=True
+            )
         else:
             cell = self.new_cell(wanted, pointee, 1, external=parent.external)
         self.member_cells[(place.cell, index)] = cell

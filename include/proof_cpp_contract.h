@@ -28,6 +28,36 @@
 #  define frees(...) __attribute__((annotate("frees:" #__VA_ARGS__)))
 #endif
 
+// 書き換える範囲の宣言（フレーム条件）と、ループの停止性の測度。
+// `modifies` を書かないと、挙げていない記憶域はこの関数では変わらないことに
+// なる。状態を書き換えるメンバ関数をソース内の契約だけで書くときは、これが
+// ないとフレーム条件の反例が出る。
+// The frame condition -- what the function may write -- and the measure that
+// shows a loop terminates. Without `modifies`, nothing outside it changes, so a
+// member function that writes to its object draws a frame-condition
+// counterexample unless it says so.
+#if !defined(modifies)
+#  define modifies(...) __attribute__((annotate("modifies:" #__VA_ARGS__)))
+#  define decreases(...) __attribute__((annotate("decreases:" #__VA_ARGS__)))
+#  define assume(...) __attribute__((annotate("assume:" #__VA_ARGS__)))
+#endif
+
+// オブジェクトの状態と、返した参照・イテレータの扱い。`.proof` に書けるものは
+// ソース内の契約にも書ける、という対応を保つためのマクロ。
+// The state of an object, and how a returned reference or iterator is treated.
+// These keep what can be written in a `.proof` file available in the source.
+#if !defined(sets)
+#  define sets(...) __attribute__((annotate("sets:" #__VA_ARGS__)))
+#  define clears(...) __attribute__((annotate("clears:" #__VA_ARGS__)))
+#  define derives(...) __attribute__((annotate("derives:" #__VA_ARGS__)))
+#  define invalidates(...) __attribute__((annotate("invalidates:" #__VA_ARGS__)))
+#  define counts(...) __attribute__((annotate("counts:" #__VA_ARGS__)))
+#  define returns_pred(...) __attribute__((annotate("returns_pred:" #__VA_ARGS__)))
+#  define throws(...) __attribute__((annotate("throws:" #__VA_ARGS__)))
+#  define may_return_null(...) __attribute__((annotate("may_return_null:" #__VA_ARGS__)))
+#  define blocking(...) __attribute__((annotate("blocking:" #__VA_ARGS__)))
+#endif
+
 // 共有データを守るロックの指定。変数に付ける。
 #if !defined(guarded_by)
 #  define guarded_by(...) __attribute__((annotate("guarded_by:" #__VA_ARGS__)))

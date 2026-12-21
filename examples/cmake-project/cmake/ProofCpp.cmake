@@ -25,8 +25,22 @@ if(NOT PROOF_CPP_CLANG)
     set(PROOF_CPP_CLANG "$ENV{PROOF_CPP_CLANG}")
 endif()
 
+# ソース内の契約（pre / post / modifies など）を書くためのヘッダを、
+# プロジェクト本体のビルドからも使えるようにする。検証器は検証のときに自分で
+# このヘッダを -include するが、普通のコンパイラでビルドするときは、
+# プロジェクト側がインクルードパスを通さないと構文エラーになる。
+# Makes the header that defines the in-source contract macros available to the
+# project's own build. The verifier force-includes it when verifying, but an
+# ordinary compiler needs the include path, or the contracts are syntax errors.
+if(NOT TARGET proof_cpp::contract)
+    add_library(proof_cpp_contract INTERFACE)
+    target_include_directories(proof_cpp_contract INTERFACE ${PROOF_CPP_ROOT}/include)
+    add_library(proof_cpp::contract ALIAS proof_cpp_contract)
+endif()
+
 # proof_cpp_verify(<target> SOURCES <src>...
-#                  [ALL] [STD <std>] [INCLUDES <dir>...] [ARGS <arg>...])
+#                  [ALL] [STD <std>] [INCLUDES <dir>...] [SPECS <file>...]
+#                  [ARGS <arg>...])
 #
 #   ALL      契約の無い関数も未定義動作だけ検査する
 #            Check undefined behaviour even in functions without contracts
@@ -34,13 +48,20 @@ endif()
 #            The language version; defaults to the target's CXX_STANDARD
 #   INCLUDES ターゲットのプロパティに出てこないインクルードパス
 #            Include paths not reachable from the target's properties
+#   HEADERS  契約を書いたヘッダ。直したときに検証し直すために挙げる
+#            Headers that carry contracts, listed so that editing one re-runs
+#            the proof
+#   SPECS    追加で読む契約ファイル。呼び出し先がほかの翻訳単位にあるとき、
+#            その `.proof` をここに並べると、呼び出し側の検証でも契約が使われる
+#            Extra contract files. When a callee lives in another translation
+#            unit, listing its `.proof` here lets the caller use its contract
 #   ARGS     検証器へそのまま渡す引数（--timeout など）
 #            Arguments passed straight through (--timeout and such)
 #
 # 各ソースを検証し、すべて通ってからターゲットをビルドする。
 # Verifies each source, and the target is built only once all of them pass.
 function(proof_cpp_verify target)
-    cmake_parse_arguments(PV "ALL" "STD" "SOURCES;ARGS;INCLUDES" ${ARGN})
+    cmake_parse_arguments(PV "ALL" "STD" "SOURCES;ARGS;INCLUDES;SPECS;HEADERS" ${ARGN})
     if(NOT PV_STD)
         set(PV_STD cxx_std_17)
         get_target_property(_std ${target} CXX_STANDARD)
@@ -77,9 +98,31 @@ function(proof_cpp_verify target)
     endif()
     list(REMOVE_DUPLICATES PV_INCLUDES)
     foreach(_inc ${PV_INCLUDES})
-        if(NOT _inc MATCHES "^\\$<")
+        # インストールできるライブラリは、インクルードディレクトリを
+        # `$<BUILD_INTERFACE:...>` で包むのが普通である。構成時には展開され
+        # ないので、ここで中身を取り出す。取り出せないジェネレータ式は、黙って
+        # 捨てずに知らせる。
+        # An installable library normally wraps its include directory in
+        # `$<BUILD_INTERFACE:...>`, which is not expanded at configure time, so
+        # unwrap it here. A generator expression that cannot be unwrapped is
+        # reported rather than dropped in silence.
+        if(_inc MATCHES "^\\$<BUILD_INTERFACE:(.+)>$")
+            list(APPEND _inc_args "-X=-I${CMAKE_MATCH_1}")
+        elseif(_inc MATCHES "^\\$<INSTALL_INTERFACE:")
+            # インストール後のパス。ビルド中には存在しないので使わない。
+        elseif(_inc MATCHES "^\\$<")
+            message(WARNING
+                "proof_cpp: ジェネレータ式のインクルードパスは渡せない: ${_inc}。"
+                "INCLUDES で直に渡すこと / pass it through INCLUDES instead")
+        else()
             list(APPEND _inc_args "-X=-I${_inc}")
         endif()
+    endforeach()
+
+    set(_spec_args "")
+    foreach(_spec ${PV_SPECS})
+        get_filename_component(_spec_abs ${_spec} ABSOLUTE)
+        list(APPEND _spec_args -s ${_spec_abs})
     endforeach()
 
     set(_stamps "")
@@ -87,6 +130,12 @@ function(proof_cpp_verify target)
         get_filename_component(_abs ${_src} ABSOLUTE)
         get_filename_component(_name ${_src} NAME_WE)
         set(_stamp ${CMAKE_CURRENT_BINARY_DIR}/proof/${_name}.verified)
+        # ヘッダに契約を書く構成では、ヘッダを直しても検証し直されないと
+        # 意味がない。HEADERS に挙げたものを依存に加える（CMake は検証の
+        # コマンドが何を include するかを知らないので、ここは手で挙げる）。
+        # With contracts in headers, editing one has to re-run the proof, so
+        # whatever HEADERS lists becomes a dependency. CMake cannot know what
+        # the verification command includes, so the list is written by hand.
         set(_depends ${_abs})
         # 同名の契約ファイルがあれば、それが変わったときも検証し直す。
         # A contract file of the same name is a dependency too.
@@ -102,7 +151,8 @@ function(proof_cpp_verify target)
         if(PV_ALL)
             list(APPEND _cmd --all)
         endif()
-        list(APPEND _cmd ${_inc_args} ${PV_ARGS})
+        list(APPEND _cmd ${_inc_args} ${_spec_args} ${PV_ARGS})
+        list(APPEND _depends ${PV_SPECS} ${PV_HEADERS})
 
         add_custom_command(
             OUTPUT ${_stamp}
