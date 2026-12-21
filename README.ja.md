@@ -57,7 +57,7 @@ C++ ソース ──clang -fclangir──▶ ClangIR ──[ proof_cpp ]──�
 - 呼び出し先の `ensures` は、呼び出し側では仮定として使える
 
 こうすると、各関数を独立に検証しながら、連鎖によってプログラム全体で「有効な範囲
-の値しか流れない」ことが保証される。`examples/pipeline.cpp` では、`percentage` の
+の値しか流れない」ことが保証される。`examples/05-contract/pipeline.cpp` では、`percentage` の
 事前条件を転送していない `report` だけが落ちる。
 
 ```
@@ -76,7 +76,7 @@ C++ ソース ──clang -fclangir──▶ ClangIR ──[ proof_cpp ]──�
 `unsigned char` なら 0 から 255、`int` なら `INT_MIN` から `INT_MAX` である。
 
 そのうえで証明するのは、入力の値そのものではなく、受け取った値を検証してから使って
-いることのほうである。`examples/input_validation.cpp` を参照。
+いることのほうである。`examples/05-contract/input_validation.cpp` を参照。
 
 ```cpp
 int apply_checked(int value)        // 丸めてから渡す → 証明できる
@@ -114,7 +114,7 @@ ClangIR は `cir.scope` でスコープを、`cir.cleanup.scope` でデストラ
 生死を追い、参照外しのたびに有効性を検査する。
 
 ```
-$ ./verify examples/lifetime.cpp --all
+$ ./verify examples/04-pointer/lifetime.cpp --all
 ── 関数 dangling ──
   [反例] 未定義動作: 寿命が尽きるオブジェクトへのポインタを返している
          関数内の `x` を指すポインタを返している（呼び出し元では寿命が尽きている）
@@ -126,7 +126,7 @@ $ ./verify examples/lifetime.cpp --all
 ```
 
 ポインタ引数は、呼び出し元が null を渡しうるものとして扱う。有効な記憶域を指す
-場合と null の場合に分けて検査するので、`examples/pointer.cpp` の `deref` には
+場合と null の場合に分けて検査するので、`examples/04-pointer/pointer.cpp` の `deref` には
 反例が出る。
 
 ```
@@ -190,7 +190,7 @@ unsigned shared_counter guarded_by(m);
          反例: x = -1
 ```
 
-`examples/mutex.cpp` の `order_ab` と `order_ba` は、それぞれ単体では正しい。
+`examples/06-concurrency/mutex.cpp` の `order_ab` と `order_ba` は、それぞれ単体では正しい。
 2つを合わせて初めてデッドロックしうることが分かる。
 
 ```
@@ -252,17 +252,17 @@ ClangIR が無効な clang を指していると、その旨を伝えて止ま�
 ## 使い方
 
 ```sh
-./verify examples/midpoint.cpp              # 同名の .proof を自動で読む
-./verify examples/add.cpp --env             # 前提にしている環境も表示する
-./verify examples/shift.cpp --std c++20     # 言語バージョンを変える
-./verify examples/undefined_behavior.cpp --all   # 契約が無い関数も UB 検査する
+./verify examples/01-integer/midpoint.cpp              # 同名の .proof を自動で読む
+./verify examples/01-integer/add.cpp --env             # 前提にしている環境も表示する
+./verify examples/01-integer/shift.cpp --std c++20     # 言語バージョンを変える
+./verify examples/01-integer/undefined_behavior.cpp --all   # 契約が無い関数も UB 検査する
 ./verify foo.cpp --emit-llvm foo.ll         # 証明が通ったときだけ LLVM IR を出す
 ```
 
 実行例:
 
 ```
-$ ./verify examples/midpoint.cpp
+$ ./verify examples/01-integer/midpoint.cpp
 ── 関数 midpoint_naive  [_Z14midpoint_naiveii] ────────────
   契約の出どころ: 仕様ファイル
   検証条件: 2 件（証明 0 / 反例 2 / 不明 0）
@@ -406,25 +406,54 @@ size_t の幅        : 64 bit
 
 ## 例の一覧
 
+例はカテゴリごとにディレクトリへ分けてある。コメントは日本語と英語を併記している。
+
+### 01-integer — 整数演算
+
 | 例 | 内容 | 結果 |
 |----|------|------|
 | `add.cpp` | 整数加算 | 事前条件つきで証明できる。無ければオーバーフローの反例 |
-| `abs.cpp` | 絶対値 | `x > INT_MIN` が要ることを示す |
+| `abs.cpp` | 絶対値 | `intMin < x` が要ることを示す |
 | `max2.cpp` | 2値の最大 | 条件演算子を含む事後条件を証明 |
-| `divide.cpp` | 整数除算 | 0 除算と `INT_MIN / -1` の両方が要ることを示す |
+| `divide.cpp` | 整数除算 | 0 除算と `intMin / -1` の両方が要ることを示す |
 | `add_short.cpp` | `short` 同士の加算 | 整数昇格により事前条件なしで証明できる |
 | `midpoint.cpp` | 二分探索の中点 | 素朴な実装は反例、`lo + (hi - lo) / 2` は証明できる |
-| `sum_to.cpp` | 総和のループ | ループ不変条件から事後条件を証明 |
-| `at.cpp` | 配列の添字アクセス | 範囲外アクセスと不定値の読み出しを検査 |
 | `shift.cpp` | 左シフト | 言語バージョンで結果が変わる |
+| `undefined_behavior.cpp` | 契約なし | 未定義動作だけを検査して反例を出す |
+
+### 02-loop — ループ
+
+| 例 | 内容 | 結果 |
+|----|------|------|
+| `sum_to.cpp` | 総和 | ループ不変条件から事後条件を証明 |
+
+### 03-array — 配列
+
+| 例 | 内容 | 結果 |
+|----|------|------|
+| `at.cpp` | 添字アクセス | 範囲外アクセスと不定値の読み出しを検査 |
+
+### 04-pointer — ポインタと寿命
+
+| 例 | 内容 | 結果 |
+|----|------|------|
+| `lifetime.cpp` | 寿命 | ダングリングポインタ・null・未初期化ポインタを検出 |
+| `pointer.cpp` | ポインタ引数 | null を渡されうることを前提に検査する |
+
+### 05-contract — 契約と関数をまたぐ検証
+
+| 例 | 内容 | 結果 |
+|----|------|------|
 | `contract_in_source.cpp` | ソース内契約 | `pre` / `post` を ClangIR 経由で読む |
 | `pipeline.cpp` | 関数をまたぐ検証 | 事前条件を転送しない呼び出し側が落ちる |
-| `lifetime.cpp` | ポインタの寿命 | ダングリングポインタ・null・未初期化ポインタを検出 |
-| `pointer.cpp` | ポインタ引数 | null を渡されうることを前提に検査する |
+| `input_validation.cpp` | 外部入力 | 検証漏れを反例で指摘し、信頼境界を明示する |
+
+### 06-concurrency — 並行性
+
+| 例 | 内容 | 結果 |
+|----|------|------|
 | `mutex.cpp` | ロック | 解放忘れ・二重取得・不正な解放・取得順序の循環 |
 | `data_race.cpp` | 共有データ | `guarded_by` の変数に、ロックを持たずに触っていないか |
-| `input_validation.cpp` | 外部入力 | 検証漏れを反例で指摘し、信頼境界を明示する |
-| `undefined_behavior.cpp` | 契約なし | 未定義動作だけを検査して反例を出す |
 
 回帰テスト:
 

@@ -1,13 +1,16 @@
 fn percentage (part : int) (whole : int) -> int {
     requires { 0 < whole }
     requires { 0 ≤ part × part ≤ whole }
-    requires { whole ≤ 21474836 }        -- part * 100 が桁あふれしない範囲
+    -- part * 100 が桁あふれしない範囲。
+    -- The range in which part * 100 does not overflow.
+    requires { whole ≤ 21474836 }
 
     ensures  { 0 ≤ result × result ≤ 100 }
 }
 
 fn report (part : int) (whole : int) -> int {
     -- 事前条件を何も課していないので、percentage の事前条件を満たせない。
+    -- With no preconditions of its own, it cannot establish those of percentage.
     ensures { 0 ≤ result × result ≤ 100 }
 }
 

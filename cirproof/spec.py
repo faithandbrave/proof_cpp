@@ -204,7 +204,16 @@ _BINARY_LEVELS: list[tuple[str, ...]] = [
     ("*", "/", "%"),
 ]
 
-_CLAUSE_KINDS = ("requires", "ensures", "invariant", "assume", "acquires", "releases")
+_CLAUSE_KINDS = (
+    "requires",
+    "ensures",
+    "invariant",
+    "assume",
+    "acquires",
+    "releases",
+    "allocates",
+    "frees",
+)
 
 
 class Parser:
@@ -452,6 +461,8 @@ _CONTRACT_KINDS = {
     "assume": "assume",
     "acquires": "acquires",
     "releases": "releases",
+    "allocates": "allocates",
+    "frees": "frees",
 }
 
 

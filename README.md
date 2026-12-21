@@ -64,7 +64,7 @@ Function calls are not inlined; they are replaced by the callee's contract.
 
 Each function is thus verified independently, while the chain of obligations
 guarantees that only values in the valid range flow through the program as a
-whole. In `examples/pipeline.cpp`, only `report` — which does not forward the
+whole. In `examples/05-contract/pipeline.cpp`, only `report` — which does not forward the
 preconditions of `percentage` — fails.
 
 ```
@@ -85,7 +85,7 @@ to `INT_MAX` for `int`.
 
 What gets proved, then, is not a property of the input itself but the fact that
 the received value is validated before use. See
-`examples/input_validation.cpp`.
+`examples/05-contract/input_validation.cpp`.
 
 ```cpp
 int apply_checked(int value)        // clamp before passing it on → proved
@@ -127,7 +127,7 @@ therefore tracks whether each piece of storage is alive and checks validity at
 every dereference.
 
 ```
-$ ./verify examples/lifetime.cpp --all
+$ ./verify examples/04-pointer/lifetime.cpp --all
 ── function dangling ──
   [counterexample] undefined behaviour: returning a pointer to an object whose lifetime ends
          returning a pointer to `x`, local to the function
@@ -140,7 +140,7 @@ $ ./verify examples/lifetime.cpp --all
 
 A pointer parameter is treated as something the caller may pass null for. Paths
 are split between pointing at valid storage and being null, so `deref` in
-`examples/pointer.cpp` is refuted.
+`examples/04-pointer/pointer.cpp` is refuted.
 
 ```
   [counterexample] undefined behaviour: dereference of a null pointer
@@ -206,7 +206,7 @@ caught as well.
          counterexample: x = -1
 ```
 
-In `examples/mutex.cpp`, `order_ab` and `order_ba` are each correct on their
+In `examples/06-concurrency/mutex.cpp`, `order_ab` and `order_ba` are each correct on their
 own; only together do they show that a deadlock is possible.
 
 ```
@@ -270,17 +270,17 @@ If the compiler you point at has ClangIR disabled, the tool says so and stops.
 ## Usage
 
 ```sh
-./verify examples/midpoint.cpp              # picks up the .proof file of the same name
-./verify examples/add.cpp --env             # also print the assumed environment
-./verify examples/shift.cpp --std c++20     # choose the language version
-./verify examples/undefined_behavior.cpp --all   # also check functions without contracts for UB
+./verify examples/01-integer/midpoint.cpp              # picks up the .proof file of the same name
+./verify examples/01-integer/add.cpp --env             # also print the assumed environment
+./verify examples/01-integer/shift.cpp --std c++20     # choose the language version
+./verify examples/01-integer/undefined_behavior.cpp --all   # also check functions without contracts for UB
 ./verify foo.cpp --emit-llvm foo.ll         # emit LLVM IR only if the proof succeeds
 ```
 
 Example run (the real output is in Japanese; translated here):
 
 ```
-$ ./verify examples/midpoint.cpp
+$ ./verify examples/01-integer/midpoint.cpp
 ── function midpoint_naive  [_Z14midpoint_naiveii] ────────
   contracts from: specification file
   verification conditions: 2 (proved 0 / refuted 2 / unknown 0)
@@ -431,25 +431,55 @@ of a negative value and its overflow — but is proved under C++20.
 
 ## The examples
 
+The examples are split into one directory per category. Their comments are
+written in both Japanese and English.
+
+### 01-integer
+
 | Example | Subject | Result |
 |---------|---------|--------|
 | `add.cpp` | Integer addition | Proved with preconditions; without them, a counterexample for overflow |
-| `abs.cpp` | Absolute value | Shows that `x > INT_MIN` is required |
+| `abs.cpp` | Absolute value | Shows that `intMin < x` is required |
 | `max2.cpp` | Maximum of two values | Proves a postcondition containing a conditional operator |
-| `divide.cpp` | Integer division | Shows that both division by zero and `INT_MIN / -1` must be excluded |
+| `divide.cpp` | Integer division | Shows that both division by zero and `intMin / -1` must be excluded |
 | `add_short.cpp` | Adding two `short`s | Proved without preconditions, thanks to integer promotion |
 | `midpoint.cpp` | Midpoint in a binary search | The naive version is refuted; `lo + (hi - lo) / 2` is proved |
-| `sum_to.cpp` | A summation loop | Proves the postcondition from a loop invariant |
-| `at.cpp` | Array subscripting | Checks out-of-bounds access and reads of indeterminate values |
 | `shift.cpp` | Left shift | The result depends on the language version |
+| `undefined_behavior.cpp` | No contracts | Checks undefined behaviour only, and reports counterexamples |
+
+### 02-loop
+
+| Example | Subject | Result |
+|---------|---------|--------|
+| `sum_to.cpp` | A summation loop | Proves the postcondition from a loop invariant |
+
+### 03-array
+
+| Example | Subject | Result |
+|---------|---------|--------|
+| `at.cpp` | Array subscripting | Checks out-of-bounds access and reads of indeterminate values |
+
+### 04-pointer
+
+| Example | Subject | Result |
+|---------|---------|--------|
+| `lifetime.cpp` | Lifetime | Detects dangling, null and uninitialised pointers |
+| `pointer.cpp` | Pointer parameters | Checked on the assumption that null may be passed |
+
+### 05-contract
+
+| Example | Subject | Result |
+|---------|---------|--------|
 | `contract_in_source.cpp` | In-source contracts | `pre` / `post` read through ClangIR |
 | `pipeline.cpp` | Verification across functions | The caller that fails to forward preconditions is refuted |
-| `lifetime.cpp` | Pointer lifetime | Detects dangling, null and uninitialised pointers |
-| `pointer.cpp` | Pointer parameters | Checked on the assumption that null may be passed |
+| `input_validation.cpp` | External input | Points out missing validation and makes the trust boundary explicit |
+
+### 06-concurrency
+
+| Example | Subject | Result |
+|---------|---------|--------|
 | `mutex.cpp` | Locks | Forgotten release, double acquisition, stray release, cycle in the order |
 | `data_race.cpp` | Shared data | Whether a `guarded_by` variable is touched without its lock |
-| `input_validation.cpp` | External input | Points out missing validation and makes the trust boundary explicit |
-| `undefined_behavior.cpp` | No contracts | Checks undefined behaviour only, and reports counterexamples |
 
 Regression tests:
 

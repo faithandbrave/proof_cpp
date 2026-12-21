@@ -1,0 +1,11 @@
+fn sum_to (n : int) -> int {
+    requires { 0 ≤ n × n ≤ 1000 }
+
+    -- ループ不変条件。展開せずに、初回到達・保存・脱出の3つに分けて証明する。
+    -- The loop invariant. Instead of unrolling, the proof splits into entry,
+    -- preservation and exit.
+    invariant { 0 ≤ i × i ≤ n }
+    invariant { s ≡ i * (i - 1) / 2 }
+
+    ensures   { result ≡ n * (n - 1) / 2 }
+}

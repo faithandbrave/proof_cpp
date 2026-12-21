@@ -1,5 +1,7 @@
 -- read_percent は本体が無いので、この契約は検証されずに仮定として使われる。
 -- どこを信頼しているのかが、この1箇所に残る。
+-- read_percent has no body, so this contract is assumed rather than verified.
+-- Where the trust is placed stays visible in this one spot.
 fn read_percent () -> int {
     ensures { 0 ≤ result × result ≤ 100 }
 }

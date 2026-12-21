@@ -120,7 +120,8 @@ class State:
     ptr_data: dict[int, dict[int, Place]] = field(default_factory=dict)
     names: dict[str, int] = field(default_factory=dict)  # 変数名 -> cell
     dead: set[int] = field(default_factory=set)  # 寿命が尽きた記憶域
-    held: set[str] = field(default_factory=set)  # 保持しているロック
+    # 保持している資源。名前 -> 種別（"lock" または "memory"）
+    held: dict[str, str] = field(default_factory=dict)
     status: str = "run"  # run / return / break / continue
     retval: Value | None = None
 
@@ -133,7 +134,7 @@ class State:
             ptr_data={k: dict(v) for k, v in self.ptr_data.items()},
             names=dict(self.names),
             dead=set(self.dead),
-            held=set(self.held),
+            held=dict(self.held),
             status=self.status,
             retval=self.retval,
         )
@@ -458,22 +459,45 @@ class Verifier:
 
         # 関数を抜けるときにロックが残っていないかを調べる。自分で `acquires` を
         # 宣言している関数は、その分を持ったまま返ってよい。
-        declared = set()
+        declared: set[str] = set()
         if fspec:
-            for clause in fspec.of_kind("acquires"):
-                try:
-                    declared.add(self._lock_target(clause, [], {}))
-                except UnsupportedConstruct:
-                    pass
+            for kind in ("acquires", "allocates"):
+                for clause in fspec.of_kind(kind):
+                    try:
+                        declared.add(self._resource_target(clause, [], {}))
+                    except UnsupportedConstruct:
+                        pass
         for st in finals:
-            leftover = st.held - declared
-            if leftover:
+            # 戻り値として持ち出した記憶域は、呼び出し元の持ち物になる。
+            returned = set()
+            if st.retval is not None and isinstance(st.retval.expr, Place):
+                if not st.retval.expr.is_null:
+                    returned.add(self.cells[st.retval.expr.cell].name)
+
+            leaked_locks = [
+                n for n, k in st.held.items() if k == "lock" and n not in declared
+            ]
+            leaked_memory = [
+                n
+                for n, k in st.held.items()
+                if k == "memory" and n not in declared and n not in returned
+            ]
+            if leaked_locks:
                 self.require(
                     st,
                     z3.BoolVal(False),
                     "lock-leak",
                     "関数を抜けるときにロックを保持したままになっている: "
-                    + "、".join(sorted(leftover)),
+                    + "、".join(sorted(leaked_locks)),
+                    "",
+                )
+            if leaked_memory:
+                self.require(
+                    st,
+                    z3.BoolVal(False),
+                    "memory-leak",
+                    "確保した記憶域を解放しないまま関数を抜けている: "
+                    + "、".join(sorted(leaked_memory)),
                     "",
                 )
 
@@ -1014,33 +1038,50 @@ class Verifier:
 
     # ---- ロックの状態 ----------------------------------------------------
 
-    def _lock_target(self, clause: spec_mod.Clause, args: list[Value], bindings: dict[str, Value]) -> str:
-        """`acquires(this)` などが指しているロックの名前を求める。"""
+    def _resource_target(
+        self,
+        clause: spec_mod.Clause,
+        args: list[Value],
+        bindings: dict[str, Value],
+        result: Value | None = None,
+        *,
+        with_place: bool = False,
+    ):
+        """`acquires(this)` や `frees(b)` が指している資源の名前を求める。"""
         expr = clause.expr
-        if isinstance(expr, spec_mod.Ref):
-            if expr.name == "this":
-                if not args:
-                    raise UnsupportedConstruct("`this` を指定したが引数がない")
-                value = args[0]
-            elif expr.name in bindings:
-                value = bindings[expr.name]
-            else:
-                raise UnsupportedConstruct(f"ロックの指定 `{expr.name}` を解決できない")
-            if not isinstance(value.expr, Place):
-                raise UnsupportedConstruct("ロックの指定がオブジェクトを指していない")
-            return self.cells[value.expr.cell].name
-        raise UnsupportedConstruct("ロックの指定は変数名か this で書くこと")
+        if not isinstance(expr, spec_mod.Ref):
+            raise UnsupportedConstruct("資源の指定は変数名か this、result で書くこと")
 
-    def _apply_lock_effects(
+        if expr.name == "this":
+            if not args:
+                raise UnsupportedConstruct("`this` を指定したが引数がない")
+            value = args[0]
+        elif expr.name == "result":
+            if result is None:
+                raise UnsupportedConstruct("`result` を指定したが戻り値がない")
+            value = result
+        elif expr.name in bindings:
+            value = bindings[expr.name]
+        else:
+            raise UnsupportedConstruct(f"資源の指定 `{expr.name}` を解決できない")
+
+        if not isinstance(value.expr, Place):
+            raise UnsupportedConstruct("資源の指定がオブジェクトを指していない")
+        name = self.cells[value.expr.cell].name
+        return (name, value.expr) if with_place else name
+
+    def _apply_resource_effects(
         self,
         op: Op,
         state: State,
         callee_spec: spec_mod.FunctionSpec,
         args: list[Value],
         bindings: dict[str, Value],
+        result: Value | None,
     ) -> None:
+        """`acquires` / `releases` / `allocates` / `frees` を状態に反映する。"""
         for clause in callee_spec.of_kind("acquires"):
-            target = self._lock_target(clause, args, bindings)
+            target = self._resource_target(clause, args, bindings, result)
             if target in state.held:
                 self.require(
                     state,
@@ -1051,13 +1092,14 @@ class Verifier:
                 )
                 continue
             # いま保持しているロックより後に取る、という順序を記録する。
-            for already in state.held:
-                self.lock_edges.add((already, target))
-            state.held.add(target)
+            for already, kind in state.held.items():
+                if kind == "lock":
+                    self.lock_edges.add((already, target))
+            state.held[target] = "lock"
 
         for clause in callee_spec.of_kind("releases"):
-            target = self._lock_target(clause, args, bindings)
-            if target not in state.held:
+            target = self._resource_target(clause, args, bindings, result)
+            if state.held.get(target) != "lock":
                 self.require(
                     state,
                     z3.BoolVal(False),
@@ -1066,7 +1108,27 @@ class Verifier:
                     op.header.strip(),
                 )
                 continue
-            state.held.discard(target)
+            del state.held[target]
+
+        for clause in callee_spec.of_kind("allocates"):
+            target = self._resource_target(clause, args, bindings, result)
+            state.held[target] = "memory"
+
+        for clause in callee_spec.of_kind("frees"):
+            target, place = self._resource_target(clause, args, bindings, result, with_place=True)
+            if state.held.get(target) != "memory":
+                self.require(
+                    state,
+                    z3.BoolVal(False),
+                    "double-free",
+                    f"確保されていない `{target}` を解放している（二重解放のおそれ）",
+                    op.header.strip(),
+                )
+                continue
+            del state.held[target]
+            if place is not None and not place.is_null:
+                # 解放したので、以降この記憶域に触るのは未定義動作。
+                state.dead.add(place.cell)
 
     # ---- 制御フロー ------------------------------------------------------
 
@@ -1186,8 +1248,9 @@ class Verifier:
         callee_spec = self.specs.get(symbol)
         callee = self.module.funcs.get(symbol)
 
-        lock_only = callee_spec is not None and (
-            callee_spec.of_kind("acquires") or callee_spec.of_kind("releases")
+        lock_only = callee_spec is not None and any(
+            callee_spec.of_kind(kind)
+            for kind in ("acquires", "releases", "allocates", "frees")
         )
         if any(isinstance(a.ty, PtrType) for a in args) and not lock_only:
             raise UnsupportedConstruct(
@@ -1220,8 +1283,8 @@ class Verifier:
             self._callee_bindings(symbol, callee, callee_spec, args) if needs_bindings else {}
         )
 
-        # ロックの取得・解放を状態に反映する。
-        self._apply_lock_effects(op, state, callee_spec, args, bindings)
+        # 資源の取得・解放を状態に反映する。
+        self._apply_resource_effects(op, state, callee_spec, args, bindings, result)
 
         # 呼び出し側の義務: 呼び出し先の事前条件を満たすこと。
         for clause in callee_spec.of_kind("requires"):

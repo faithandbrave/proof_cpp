@@ -1,0 +1,8 @@
+fn shift_left (x : int) (n : int) -> int {
+    -- シフト量の範囲だけを制約する。負値の左シフトと桁あふれについては何も
+    -- 仮定しない（言語バージョンによって未定義動作かどうかが変わる）。
+    -- Only the shift amount is constrained. Nothing is assumed about shifting a
+    -- negative value or about overflow, since whether those are undefined
+    -- behaviour depends on the language version.
+    requires { 0 ≤ n × n < 32 }
+}

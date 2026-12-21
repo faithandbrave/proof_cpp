@@ -1,4 +1,5 @@
 // 配列の添字アクセス。
+// Array subscripting.
 int at(int i)
 {
     int a[4];

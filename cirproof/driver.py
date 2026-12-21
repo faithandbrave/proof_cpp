@@ -219,6 +219,8 @@ KIND_LABEL = {
     "double-lock": "ロックの二重取得",
     "bad-unlock": "保持していないロックの解放",
     "unguarded-access": "データ競合: ロックを持たない共有データへのアクセス",
+    "memory-leak": "記憶域の解放忘れ",
+    "double-free": "二重解放",
     "spec-arith": "仕様の式が意味を持つ条件",
     "ensures": "事後条件",
     "invariant-entry": "ループ不変条件（初回到達）",

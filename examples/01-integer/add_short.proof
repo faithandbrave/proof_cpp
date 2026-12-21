@@ -1,0 +1,7 @@
+fn add_short (a : short) (b : short) -> int {
+    -- 事前条件は要らない。整数昇格が ClangIR の cir.cast integral として残って
+    -- いるため、int での加算であることを証明器が見て取れる。
+    -- No precondition is needed: integer promotion survives as cir.cast integral
+    -- in ClangIR, so the prover sees that the addition happens in int.
+    ensures { result ≡ a + b }
+}

@@ -19,43 +19,43 @@ CLANG = DEFAULT_CLANG
 
 # (ソース, 言語バージョン, 追加引数, 期待する終了コード, 出力に含まれるべき文字列)
 CASES = [
-    ("add.cpp", "c++17", {}, 0, ["証明できた"]),
-    ("abs.cpp", "c++17", {}, 0, ["証明できた"]),
-    ("max2.cpp", "c++17", {}, 0, ["証明できた"]),
-    ("divide.cpp", "c++17", {}, 0, ["証明できた"]),
-    ("add_short.cpp", "c++17", {}, 0, ["証明できた"]),
-    ("at.cpp", "c++17", {}, 0, ["証明できた"]),
-    ("sum_to.cpp", "c++17", {}, 0, ["ループ不変条件（保存）", "証明できた"]),
-    ("contract_in_source.cpp", "c++17", {}, 0, ["ソース内の契約", "証明できた"]),
+    ("01-integer/add.cpp", "c++17", {}, 0, ["証明できた"]),
+    ("01-integer/abs.cpp", "c++17", {}, 0, ["証明できた"]),
+    ("01-integer/max2.cpp", "c++17", {}, 0, ["証明できた"]),
+    ("01-integer/divide.cpp", "c++17", {}, 0, ["証明できた"]),
+    ("01-integer/add_short.cpp", "c++17", {}, 0, ["証明できた"]),
+    ("03-array/at.cpp", "c++17", {}, 0, ["証明できた"]),
+    ("02-loop/sum_to.cpp", "c++17", {}, 0, ["ループ不変条件（保存）", "証明できた"]),
+    ("05-contract/contract_in_source.cpp", "c++17", {}, 0, ["ソース内の契約", "証明できた"]),
     # 左シフトは C++17 では未定義動作、C++20 以降は定義された動作。
-    ("shift.cpp", "c++17", {}, 1, ["負の値の左シフト", "左シフトの桁あふれ"]),
-    ("shift.cpp", "c++20", {}, 0, ["証明できた"]),
+    ("01-integer/shift.cpp", "c++17", {}, 1, ["負の値の左シフト", "左シフトの桁あふれ"]),
+    ("01-integer/shift.cpp", "c++20", {}, 0, ["証明できた"]),
     # 中点計算は素朴な実装だけが落ちる。
-    ("midpoint.cpp", "c++17", {}, 1, ["midpoint_naive", "符号付き整数の加算"]),
+    ("01-integer/midpoint.cpp", "c++17", {}, 1, ["midpoint_naive", "符号付き整数の加算"]),
     # 関数をまたいだ検証。呼び出し側で事前条件を証明する。
-    ("pipeline.cpp", "c++17", {"only": ["percentage", "safe_report"]}, 0, ["証明できた"]),
-    ("pipeline.cpp", "c++17", {"only": ["report"]}, 1, ["呼び出し先の事前条件", "whole = 0"]),
+    ("05-contract/pipeline.cpp", "c++17", {"only": ["percentage", "safe_report"]}, 0, ["証明できた"]),
+    ("05-contract/pipeline.cpp", "c++17", {"only": ["report"]}, 1, ["呼び出し先の事前条件", "whole = 0"]),
     # 外部入力の扱い。
     (
-        "input_validation.cpp",
+        "05-contract/input_validation.cpp",
         "c++17",
         {"only": ["apply_checked", "apply_trusted", "pick_masked"]},
         0,
         ["信頼の置きどころ", "証明できた"],
     ),
     (
-        "input_validation.cpp",
+        "05-contract/input_validation.cpp",
         "c++17",
         {"only": ["apply_unchecked"]},
         1,
         ["呼び出し先の事前条件", "外部関数として扱った呼び出し"],
     ),
-    ("input_validation.cpp", "c++17", {"only": ["pick_raw"], "check_all": True}, 1,
+    ("05-contract/input_validation.cpp", "c++17", {"only": ["pick_raw"], "check_all": True}, 1,
      ["範囲外アクセス", "read_byte() の戻り値"]),
     # ポインタの有効性と寿命。
-    ("lifetime.cpp", "c++17", {"only": ["ok_scope"], "check_all": True}, 0, ["証明できた"]),
+    ("04-pointer/lifetime.cpp", "c++17", {"only": ["ok_scope"], "check_all": True}, 0, ["証明できた"]),
     (
-        "lifetime.cpp",
+        "04-pointer/lifetime.cpp",
         "c++17",
         {"check_all": True},
         1,
@@ -65,9 +65,9 @@ CASES = [
             "null ポインタの読み出し",
         ],
     ),
-    ("pointer.cpp", "c++17", {"only": ["deref"]}, 1, ["null ポインタの参照外し", "p = nullptr"]),
+    ("04-pointer/pointer.cpp", "c++17", {"only": ["deref"]}, 1, ["null ポインタの参照外し", "p = nullptr"]),
     (
-        "pointer.cpp",
+        "04-pointer/pointer.cpp",
         "c++17",
         {"only": ["deref_safe", "deref_checked", "add_to"]},
         0,
@@ -75,7 +75,7 @@ CASES = [
     ),
     # ミューテックスの解放忘れとロック順序。
     (
-        "mutex.cpp",
+        "06-concurrency/mutex.cpp",
         "c++17",
         {"check_all": True},
         1,
@@ -87,10 +87,10 @@ CASES = [
             "a → b → a",
         ],
     ),
-    ("mutex.cpp", "c++17", {"only": ["good", "order_ab"], "check_all": True}, 0, ["証明できた"]),
+    ("06-concurrency/mutex.cpp", "c++17", {"only": ["good", "order_ab"], "check_all": True}, 0, ["証明できた"]),
     # ロックで守るべき共有データ。
     (
-        "data_race.cpp",
+        "06-concurrency/data_race.cpp",
         "c++17",
         {"check_all": True},
         1,
@@ -100,10 +100,10 @@ CASES = [
             "x = -1",
         ],
     ),
-    ("data_race.cpp", "c++17", {"only": ["increment"], "check_all": True}, 0, ["証明できた"]),
+    ("06-concurrency/data_race.cpp", "c++17", {"only": ["increment"], "check_all": True}, 0, ["証明できた"]),
     # 契約なしの未定義動作検査。
     (
-        "undefined_behavior.cpp",
+        "01-integer/undefined_behavior.cpp",
         "c++17",
         {"check_all": True},
         1,
@@ -111,7 +111,7 @@ CASES = [
     ),
     # C++26 では不定値の読み出しはエラー性動作として区別される。
     (
-        "undefined_behavior.cpp",
+        "01-integer/undefined_behavior.cpp",
         "c++26",
         {"check_all": True, "only": ["read_uninitialized"]},
         1,

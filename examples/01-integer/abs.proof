@@ -1,5 +1,6 @@
 fn my_abs (x : int) -> int {
     -- intMin を除かないと -x がオーバーフローする。
+    -- Without excluding intMin, -x overflows.
     requires { intMin < x }
 
     ensures { result ≡ abs x }

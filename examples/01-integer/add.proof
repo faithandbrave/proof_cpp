@@ -1,0 +1,9 @@
+-- 式の中の整数は数学的な整数として解釈するので、`a + b` は桁あふれしない和を表す。
+-- Integers in these expressions are read as mathematical integers, so `a + b`
+-- denotes the sum that does not overflow.
+fn add (a : int) (b : int) -> int {
+    requires { intMin ≤ a + b }
+    requires { a + b ≤ intMax }
+
+    ensures  { result ≡ a + b }
+}
