@@ -18,6 +18,21 @@ CLANG = DEFAULT_CLANG
 
 # (ソース, 言語バージョン, 追加引数, 期待する終了コード, 出力に含まれるべき文字列)
 CASES = [
+    # 境界の検査がループの中でも効くこと。off-by-one は反例になる。
+    (
+        "17-buffer/bounds.cpp",
+        "c++17",
+        {"only": ["fill_off_by_one"]},
+        1,
+        ["範囲外アクセス"],
+    ),
+    (
+        "17-buffer/bounds.cpp",
+        "c++17",
+        {"only": ["fill"]},
+        0,
+        ["全正当性"],
+    ),
     # 本体から読み取る効果。読み切れていない関数と、枝の片方だけの効果。
     (
         "27-inference/effects.cpp",

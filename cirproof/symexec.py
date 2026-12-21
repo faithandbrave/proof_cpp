@@ -966,6 +966,10 @@ class Verifier:
             else:
                 pname = inferred.get(ssa) or f"arg{index}"
             self.entry_ssa[pname] = ssa
+            # `argN` という綴りも常に通す。ヘッダの宣言に書いた契約は、本体の
+            # ある翻訳単位でしか仮引数名を復元できない。呼び出し側は `argN` で
+            # 読むので、両側で同じ綴りが使えないとヘッダに契約を書けない。
+            self.entry_ssa.setdefault(f"arg{index}", ssa)
             if isinstance(ty, IntType):
                 state.vals[ssa] = Value(ty, z3.BitVec(f"{pname}", ty.width))
             elif isinstance(ty, FloatType):
@@ -4010,25 +4014,40 @@ class Verifier:
         walk(ops)
         return found
 
-    def _collect_assigned_cells(self, ops: list[Op], state: State) -> set[int]:
+    def _collect_assigned_cells(
+        self, ops: list[Op], state: State
+    ) -> tuple[set[int], set[int]]:
         """リージョン内で書き換えられる記憶域セルを集める。
+
+        2 つに分けて返す。前者は書き込みで中身が変わるもの、後者は呼び出しに
+        渡すことで中身も状態（要素数・世代・旗）も変わりうるもの。
+        書き込みは中身を変えるだけで、領域の大きさは変えない。`size p` と宣言
+        した領域の大きさまで落とすと、`check_bounds` が大きさを引けなくなり、
+        境界の検査が黙って行われなくなる。
 
         ループに入る前の時点では、本体の中で作られるポインタ（`p[k]` など）の
         行き先までは分からない。その場合は、外から触れる記憶域をすべて書き換え
         られうるものとして扱う。局所の変数は追えるので、不変条件は使える。
         """
-        found: set[int] = set()
+        stored: set[int] = set()
+        called: set[int] = set()
         unresolved = False
+        # ループの中で宣言した変数。反復ごとに作り直されるので、入る前の知識を
+        # 捨てる必要はない。これを「行き先が分からない書き込み」に数えると、
+        # 読むだけのポインタ引数に偽のフレーム条件違反が出る。
+        local_slots: set[str] = set()
 
         def walk(op_list: list[Op]) -> None:
             nonlocal unresolved
             for op in op_list:
-                if op.name == "cir.store":
+                if op.name == "cir.alloca" and op.results:
+                    local_slots.add(op.results[0])
+                elif op.name == "cir.store":
                     target = op.operands[1] if len(op.operands) > 1 else None
                     value = state.vals.get(target) if target else None
                     if value is not None and isinstance(value.expr, Place):
-                        found.add(value.expr.cell)
-                    else:
+                        stored.add(value.expr.cell)
+                    elif target not in local_slots:
                         unresolved = True
                 elif op.name == "cir.call":
                     # 呼び出しも記憶域を書き換える。`v.pop_back()` は `cir.store`
@@ -4039,10 +4058,11 @@ class Verifier:
                         value = state.vals.get(operand)
                         if value is not None and isinstance(value.expr, Place):
                             if not value.expr.is_null:
-                                found.add(value.expr.cell)
-                        elif operand not in state.vals:
+                                called.add(value.expr.cell)
+                        elif operand not in state.vals and operand not in local_slots:
                             # ループの中で作られた引数。行き先が分からない。
                             unresolved = True
+                            called.update(self._reachable_cells())
                 for region in op.regions:
                     walk(region.ops)
 
@@ -4050,11 +4070,16 @@ class Verifier:
 
         if unresolved:
             # 安全側に倒して、ポインタ経由で届く記憶域をまとめて未知にする。
-            found |= {
-                ident for ident, cell in self.cells.items() if cell.external or cell.heap
-            }
-            found |= set(self.global_cells.values())
-            found |= set(self.member_cells.values())
+            stored |= self._reachable_cells()
+        return stored, called
+
+    def _reachable_cells(self) -> set[int]:
+        """外から触れうる記憶域をまとめて指す。"""
+        found = {
+            ident for ident, cell in self.cells.items() if cell.external or cell.heap
+        }
+        found |= set(self.global_cells.values())
+        found |= set(self.member_cells.values())
         return found
 
     def _loop_with_invariant(
@@ -4082,7 +4107,9 @@ class Verifier:
             )
 
         # (2) 任意の反復の先頭を表す状態を作る。書き換えられるセルを未知の値に置く。
-        assigned = self.with_members(self._collect_assigned_cells(body_ops + step_ops, state))
+        stored, called = self._collect_assigned_cells(body_ops + step_ops, state)
+        assigned = self.with_members(stored | called)
+        called = self.with_members(called)
         arbitrary = state.fork()
         arbitrary.pc = list(state.pc)
         for cell in assigned:
@@ -4098,13 +4125,16 @@ class Verifier:
                     self.fresh(f"loop{index}.{c.name}"), IDX, sort
                 )
             arbitrary.init[cell] = z3.K(IDX, z3.BoolVal(True))
-            # 個数・状態・ポインタの中身も、反復のあいだに変わりうる。
+            if cell in arbitrary.ptr_data:
+                arbitrary.ptr_data[cell] = {}
+            if cell not in called:
+                continue
+            # 呼び出しに渡したものは、個数と状態も変わりうる。書き込みだけなら
+            # 中身が変わるだけなので、領域の大きさはそのまま残す。
             arbitrary.counters = {
                 k: v for k, v in arbitrary.counters.items() if k[0] != cell
             }
             arbitrary.flags = {k: v for k, v in arbitrary.flags.items() if k[0] != cell}
-            if cell in arbitrary.ptr_data:
-                arbitrary.ptr_data[cell] = {}
 
         # 本体に契約の無い呼び出しがあるなら、外から届く記憶域もすべて捨てる。
         if self._calls_without_contract(body_ops + step_ops):

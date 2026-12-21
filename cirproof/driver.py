@@ -7,6 +7,7 @@ C++ ソースを ClangIR まで降ろし、仕様ファイルおよびソース�
 from __future__ import annotations
 
 import argparse
+import difflib
 import math
 import os
 import re
@@ -139,19 +140,51 @@ def match_function(
     const 修飾、引数の個数、引数の型の順に絞る。
     """
     candidates = [f for sym, f in module.funcs.items() if demangle(sym) == name or sym == name]
+    if not candidates:
+        return None
     if len(candidates) > 1 and is_const is not None:
         narrowed = [f for f in candidates if _is_const_member(f.symbol) == is_const]
         if narrowed:
             candidates = narrowed
-    if len(candidates) > 1 and arity is not None:
+    # 本体の無い宣言は、ClangIR に引数の一覧を持たない。署名では絞れないので
+    # そのまま返す。契約は呼び出し側の仮定として使う。
+    if not any(f.body for f in candidates):
+        return candidates[0]
+    candidates = [f for f in candidates if f.body]
+
+    # 引数の個数と型は、候補が1つでも照合する。合う候補が無いのに「たまたま
+    # 最初のもの」を返すと、契約が別のオーバーロードに当たり、書いたつもりの
+    # 関数が一度も検証されない。
+    if arity is not None:
         narrowed = [f for f in candidates if len(f.params) == arity]
-        if narrowed:
-            candidates = narrowed
-    if len(candidates) > 1 and param_types:
+        if not narrowed:
+            raise SignatureMismatch(name, candidates, f"引数の個数が {arity} ではない")
+        candidates = narrowed
+    if param_types:
         narrowed = [f for f in candidates if _types_agree(f, param_types, module)]
-        if narrowed:
-            candidates = narrowed
-    return candidates[0] if candidates else None
+        if not narrowed:
+            raise SignatureMismatch(
+                name, candidates, f"引数の型が ({', '.join(param_types)}) と合わない"
+            )
+        candidates = narrowed
+    return candidates[0]
+
+
+class SignatureMismatch(Exception):
+    """契約に書いた署名が、ClangIR のどの関数とも合わない。"""
+
+    def __init__(self, name: str, candidates: list[Func], reason: str) -> None:
+        self.name = name
+        self.candidates = candidates
+        self.reason = reason
+        shapes = "、".join(
+            f"`{demangle(f.symbol)}({', '.join(ty for _, ty in f.params)})`"
+            for f in candidates
+        )
+        super().__init__(
+            f"契約に書いた `{name}` の署名が ClangIR と合わない（{reason}）。"
+            f"この翻訳単位にあるのは: {shapes}"
+        )
 
 
 def _is_const_member(symbol: str) -> bool:
@@ -164,10 +197,27 @@ def _is_const_member(symbol: str) -> bool:
 _TYPE_SHAPES: dict[str, tuple[str, int | None]] = {
     "bool": ("bool", None),
     "char": ("int", 8),
+    "signed char": ("int", 8),
+    "unsigned char": ("int", 8),
+    "int8_t": ("int", 8),
+    "uint8_t": ("int", 8),
     "short": ("int", 16),
+    "unsigned short": ("int", 16),
+    "int16_t": ("int", 16),
+    "uint16_t": ("int", 16),
     "int": ("int", 32),
     "unsigned": ("int", 32),
+    "unsigned int": ("int", 32),
+    "int32_t": ("int", 32),
+    "uint32_t": ("int", 32),
     "long": ("int", 64),
+    "unsigned long": ("int", 64),
+    "long long": ("int", 64),
+    "unsigned long long": ("int", 64),
+    "int64_t": ("int", 64),
+    "uint64_t": ("int", 64),
+    "size_t": ("int", 64),
+    "ptrdiff_t": ("int", 64),
     "float": ("float", 32),
     "double": ("float", 64),
 }
@@ -183,7 +233,12 @@ def _types_agree(func: Func, wanted: list[str], module: Module) -> bool:
             if "!cir.ptr" not in cir_text:
                 return False
             continue
-        shape = _TYPE_SHAPES.get(text.split()[-1] if text.split() else text)
+        # `unsigned long` のように複数語の綴りを先に見て、無ければ最後の語で引く
+        # （`const int` のような修飾を落とすため）。
+        plain = " ".join(word for word in text.split() if word != "const")
+        shape = _TYPE_SHAPES.get(plain)
+        if shape is None and plain.split():
+            shape = _TYPE_SHAPES.get(plain.split()[-1])
         if shape is None:
             continue  # 知らない型は判断材料にしない
         try:
@@ -337,7 +392,7 @@ KIND_LABEL = {
 
 def verify_file(
     source: Path,
-    spec_path: Path | None,
+    spec_path: Path | list[Path] | None,
     *,
     std: str,
     clang: str,
@@ -349,6 +404,8 @@ def verify_file(
     check_all: bool = False,
     check_nan: bool = False,
     extra_args: list[str] | None = None,
+    strict_spec: bool = False,
+    spec_is_default: bool = False,
 ) -> int:
     cir_text = emit_cir(source, std, clang, extra_args)
     if show_cir:
@@ -362,11 +419,21 @@ def verify_file(
 
     file_specs: list[spec_mod.FunctionSpec] = []
     type_specs: dict[str, spec_mod.TypeSpec] = {}
-    if spec_path is not None:
+    # ヘッダとソースに分かれた構成では、呼び出し先の契約が別のファイルにある。
+    # 仕様ファイルは何枚でも受け取り、後から読んだものを足していく。
+    spec_paths: list[Path] = []
+    if isinstance(spec_path, Path):
+        spec_paths = [spec_path]
+    elif spec_path is not None:
+        spec_paths = list(spec_path)
+    for path in spec_paths:
+        if not path.exists():
+            print(f"仕様ファイルが無い: {path}", file=sys.stderr)
+            return 2
         try:
-            parsed = spec_mod.parse_spec_file(spec_path.read_text(encoding="utf-8"))
+            parsed = spec_mod.parse_spec_file(path.read_text(encoding="utf-8"))
         except spec_mod.SpecError as exc:
-            print(f"仕様ファイル {spec_path} の誤り: {exc}", file=sys.stderr)
+            print(f"仕様ファイル {path} の誤り: {exc}", file=sys.stderr)
             return 2
         for item in parsed:
             if isinstance(item, spec_mod.TypeSpec):
@@ -387,16 +454,33 @@ def verify_file(
     specs_by_symbol: dict[str, spec_mod.FunctionSpec] = {}
 
     assumed_externals: list[str] = []
+    # 契約を書いたのに照合できなかった名前。綴りの誤りなら、その契約は一行も
+    # 検証されないまま素通りする。いちばん危ない向きの誤りなので控えておく。
+    unmatched: list[str] = []
     for fspec in file_specs:
-        func = match_function(
-            module,
-            fspec.name,
-            len(fspec.params),
-            [ty for ty, _ in fspec.params],
-            fspec.is_const,
-        )
+        try:
+            func = match_function(
+                module,
+                fspec.name,
+                len(fspec.params),
+                [ty for ty, _ in fspec.params],
+                fspec.is_const,
+            )
+        except SignatureMismatch as exc:
+            print(f"[警告] {exc}", file=sys.stderr)
+            unmatched.append(fspec.name)
+            continue
         if func is None:
-            print(f"[警告] 仕様に書かれた関数 `{fspec.name}` が ClangIR に見つからない", file=sys.stderr)
+            close = difflib.get_close_matches(
+                fspec.name, sorted({demangle(sym) for sym in module.funcs}), n = 3
+            )
+            hint = f"。近い名前: {'、'.join(f'`{c}`' for c in close)}" if close else ""
+            unmatched.append(fspec.name)
+            print(
+                f"[警告] 仕様に書かれた関数 `{fspec.name}` が、この翻訳単位の "
+                f"ClangIR に見つからない。この契約は使われていない{hint}",
+                file=sys.stderr,
+            )
             continue
         if not func.body:
             # 本体がない（外部宣言）。検証はできないので、契約は仮定として使う。
@@ -432,13 +516,16 @@ def verify_file(
 
     # 本体を持たない関数（外部宣言）の契約も、呼び出し側の検証に使えるようにする。
     for fspec in file_specs:
-        func = match_function(
-            module,
-            fspec.name,
-            len(fspec.params),
-            [ty for ty, _ in fspec.params],
-            fspec.is_const,
-        )
+        try:
+            func = match_function(
+                module,
+                fspec.name,
+                len(fspec.params),
+                [ty for ty, _ in fspec.params],
+                fspec.is_const,
+            )
+        except SignatureMismatch:
+            continue
         if func is not None and func.symbol not in specs_by_symbol:
             specs_by_symbol[func.symbol] = fspec
 
@@ -503,6 +590,20 @@ def verify_file(
             facts[func.symbol] = found
 
     failures += report_lock_order(facts)
+
+    # 照合できなかった契約の扱い。ソースの隣の `.proof` は、この翻訳単位の
+    # 関数だけを書く場所なので、照合できない名前は綴りの誤りとみなして失敗に
+    # する。`-s` で明示したものは、ライブラリ全体の契約を渡す使い方があるので
+    # 警告にとどめる（`--strict-spec` で失敗にできる）。
+    if unmatched and (spec_is_default or strict_spec):
+        print(
+            "契約を書いたのに照合できなかった関数がある: "
+            + "、".join(f"`{name}`" for name in unmatched)
+            + "。これらの契約は一行も検証されていない",
+            file=sys.stderr,
+        )
+        failures += len(unmatched)
+
     return 1 if failures else 0
 
 
@@ -988,7 +1089,15 @@ def main(argv: list[str] | None = None) -> int:
         description="ClangIR と LLVM IR の間で C++ 関数を検証する",
     )
     parser.add_argument("source", type=Path, help="検証する C++ ソース")
-    parser.add_argument("-s", "--spec", type=Path, default=None, help="仕様ファイル (.proof)")
+    parser.add_argument(
+        "-s",
+        "--spec",
+        type=Path,
+        action="append",
+        default=None,
+        help="仕様ファイル (.proof)。呼び出し先の契約が別のファイルにあるときは"
+        "何枚でも並べられる",
+    )
     parser.add_argument("--std", default="c++17", help="言語バージョン (既定: c++17)")
     parser.add_argument(
         "--clang",
@@ -1015,16 +1124,27 @@ def main(argv: list[str] | None = None) -> int:
         metavar="PATH",
         help="検証がすべて通ったときだけ、同じ経路で LLVM IR を書き出す",
     )
-    parser.add_argument("-X", dest="extra", action="append", default=None, help="clang へ渡す追加引数")
+    parser.add_argument(
+        "-X",
+        dest="extra",
+        action="append",
+        default=None,
+        help="clang へ渡す追加引数。1つずつ `=` で繋いで書く (例: -X=-Iinclude)",
+    )
+    parser.add_argument(
+        "--strict-spec",
+        action="store_true",
+        help="`-s` で渡した仕様ファイルの関数が、この翻訳単位に見つからないときも失敗にする",
+    )
     args = parser.parse_args(argv)
 
-    spec_path = args.spec
-    if spec_path is None:
+    spec_path: list[Path] = list(args.spec or [])
+    if not spec_path:
         # `.proof` を既定とし、Rattle の証明支援系にならった `.antt` も探す。
         for suffix in (".proof", ".antt"):
             candidate = args.source.with_suffix(suffix)
             if candidate.exists():
-                spec_path = candidate
+                spec_path = [candidate]
                 break
 
     status = verify_file(
@@ -1040,6 +1160,8 @@ def main(argv: list[str] | None = None) -> int:
         check_all=args.check_all,
         check_nan=args.check_nan,
         extra_args=args.extra,
+        strict_spec=args.strict_spec,
+        spec_is_default=not args.spec,
     )
 
     if args.emit_llvm is not None:
