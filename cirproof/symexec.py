@@ -952,11 +952,18 @@ class Verifier:
 
         if self.check_nan:
             # NaN は未定義動作ではないが、意図しない NaN は誤りであることが多い。
+            jp = {
+                "add": "加算",
+                "sub": "減算",
+                "mul": "乗算",
+                "div": "除算",
+                "rem": "剰余算",
+            }[kind]
             self.require(
                 state,
                 z3.Not(z3.fpIsNaN(result)),
                 "nan",
-                f"浮動小数点の{{'add': '加算', 'sub': '減算', 'mul': '乗算', 'div': '除算', 'rem': '剰余算'}}[kind] の結果が NaN になる",
+                f"浮動小数点の{jp}の結果が NaN になる",
                 op.header.strip(),
             )
             self.require(

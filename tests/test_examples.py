@@ -242,7 +242,7 @@ CASES = [
         "c++17",
         {"only": ["difference"], "check_nan": True, "check_all": True, "timeout_ms": 60000},
         1,
-        ["結果が NaN になる", "a = +∞"],
+        ["浮動小数点の減算の結果が NaN になる", "∞"],
     ),
     # 未定義動作のパターン集。
     (
