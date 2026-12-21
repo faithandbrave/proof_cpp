@@ -17,7 +17,7 @@ from pathlib import Path
 import z3
 
 from . import spec as spec_mod
-from .parse import Func, Module, parse_module
+from .parse import Func, Module, demangle, parse_module
 from .symexec import Obligation, UnsupportedConstruct, Verifier
 from .target import Environment, LanguageModel, TargetInfo
 
@@ -120,26 +120,6 @@ def emit_llvm_ir(source: Path, std: str, clang: str, out: Path, extra_args: list
 # --- 名前の対応 ------------------------------------------------------------
 
 
-def demangle(symbol: str) -> str:
-    """Itanium ABI のマングル名から関数名を取り出す（単純な形のみ）。"""
-    if not symbol.startswith("_Z"):
-        return symbol
-    rest = symbol[2:]
-    nested = rest.startswith("N")
-    if nested:
-        rest = rest[1:]
-    parts: list[str] = []
-    while rest and rest[0].isdigit():
-        m = re.match(r"(\d+)", rest)
-        length = int(m.group(1))
-        start = m.end()
-        parts.append(rest[start : start + length])
-        rest = rest[start + length :]
-        if not nested:
-            break
-    return "::".join(parts) if parts else symbol
-
-
 def match_function(module: Module, name: str, arity: int | None) -> Func | None:
     candidates = [f for sym, f in module.funcs.items() if demangle(sym) == name or sym == name]
     if len(candidates) > 1 and arity is not None:
@@ -221,6 +201,7 @@ KIND_LABEL = {
     "unguarded-access": "データ競合: ロックを持たない共有データへのアクセス",
     "memory-leak": "記憶域の解放忘れ",
     "double-free": "二重解放",
+    "use-after-free": "未定義動作: 解放済みの記憶域へのアクセス",
     "spec-arith": "仕様の式が意味を持つ条件",
     "ensures": "事後条件",
     "invariant-entry": "ループ不変条件（初回到達）",

@@ -88,6 +88,29 @@ _OPNAME_RE = re.compile(r"^([a-z_][\w.]*)")
 _REGION_LABELS = {"cond", "body", "step", "else", "true", "false", "then", "do", "while"}
 
 
+def demangle(symbol: str) -> str:
+    """Itanium ABI のマングル名から関数名を取り出す（単純な形のみ）。"""
+    if not symbol.startswith("_Z"):
+        return symbol
+    rest = symbol[2:]
+    nested = rest.startswith("N")
+    if nested:
+        rest = rest[1:]
+    parts: list[str] = []
+    while rest and rest[0].isdigit():
+        m = re.match(r"(\d+)", rest)
+        length = int(m.group(1))
+        start = m.end()
+        name = rest[start : start + length]
+        # libc++ の inline namespace (std::__1) は省いて読みやすくする。
+        if name != "__1":
+            parts.append(name)
+        rest = rest[start + length :]
+        if not nested:
+            break
+    return "::".join(parts) if parts else symbol
+
+
 def strip_locations(text: str) -> str:
     """`loc(...)` の注記と `#loc` の定義行を取り除く。"""
     lines = []
@@ -227,7 +250,7 @@ def _parse_func(block: list[str]) -> Func | None:
             params.append((pm.group(1), ty))
 
     rest = m.group("rest")
-    rm = re.match(r"->\s*\(?\s*(![\w.<>, ]+?)\s*(?:\{[^}]*\})?\s*\)?\s", rest + " ")
+    rm = re.match(r"->\s*\(?\s*(![\w.<>,! ]+?)\s*(?:\{[^}]*\})?\s*\)?\s", rest + " ")
     return_type = rm.group(1).strip() if rm else None
 
     # `#cir.annotation<"...">` には、ソースに書かれた契約が入っている。

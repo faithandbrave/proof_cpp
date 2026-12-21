@@ -220,6 +220,35 @@ own; only together do they show that a deadlock is possible.
          Two threads acquiring in these orders can wait on each other.
 ```
 
+## Acquiring and releasing storage
+
+The same mechanism covers storage management. Declare `allocates` on the
+function that acquires and `frees` on the one that releases.
+
+```cpp
+int* allocate_int() allocates(result);
+void free_int(int* p) frees(p);
+```
+
+Freed storage is treated as storage whose lifetime has ended, so the lifetime
+check catches any access after the release.
+
+| Check | What it means |
+|-------|---------------|
+| Forgotten release | Still held on leaving the function, except what is handed back as the return value |
+| Double free | Releasing storage that is not currently held |
+| Access after the release | Reading or writing storage that has been freed |
+
+```
+── function early_return ──
+  [counterexample] forgotten release of storage
+         storage was acquired and not released before leaving: return value of allocate_int()
+         counterexample: x = -1
+── function use_after_free ──
+  [counterexample] undefined behaviour: access to freed storage
+         read of `return value of allocate_int()`, already freed
+```
+
 ## Requirements
 
 - A Clang built with ClangIR enabled
@@ -480,6 +509,12 @@ written in both Japanese and English.
 |---------|---------|--------|
 | `mutex.cpp` | Locks | Forgotten release, double acquisition, stray release, cycle in the order |
 | `data_race.cpp` | Shared data | Whether a `guarded_by` variable is touched without its lock |
+
+### 07-resource
+
+| Example | Subject | Result |
+|---------|---------|--------|
+| `heap.cpp` | Storage | Detects forgotten releases, double frees and access after the release |
 
 Regression tests:
 

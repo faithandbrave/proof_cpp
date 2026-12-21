@@ -28,7 +28,7 @@ from .cirtypes import (
     VoidType,
     parse_type,
 )
-from .parse import Func, Module, Op
+from .parse import Func, Module, Op, demangle
 from .target import Environment
 
 
@@ -78,6 +78,8 @@ class Cell:
     scope_depth: int = 0
     # `guarded_by` で指定された、この記憶域を守るロックの名前。
     guarded_by: str | None = None
+    # 確保関数が返した記憶域か。解放後のアクセスの報告を分けるために使う。
+    heap: bool = False
 
 
 IDX = z3.BitVecSort(64)
@@ -319,13 +321,22 @@ class Verifier:
             return False
         if place.cell in state.dead:
             cell = self.cells[place.cell]
-            self.require(
-                state,
-                z3.BoolVal(False),
-                "dangling",
-                f"寿命が尽きた `{cell.name}` への{what}",
-                op.header.strip(),
-            )
+            if cell.heap:
+                self.require(
+                    state,
+                    z3.BoolVal(False),
+                    "use-after-free",
+                    f"解放済みの `{cell.name}` への{what}",
+                    op.header.strip(),
+                )
+            else:
+                self.require(
+                    state,
+                    z3.BoolVal(False),
+                    "dangling",
+                    f"寿命が尽きた `{cell.name}` への{what}",
+                    op.header.strip(),
+                )
             return False
         return True
 
@@ -463,6 +474,9 @@ class Verifier:
         if fspec:
             for kind in ("acquires", "allocates"):
                 for clause in fspec.of_kind(kind):
+                    if isinstance(clause.expr, spec_mod.Ref) and clause.expr.name == "result":
+                        # 戻り値として渡すものは、返したかどうかで判断する。
+                        continue
                     try:
                         declared.add(self._resource_target(clause, [], {}))
                     except UnsupportedConstruct:
@@ -1052,6 +1066,7 @@ class Verifier:
         if not isinstance(expr, spec_mod.Ref):
             raise UnsupportedConstruct("資源の指定は変数名か this、result で書くこと")
 
+        index_match = re.fullmatch(r"arg(\d+)", expr.name)
         if expr.name == "this":
             if not args:
                 raise UnsupportedConstruct("`this` を指定したが引数がない")
@@ -1060,10 +1075,22 @@ class Verifier:
             if result is None:
                 raise UnsupportedConstruct("`result` を指定したが戻り値がない")
             value = result
+        elif index_match:
+            index = int(index_match.group(1))
+            if index >= len(args):
+                raise UnsupportedConstruct(f"`{expr.name}` に対応する引数がない")
+            value = args[index]
         elif expr.name in bindings:
             value = bindings[expr.name]
+        elif len(args) == 1:
+            # 宣言だけの関数では仮引数名が CIR に残らない。引数が1つなら、
+            # 名前はそれを指しているものとして読む。
+            value = args[0]
         else:
-            raise UnsupportedConstruct(f"資源の指定 `{expr.name}` を解決できない")
+            raise UnsupportedConstruct(
+                f"資源の指定 `{expr.name}` を解決できない"
+                "（this / result / arg0 のいずれかで書くこと）"
+            )
 
         if not isinstance(value.expr, Place):
             raise UnsupportedConstruct("資源の指定がオブジェクトを指していない")
@@ -1240,7 +1267,9 @@ class Verifier:
 
         # 戻り値の型を呼び出しの型注釈から取る。
         ret_ty: Type | None = None
-        rm = re.search(r"->\s*\(\s*(![\w.<>, ]+?)\s*(?:\{[^}]*\})?\s*\)\s*$", op.header.strip())
+        rm = re.search(
+            r"->\s*\(?\s*(![\w.<>,! ]+?)\s*(?:\{[^}]*\})?\s*\)?\s*$", op.header.strip()
+        )
         if rm:
             ret_ty = self.ty(rm.group(1))
 
@@ -1265,6 +1294,17 @@ class Verifier:
                 result = Value(ret_ty, z3.BitVec(self.fresh(f"call.{symbol}"), ret_ty.width))
             elif isinstance(ret_ty, BoolType):
                 result = Value(ret_ty, z3.Bool(self.fresh(f"call.{symbol}")))
+            elif isinstance(ret_ty, PtrType):
+                # 返ってきたポインタの指す先を、新しい記憶域として用意する。
+                # 呼び出しごとに別の記憶域になる（確保関数は毎回別の領域を返す）。
+                label = f"{demangle(symbol)}() の戻り値"
+                if any(c.name == label for c in self.cells.values()):
+                    label = f"{label}#{1 + sum(1 for c in self.cells.values() if c.name.startswith(label))}"
+                cell = self.new_cell(label, ret_ty.pointee, None, external=True)
+                self.alloc_state_cell(state, cell, initialized=True)
+                if callee_spec is not None and callee_spec.of_kind("allocates"):
+                    self.cells[cell].heap = True
+                result = Value(ret_ty, Place(cell, _zero_offset()))
             else:
                 raise UnsupportedConstruct(f"`{symbol}` の戻り値の型 {ret_ty} には対応していない")
             state.vals[op.results[0]] = result
@@ -1275,13 +1315,17 @@ class Verifier:
             self.unchecked_calls.append((symbol, callee is None or not callee.body))
             return None
 
-        # 仮引数名が要るのは、事前・事後条件を評価するときだけ。
+        # 仮引数名が要るのは、事前・事後条件を評価するときだけ。資源の指定は
+        # this / result / argN でも書けるので、名前が分からなくても進める。
         needs_bindings = bool(
             callee_spec.of_kind("requires") or callee_spec.of_kind("ensures")
         )
-        bindings = (
-            self._callee_bindings(symbol, callee, callee_spec, args) if needs_bindings else {}
-        )
+        try:
+            bindings = self._callee_bindings(symbol, callee, callee_spec, args)
+        except UnsupportedConstruct:
+            if needs_bindings:
+                raise
+            bindings = {}
 
         # 資源の取得・解放を状態に反映する。
         self._apply_resource_effects(op, state, callee_spec, args, bindings, result)

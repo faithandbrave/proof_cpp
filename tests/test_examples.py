@@ -101,6 +101,25 @@ CASES = [
         ],
     ),
     ("06-concurrency/data_race.cpp", "c++17", {"only": ["increment"], "check_all": True}, 0, ["証明できた"]),
+    # 記憶域の確保と解放。
+    (
+        "07-resource/heap.cpp",
+        "c++17",
+        {"check_all": True},
+        1,
+        [
+            "確保した記憶域を解放しないまま関数を抜けている",
+            "二重解放のおそれ",
+            "解放済みの `allocate_int() の戻り値` への読み出し",
+        ],
+    ),
+    (
+        "07-resource/heap.cpp",
+        "c++17",
+        {"only": ["balanced", "hand_over"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
     # 契約なしの未定義動作検査。
     (
         "01-integer/undefined_behavior.cpp",

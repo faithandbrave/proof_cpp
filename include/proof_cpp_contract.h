@@ -16,11 +16,16 @@
 #  define invariant(...) __attribute__((annotate("invariant:" #__VA_ARGS__)))
 #endif
 
-// ロックの取得と解放。C++ の契約にはない拡張で、ミューテックスの解放忘れと
-// ロック順序の逆転を検査するために使う。
+// 資源の取得と解放。C++ の契約にはない拡張で、ミューテックスの解放忘れ、
+// ロック順序の逆転、記憶域の解放忘れや二重解放を検査するために使う。
+// Acquiring and releasing resources: an extension that C++ contracts do not
+// have, used to check forgotten releases, inverted lock order, memory leaks and
+// double frees.
 #if !defined(acquires)
 #  define acquires(...) __attribute__((annotate("acquires:" #__VA_ARGS__)))
 #  define releases(...) __attribute__((annotate("releases:" #__VA_ARGS__)))
+#  define allocates(...) __attribute__((annotate("allocates:" #__VA_ARGS__)))
+#  define frees(...) __attribute__((annotate("frees:" #__VA_ARGS__)))
 #endif
 
 // 共有データを守るロックの指定。変数に付ける。
