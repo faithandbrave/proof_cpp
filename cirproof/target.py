@@ -116,9 +116,22 @@ class LanguageModel:
         return self.year < 2020
 
     @property
+    def left_shift_overflow_limit(self) -> str | None:
+        """符号付き左シフトの結果が収まるべき範囲。
+
+        C++11 までは結果の型そのもの、C++14 と C++17 は対応する符号なし型
+        （CWG 1457 による変更）、C++20 以降は法 2^N で制限がない。
+        """
+        if self.year >= 2020:
+            return None
+        if self.year >= 2014:
+            return "unsigned"
+        return "signed"
+
+    @property
     def left_shift_overflow_is_ub(self) -> bool:
-        """符号付き左シフトで値が型に収まらない場合。C++20 以降は法 2^N。"""
-        return self.year < 2020
+        """符号付き左シフトで値が型に収まらない場合に未定義動作となるか。"""
+        return self.left_shift_overflow_limit is not None
 
     @property
     def twos_complement_guaranteed(self) -> bool:
@@ -138,7 +151,11 @@ class LanguageModel:
             "負値の左シフト                 : "
             + ("未定義動作" if self.left_shift_of_negative_is_ub else "定義された動作 (P0907R4)"),
             "符号付き左シフトの桁あふれ     : "
-            + ("未定義動作" if self.left_shift_overflow_is_ub else "法 2^N で定義された動作"),
+            + {
+                None: "法 2^N で定義された動作 (P0907R4)",
+                "unsigned": "対応する符号なし型に収まらなければ未定義動作 (CWG 1457)",
+                "signed": "結果の型に収まらなければ未定義動作",
+            }[self.left_shift_overflow_limit],
             "不定値の読み出し               : "
             + ("未定義動作" if self.uninitialized_read_is_ub else "エラー性動作 (P2795R5)"),
             "符号付き整数の表現             : "

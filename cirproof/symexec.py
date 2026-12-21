@@ -1170,7 +1170,6 @@ class Verifier:
         return None
 
     def op_cir_shift(self, op: Op, state: State):
-
         left = "left" in op.header.split("(", 1)[1].split(",", 1)[0]
         a = self.value_of(state, op.operands[0])
         b = self.value_of(state, op.operands[1])
@@ -1178,29 +1177,32 @@ class Verifier:
         assert isinstance(ty, IntType) and isinstance(b.ty, IntType)
 
         width = ty.width
-        amount = b.expr
-        # シフト量は左辺の型に合わせて幅をそろえる。
-        if b.ty.width < width:
-            amount = z3.ZeroExt(width - b.ty.width, amount) if not b.ty.signed else z3.SignExt(width - b.ty.width, amount)
-        elif b.ty.width > width:
-            amount = z3.Extract(width - 1, 0, amount)
+        raw = b.expr
 
-        # シフト量の範囲（どの言語バージョンでも未定義動作）
+        # シフト量の範囲は、幅を揃える前の値で判定する。`int x << (long long)n` で
+        # 上位を切り落としてから見ると、2^32 のような値が 0 に化けてしまう。
         if b.ty.signed:
             self.require(
-                state,
-                amount >= 0,
-                "shift-amount",
-                "シフト量が負である",
-                op.header.strip(),
+                state, raw >= 0, "shift-amount", "シフト量が負である", op.header.strip()
             )
         self.require(
             state,
-            z3.ULT(amount, z3.BitVecVal(width, width)),
+            z3.ULT(raw, z3.BitVecVal(width, b.ty.width)),
             "shift-amount",
             f"シフト量が型の幅 {width} 以上である",
             op.header.strip(),
         )
+
+        # 検査のあとで、左辺の幅に合わせる。
+        amount = raw
+        if b.ty.width < width:
+            amount = (
+                z3.SignExt(width - b.ty.width, raw)
+                if b.ty.signed
+                else z3.ZeroExt(width - b.ty.width, raw)
+            )
+        elif b.ty.width > width:
+            amount = z3.Extract(width - 1, 0, raw)
 
         if left:
             if ty.signed and self.env.language.left_shift_of_negative_is_ub:
@@ -1211,18 +1213,27 @@ class Verifier:
                     f"負の値の左シフト（{self.env.language.std} では未定義動作）",
                     op.header.strip(),
                 )
-            if ty.signed and self.env.language.left_shift_overflow_is_ub:
-                # a * 2^n が型に収まること。
+            limit = self.env.language.left_shift_overflow_limit
+            if ty.signed and limit is not None:
+                # a * 2^n が収まるべき範囲。C++11 までは結果の型、C++14 と C++17 は
+                # 対応する符号なし型（CWG 1457）、C++20 以降は法 2^N で制限なし。
                 wide = z3.SignExt(width, a.expr)
                 shifted = wide << z3.SignExt(width, amount)
-                self.require(
-                    state,
-                    z3.And(
+                if limit == "unsigned":
+                    bound = z3.BitVecVal((1 << width) - 1, width * 2)
+                    condition = z3.And(shifted >= 0, z3.ULE(shifted, bound))
+                    note = f"対応する符号なし型で表現できない（{self.env.language.std}）"
+                else:
+                    condition = z3.And(
                         shifted <= z3.BitVecVal(ty.max_value, width * 2),
                         shifted >= z3.BitVecVal(ty.min_value, width * 2),
-                    ),
+                    )
+                    note = f"{ty} で表現できない（{self.env.language.std}）"
+                self.require(
+                    state,
+                    condition,
                     "shift-overflow",
-                    f"左シフトの結果が {ty} で表現できない（{self.env.language.std} では未定義動作）",
+                    f"左シフトの結果が{note}",
                     op.header.strip(),
                 )
             result = a.expr << amount
