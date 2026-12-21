@@ -826,7 +826,7 @@ size_t の幅        : 64 bit
 | ロックを持たない共有データへのアクセス | データ競合 |
 
 言語バージョンによる差は実際に結果へ出る。
-[[`examples/01-integer/shift.cpp`](examples/01-integer/shift.cpp)](examples/01-integer/shift.cpp) は C++17 では負値の左シフトと桁あふれの2件で反例が出るが、C++20 では証明できる。
+[`examples/01-integer/shift.cpp`](examples/01-integer/shift.cpp) は C++17 では負値の左シフトと桁あふれの2件で反例が出るが、C++20 では証明できる。
 
 ## 例の一覧
 

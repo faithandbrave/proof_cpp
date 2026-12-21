@@ -389,6 +389,56 @@ ENTRIES: list[StdEntry] = [
         "malloc で確保した記憶域",
         "[C の記憶域]",
     ),
+    # --- <cstring> ----------------------------------------------------------
+    # ISO C 7.26.2.1: memcpy は領域が重なると未定義。重なってよいのは memmove だけ
+    # （7.26.2.2）。大きさはバイトで受け取るので `bytes` で範囲に直す。
+    _entry(
+        r"^_?memcpy$|^__memcpy_chk$",
+        "memcpy",
+        [
+            ("requires", "arg0 ≢ nullptr × arg1 ≢ nullptr"),
+            ("requires", "separated (bytes arg0 arg2) (bytes arg1 arg2)"),
+            ("modifies", "arg0[0 .. arg2 - 1]"),
+        ],
+        "コピー元とコピー先が重なっていると未定義動作。重なるなら memmove を使う",
+    ),
+    _entry(
+        r"^_?memmove$|^__memmove_chk$",
+        "memmove",
+        [
+            ("requires", "arg0 ≢ nullptr × arg1 ≢ nullptr"),
+            ("modifies", "arg0[0 .. arg2 - 1]"),
+        ],
+        "memcpy と違い、領域が重なっていてもよい",
+    ),
+    _entry(
+        r"^_?memset$|^__memset_chk$",
+        "memset",
+        [
+            ("requires", "arg0 ≢ nullptr"),
+            ("modifies", "arg0[0 .. arg2 - 1]"),
+        ],
+        "",
+    ),
+    _entry(
+        r"^_?memcmp$",
+        "memcmp",
+        [("requires", "arg0 ≢ nullptr × arg1 ≢ nullptr")],
+        "",
+    ),
+    # 文字列関数は NUL 終端までの長さに結果が左右される。終端の位置を表せないので、
+    # 黙って通さずに打ち切る。
+    _entry(
+        r"^_?(?:strcpy|strncpy|strcat|strncat|strlen|strcmp|strncmp|strchr|strstr|strdup)$"
+        r"|^__str(?:cpy|cat|ncpy|ncat)_chk$",
+        "strcpy など",
+        [],
+        "",
+        "",
+        "",
+        "文字列関数は NUL 終端までの長さに結果が左右され、終端の位置を表せないため、"
+        "まだ扱えない",
+    ),
     _entry(
         r"^free$",
         "free",

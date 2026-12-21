@@ -1156,6 +1156,83 @@ class Verifier:
         else:
             state.vals[op.results[0]] = Value(BoolType(), z3.Bool(self.fresh("unknown")))
 
+    def op_cir_libc_memcpy(self, op: Op, state: State):
+        """`cir.libc.memcpy %n bytes from %src to %dst`。
+
+        ISO C 7.26.2.1 は、領域が重なる場合を未定義としている。重なってよいのは
+        `memmove` だけ（7.26.2.2）なので、ここでは重ならないことを義務にする。
+        """
+        return self._libc_copy(op, state, overlap_allowed=False)
+
+    def op_cir_memcpy(self, op: Op, state: State):
+        return self._libc_copy(op, state, overlap_allowed=False)
+
+    def op_cir_libc_memmove(self, op: Op, state: State):
+        """`cir.libc.memmove`。領域が重なっていてもよい。"""
+        return self._libc_copy(op, state, overlap_allowed=True)
+
+    def op_cir_memmove(self, op: Op, state: State):
+        return self._libc_copy(op, state, overlap_allowed=True)
+
+    def _libc_copy(self, op: Op, state: State, overlap_allowed: bool):
+        header = op.header.strip()
+        m = re.search(
+            r"cir\.(?:libc\.)?mem(?:cpy|move)\s+(%[\w.]+)\s+bytes\s+from\s+(%[\w.]+)"
+            r"(?:\s+align\(\d+\))?\s+to\s+(%[\w.]+)",
+            header,
+        )
+        if m is None:
+            raise UnsupportedConstruct(f"読み取れない memcpy: {header}")
+        count = self.value_of(state, m.group(1))
+        src = self.value_of(state, m.group(2))
+        dst = self.value_of(state, m.group(3))
+        if not (isinstance(src.expr, Place) and isinstance(dst.expr, Place)):
+            raise UnsupportedConstruct("memcpy の引数が記憶域を指していない")
+
+        name = "memmove" if overlap_allowed else "memcpy"
+        self.stdlib_used.append(
+            (
+                name,
+                "領域が重なっていてもよい"
+                if overlap_allowed
+                else "コピー元とコピー先が重なっていると未定義動作",
+            )
+        )
+        # null・寿命・範囲は、ふつうのアクセスと同じ検査にかける。
+        for place, role in ((dst.expr, "コピー先"), (src.expr, "コピー元")):
+            if not self.check_access(state, place, op, f"{name} の{role}"):
+                return None
+        if not overlap_allowed:
+            bytes_ = self._to_offset(self._value_to_bv(count))
+            dst_span = self._bytes_span(dst.expr, bytes_)
+            src_span = self._bytes_span(src.expr, bytes_)
+            self.require(
+                state,
+                self._spans_disjoint(dst_span, src_span),
+                "overlapping-copy",
+                "memcpy のコピー元とコピー先が重なっていない"
+                "（重なってよいのは memmove だけ）",
+                header,
+            )
+        # 書き込んだ先の中身は、保守的に分からないことにする。
+        target = self.cell_of(dst.expr)
+        if target is not None:
+            self.forget_cell(state, dst.expr.cell)
+            state.init[dst.expr.cell] = z3.K(
+                state.init[dst.expr.cell].sort().domain(), z3.BoolVal(True)
+            )
+        if op.results:
+            state.vals[op.results[0]] = dst
+        return None
+
+    def _bytes_span(self, place: Place, count):
+        """ポインタと、そこからのバイト数を (記憶域, 先頭, 末尾) にほどく。"""
+        cell = self.cells.get(place.cell)
+        size = self._element_bytes(cell.elem_ty) if cell is not None else 1
+        width = count.size()
+        elems = z3.UDiv(count + z3.BitVecVal(size - 1, width), z3.BitVecVal(size, width))
+        return (place, place.offset, place.offset + elems - z3.BitVecVal(1, width))
+
     def op_cir_const(self, op: Op, state: State):
 
         header = op.header
@@ -3365,6 +3442,25 @@ class Verifier:
 
         `p` なら 1 要素分、`p[i]` なら 1 要素分、`p[a .. b]` ならその範囲。
         """
+        if isinstance(node, spec_mod.Call) and node.name == "bytes" and len(node.args) == 2:
+            # `bytes p n` は p から n バイト。要素の大きさで割って添字に直す。
+            head = self.eval_spec(
+                node.args[0], state, None, bindings=bindings, local_scope=local_scope, env=env
+            )
+            if not (isinstance(head, Value) and isinstance(head.expr, Place)):
+                raise UnsupportedConstruct("`bytes` の第1引数は記憶域を指す式であること")
+            place = head.expr
+            count = self._to_offset(
+                self.eval_spec(
+                    node.args[1], state, None, bindings=bindings, local_scope=local_scope, env=env
+                )
+            )
+            cell = self.cells.get(place.cell)
+            size = self._element_bytes(cell.elem_ty) if cell is not None else 1
+            width = count.size()
+            elems = z3.UDiv(count + z3.BitVecVal(size - 1, width), z3.BitVecVal(size, width))
+            return (place, place.offset, place.offset + elems - z3.BitVecVal(1, width))
+
         base = node.base if isinstance(node, (spec_mod.Index, spec_mod.Range)) else node
         value = self.eval_spec(
             base, state, None, bindings=bindings, local_scope=local_scope, env=env
@@ -3393,6 +3489,19 @@ class Verifier:
         else:
             lo = hi = zero
         return (place, place.offset + lo, place.offset + hi)
+
+    @staticmethod
+    def _element_bytes(ty) -> int:
+        """要素1つの大きさ。バイト単位の範囲を添字に直すのに使う。"""
+        if isinstance(ty, (IntType, FloatType)):
+            return max(1, ty.width // 8)
+        if isinstance(ty, BoolType):
+            return 1
+        if isinstance(ty, PtrType):
+            return 8
+        if isinstance(ty, ArrayType):
+            return Verifier._element_bytes(ty.element)
+        return 1
 
     def _spans_disjoint(self, a, b):
         """2 つの領域が重ならないこと。別の記憶域なら、それだけで重ならない。"""

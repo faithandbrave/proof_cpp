@@ -802,7 +802,7 @@ Depending on `--std`, the prover switches which operations are undefined behavio
 | Access to shared data without its lock | A data race |
 
 Differences between language versions do show up in the results.
-[[`examples/01-integer/shift.cpp`](examples/01-integer/shift.cpp)](examples/01-integer/shift.cpp) produces two counterexamples under C++17 — the left shift of a negative value and its overflow — but is proved under C++20.
+[`examples/01-integer/shift.cpp`](examples/01-integer/shift.cpp) produces two counterexamples under C++17 — the left shift of a negative value and its overflow — but is proved under C++20.
 
 ## The examples
 

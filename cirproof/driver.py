@@ -311,6 +311,7 @@ KIND_LABEL = {
     "unguarded-access": "データ競合: ロックを持たない共有データへのアクセス",
     "blocking-while-locked": "待ち合わせ: ロックを保持したまま待つ操作を呼んでいる",
     "memory-leak": "資源の解放忘れ",
+    "overlapping-copy": "領域の重なり",
     "double-free": "二重解放",
     "mismatched-free": "未定義動作: 確保と解放の対応が違う",
     "pointer-range": "未定義動作: 配列の範囲を越えたポインタの作成",
@@ -567,6 +568,8 @@ def verify_function(
     try:
         result = verifier.run_function(func, fspec)
     except UnsupportedConstruct as exc:
+        if os.environ.get("PROOF_CPP_DEBUG"):
+            traceback.print_exc()
         print(f"  [未対応] {exc}")
         print()
         return 1, set()
