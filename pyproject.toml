@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "proof-cpp"
+version = "0.1.0"
+description = "A theorem prover for C++ functions, placed between ClangIR and LLVM IR"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+authors = [{ name = "Akira Takahashi" }]
+keywords = ["c++", "clangir", "verification", "smt", "z3"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development :: Quality Assurance",
+]
+dependencies = ["z3-solver>=4.12"]
+
+[project.urls]
+Homepage = "https://github.com/faithandbrave/proof_cpp"
+
+[project.scripts]
+proof-cpp = "cirproof.driver:main"
+
+[tool.setuptools]
+packages = ["cirproof"]
+
+[tool.setuptools.package-data]
+cirproof = ["../include/proof_cpp_contract.h"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+ignore = [
+    "E501",    # 行の長さは line-length で見る
+    "B008",    # 既定引数での呼び出し
+    "B023",    # ループ変数の束縛（意図して使っている箇所がある）
+]

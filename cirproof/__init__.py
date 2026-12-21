@@ -1,3 +1,8 @@
-"""ClangIR と LLVM IR の間に置く C++ 関数の定理証明器。"""
+"""ClangIR と LLVM IR の間に置く C++ 関数の定理証明器。
 
-__all__ = ["cirtypes", "parse", "spec", "symexec", "target", "driver"]
+A theorem prover for C++ functions, placed between ClangIR and LLVM IR.
+"""
+
+__version__ = "0.1.0"
+
+__all__ = ["__version__"]

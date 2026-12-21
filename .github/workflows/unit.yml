@@ -1,0 +1,25 @@
+# ClangIR を必要としない単体テスト。ClangIR 入りの clang はビルドが重いので、
+# 文字列を入力とする部分（CIR のパーサ、仕様の構文解析、マングル名の照合、
+# ターゲットの判定）だけをここで回す。
+name: unit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install
+        run: python -m pip install --upgrade pip && python -m pip install -e .
+      - name: Unit tests
+        run: python -m unittest tests.test_units -v

@@ -927,11 +927,17 @@ size_t の幅        : 64 bit
 |----|------|------|
 | `patterns.cpp` | 一通りの未定義動作 | 整数演算・記憶域・ポインタと寿命・動的記憶域・制御フローの各パターンを1つのファイルで検出 |
 
-回帰テスト:
+テスト:
 
 ```sh
-./.venv/bin/python -m tests.test_examples
+./.venv/bin/python -m unittest tests.test_units     # ClangIR 不要の単体テスト
+./.venv/bin/python -m tests.test_examples           # 例を一通り検証する
 ```
+
+単体テストは ClangIR を必要としない。壊れる原因の多くは CIR のテキストを読む
+正規表現と、標準ライブラリのマングル名の照合にあり、どちらも入力が文字列なので
+clang なしで確かめられる。実際に取りこぼしていた形（型の入れ子、libstdc++ の綴り、
+`new` の変種）を並べてある。
 
 ## 検証の意味と限界
 

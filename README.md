@@ -963,11 +963,18 @@ written in both Japanese and English.
 |---------|---------|--------|
 | `patterns.cpp` | Undefined behaviour, a catalogue | Integer arithmetic, storage, pointers and lifetime, dynamic storage and control flow, caught in one file |
 
-Regression tests:
+Tests:
 
 ```sh
-./.venv/bin/python -m tests.test_examples
+./.venv/bin/python -m unittest tests.test_units     # unit tests, no ClangIR needed
+./.venv/bin/python -m tests.test_examples           # verify every example
 ```
+
+The unit tests need no ClangIR. Most breakage comes from the regular expressions
+that read CIR text and from matching standard library mangled names, both of
+which take strings as input, so they can be checked without clang. The forms
+that were actually missed -- nested types, the libstdc++ spelling, the variants
+of `new` -- are collected there.
 
 ## Meaning and limits of the verification
 
