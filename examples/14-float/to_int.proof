@@ -1,0 +1,8 @@
+fn unchecked (d : double) -> int {
+}
+
+fn checked (d : double) -> int {
+}
+
+fn widen (i : int) -> double {
+}

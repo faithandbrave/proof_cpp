@@ -115,6 +115,17 @@ CASES = [
         1,
         ["再帰呼び出しで測度 `n` が減る"],
     ),
+    # 浮動小数点から整数への変換。
+    ("14-float/to_int.cpp", "c++17", {"only": ["checked", "widen"], "check_all": True}, 0, ["証明できた"]),
+    (
+        "14-float/to_int.cpp",
+        "c++17",
+        {"only": ["unchecked"], "check_all": True},
+        1,
+        ["浮動小数点から整数への変換が範囲外"],
+    ),
+    # 集成体初期化。
+    ("03-array/at.cpp", "c++17", {"only": ["initialised"]}, 0, ["証明できた"]),
     # ポインタの有効性と寿命。
     ("04-pointer/lifetime.cpp", "c++17", {"only": ["ok_scope"], "check_all": True}, 0, ["証明できた"]),
     (

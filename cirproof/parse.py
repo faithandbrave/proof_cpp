@@ -72,6 +72,7 @@ class Global:
     name: str
     type_text: str
     annotations: list[str] = field(default_factory=list)
+    init_text: str = ""  # 初期値の表記（`#cir.const_array<[...]>` など）
 
 
 @dataclass
@@ -213,7 +214,26 @@ def _parse_global(text: str) -> Global | None:
             type_text = candidate
 
     annotations = extract_annotations(text)
-    return Global(name=name, type_text=type_text, annotations=annotations)
+    # 初期値は `#cir.const_array<[...]>` のように入れ子になるので、カッコの
+    # 対応で切り出す。非貪欲な正規表現では内側の `>` で止まってしまう。
+    init_text = ""
+    im = re.search(r"=\s*(#cir\.[\w.]+)", text)
+    if im:
+        init_text = im.group(1)
+        tail = text[im.end(1) :]
+        if tail.startswith("<"):
+            depth = 0
+            for i, ch in enumerate(tail):
+                if ch in "<[(":
+                    depth += 1
+                elif ch in ">])":
+                    depth -= 1
+                    if depth == 0:
+                        init_text += tail[: i + 1]
+                        break
+    return Global(
+        name=name, type_text=type_text, annotations=annotations, init_text=init_text
+    )
 
 
 def extract_annotations(text: str) -> list[str]:

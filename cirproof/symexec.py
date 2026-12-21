@@ -1063,9 +1063,14 @@ class Verifier:
             ty = self.ty(m.group(2))
             if not isinstance(ty, FloatType):
                 raise UnsupportedConstruct(f"浮動小数点定数の型が読めない: {header.strip()}")
-            state.vals[op.results[0]] = Value(
-                ty, z3.FPVal(float(m.group(1)), self.fp_sort(ty))
-            )
+            text = m.group(1).strip()
+            sort = self.fp_sort(ty)
+            if text.lower().startswith("0x"):
+                # 大きな値はビットパターンで出る。
+                bits = z3.BitVecVal(int(text, 16), ty.width)
+                state.vals[op.results[0]] = Value(ty, z3.fpBVToFP(bits, sort))
+            else:
+                state.vals[op.results[0]] = Value(ty, z3.FPVal(float(text), sort))
             return None
         m = re.search(r"#cir\.ptr<null>\s*:\s*(\S+)", header)
         if m:
@@ -1458,8 +1463,71 @@ class Verifier:
             )
             return None
 
-        if kind in ("float_to_int", "float_to_bool", "int_to_float", "bool_to_float"):
-            raise UnsupportedConstruct(f"浮動小数点と整数の変換 `{kind}` には対応していない")
+        if kind == "float_to_int":
+            # 切り捨てた値が収まらなければ未定義動作（[conv.fpint]/1）。
+            assert isinstance(src_ty, FloatType) and isinstance(dst_ty, IntType)
+            x = value.expr
+            self.require(
+                state,
+                z3.Not(z3.fpIsNaN(x)),
+                "float-cast",
+                f"NaN を {dst_ty} へ変換している",
+                op.header.strip(),
+            )
+            self.require(
+                state,
+                z3.Not(z3.fpIsInf(x)),
+                "float-cast",
+                f"無限大を {dst_ty} へ変換している",
+                op.header.strip(),
+            )
+            sort = self.fp_sort(src_ty)
+            upper = z3.FPVal(float(dst_ty.max_value) + 1.0, sort)
+            lower = z3.FPVal(float(dst_ty.min_value) - 1.0, sort)
+            self.require(
+                state,
+                z3.Or(
+                    z3.fpIsNaN(x),
+                    z3.And(z3.fpGT(x, lower), z3.fpLT(x, upper)),
+                ),
+                "float-cast",
+                f"{dst_ty} で表せない値を変換している",
+                op.header.strip(),
+            )
+            converted = (
+                z3.fpToSBV(z3.RTZ(), x, z3.BitVecSort(dst_ty.width))
+                if dst_ty.signed
+                else z3.fpToUBV(z3.RTZ(), x, z3.BitVecSort(dst_ty.width))
+            )
+            state.vals[op.results[0]] = Value(dst_ty, converted)
+            return None
+
+        if kind == "int_to_float":
+            # 整数から浮動小数点への変換は未定義動作にならない（最近接への丸め）。
+            assert isinstance(src_ty, IntType) and isinstance(dst_ty, FloatType)
+            sort = self.fp_sort(dst_ty)
+            converted = (
+                z3.fpSignedToFP(z3.RNE(), value.expr, sort)
+                if src_ty.signed
+                else z3.fpUnsignedToFP(z3.RNE(), value.expr, sort)
+            )
+            state.vals[op.results[0]] = Value(dst_ty, converted)
+            return None
+
+        if kind == "float_to_bool":
+            state.vals[op.results[0]] = Value(
+                BoolType(), z3.Not(z3.fpIsZero(value.expr))
+            )
+            return None
+
+        if kind == "bool_to_float":
+            assert isinstance(dst_ty, FloatType)
+            sort = self.fp_sort(dst_ty)
+            state.vals[op.results[0]] = Value(
+                dst_ty,
+                z3.If(self.as_bool(value), z3.FPVal(1.0, sort), z3.FPVal(0.0, sort)),
+            )
+            return None
 
         if kind == "int_to_bool":
             state.vals[op.results[0]] = Value(BoolType(), value.expr != 0)
@@ -1545,6 +1613,93 @@ class Verifier:
         # 添字アクセスの範囲は、読み書きのところで確かめる。
         base, moved = self._strided_place(op, state)
         state.vals[op.results[0]] = Value(base.ty, moved)
+        return None
+
+    def op_cir_copy(self, op: Op, state: State):
+        """オブジェクトの一括コピー。
+
+        集成体の初期化は、定数をグローバルに置いてそこからコピーする形で現れる。
+        初期値が読めればそのまま写し、読めなければ中身を未知にして初期化済みと
+        だけ記録する（安全側）。
+        """
+        m = re.search(r"cir\.copy\s+(%[\w.]+)\s+to\s+(%[\w.]+)", op.header)
+        if m is None:
+            raise UnsupportedConstruct(f"読み取れない copy: {op.header.strip()}")
+        source = self.value_of(state, m.group(1))
+        target = self.value_of(state, m.group(2))
+        if not isinstance(target.expr, Place) or target.expr.is_null:
+            raise UnsupportedConstruct("コピー先がオブジェクトを指していない")
+
+        values = self._constant_initialiser(source)
+        cell = self.cell_of(target.expr)
+        if values is not None and cell is not None and target.expr.cell in state.data:
+            array = state.data[target.expr.cell]
+            for index, number in enumerate(values):
+                array = z3.Store(
+                    array,
+                    z3.BitVecVal(index, 64),
+                    z3.BitVecVal(number, self.bv_sort(cell.elem_ty).size()),
+                )
+            state.data[target.expr.cell] = array
+        elif target.expr.cell in state.data:
+            cell_info = self.cells[target.expr.cell]
+            state.data[target.expr.cell] = z3.Array(
+                self.fresh(f"mem.{cell_info.name}"), IDX, state.data[target.expr.cell].range()
+            )
+        state.init[target.expr.cell] = z3.K(IDX, z3.BoolVal(True))
+        for member in self.with_members({target.expr.cell}) - {target.expr.cell}:
+            state.init[member] = z3.K(IDX, z3.BoolVal(True))
+        return None
+
+    def _constant_initialiser(self, source: Value) -> list[int] | None:
+        """コピー元がグローバル定数なら、その初期値を並べて返す。"""
+        if not isinstance(source.expr, Place):
+            return None
+        info = self.cell_of(source.expr)
+        if info is None:
+            return None
+        declared = self.module.globals.get(info.name)
+        if declared is None or "const_array" not in declared.init_text:
+            return None
+        return [int(number) for number in re.findall(r"#cir\.int<(-?\d+)>", declared.init_text)]
+
+    def op_cir_select(self, op: Op, state: State):
+        """`cir.select if %c then %a else %b`。分岐せずに値を選ぶ。"""
+        condition = self.as_bool(self.value_of(state, op.operands[0]))
+        first = self.value_of(state, op.operands[1])
+        second = self.value_of(state, op.operands[2])
+        if isinstance(first.expr, Place) or isinstance(second.expr, Place):
+            raise UnsupportedConstruct("ポインタを選ぶ `cir.select` には対応していない")
+        state.vals[op.results[0]] = Value(first.ty, z3.If(condition, first.expr, second.expr))
+        return None
+
+    def op_cir_mul_overflow(self, op: Op, state: State):
+        """桁あふれを検出する乗算。`new T[n]` の要素数とサイズの積に現れる。"""
+        a, b, ty = self._int_operands(op, state)
+        if ty.signed:
+            no_overflow = z3.And(
+                z3.BVMulNoOverflow(a.expr, b.expr, True),
+                z3.BVMulNoUnderflow(a.expr, b.expr),
+            )
+        else:
+            no_overflow = z3.BVMulNoOverflow(a.expr, b.expr, False)
+        state.vals[op.results[0]] = Value(ty, a.expr * b.expr)
+        if len(op.results) > 1:
+            state.vals[op.results[1]] = Value(BoolType(), z3.Not(no_overflow))
+        return None
+
+    def op_cir_add_overflow(self, op: Op, state: State):
+        a, b, ty = self._int_operands(op, state)
+        if ty.signed:
+            no_overflow = z3.And(
+                z3.BVAddNoOverflow(a.expr, b.expr, True),
+                z3.BVAddNoUnderflow(a.expr, b.expr),
+            )
+        else:
+            no_overflow = z3.BVAddNoOverflow(a.expr, b.expr, False)
+        state.vals[op.results[0]] = Value(ty, a.expr + b.expr)
+        if len(op.results) > 1:
+            state.vals[op.results[1]] = Value(BoolType(), z3.Not(no_overflow))
         return None
 
     def op_cir_get_member(self, op: Op, state: State):

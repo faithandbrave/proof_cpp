@@ -829,6 +829,8 @@ behaviour under which conditions (`LanguageModel` in `cirproof/target.py`).
 | Access to an object whose lifetime has ended | Undefined behaviour (scopes tracked through `cir.scope`) |
 | Returning a pointer to an object whose lifetime ends | Reported as undefined behaviour at the caller |
 | Integer promotion | Explicit as `cir.cast integral`, so the prover sees that the arithmetic happens in the promoted type |
+| Converting floating point to an integer | Undefined if the truncated value is not representable; likewise for NaN and the infinities |
+| Converting an integer to floating point | Never undefined (round to nearest) |
 | Forming a pointer past the end of an array | Undefined behaviour (one past the end is allowed) |
 | Reaching the end of a value-returning function | Undefined behaviour (appears as `cir.trap implicit`) |
 | Access to freed storage | Undefined behaviour |
@@ -868,7 +870,7 @@ written in both Japanese and English.
 
 | Example | Subject | Result |
 |---------|---------|--------|
-| `at.cpp` | Array subscripting | Checks out-of-bounds access and reads of indeterminate values |
+| `at.cpp` | Subscripting and aggregate initialisation | Checks out-of-bounds access and indeterminate reads, and follows initialised element values |
 
 ### 04-pointer
 
@@ -964,6 +966,7 @@ written in both Japanese and English.
 | Example | Subject | Result |
 |---------|---------|--------|
 | `nan.cpp` | NaN and infinity | Catches 0 / 0 and ∞ − ∞; narrowing the inputs proves the result is not a NaN |
+| `to_int.cpp` | Conversion to an integer | Catches NaN, infinity and out-of-range; the guarded form is proved |
 
 ### 13-invalidation
 
@@ -1024,7 +1027,6 @@ Not supported at present:
 - Threads themselves (lock checking covers only the static properties:
   acquisition order and forgotten releases)
 - `long double` (only `float` and `double`)
-- Conversions between floating point and integers
 - The inside of a catch clause (the state at the point of the throw is not determined)
 - The size of the object a pointer parameter points to (treated as storage of
   unknown size, with no bounds checking)
