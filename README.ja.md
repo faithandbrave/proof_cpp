@@ -123,6 +123,25 @@ proof_cpp_verify(geometry
 
 契約を満たさない関数があるとビルドがそこで止まるので、証明していないコードが成果物に入らない。
 ソースと同名の `.proof` も依存に入るため、契約を直せば検証し直される。
+契約をヘッダに書くなら `HEADERS` にそのヘッダを挙げる。
+CMake は検証コマンドが何を include するかを知らないので、ここに挙げないとヘッダを直しても検証し直されない。
+呼び出し先の契約がほかの翻訳単位にあるときは `SPECS` にその `.proof` を並べる。
+渡さないと、その呼び出しは「外部関数」として素通りし、事前条件が義務にならない。
+
+```cmake
+proof_cpp_verify(app ALL
+    SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp
+    HEADERS ${CMAKE_CURRENT_SOURCE_DIR}/include/geometry.h
+    SPECS   ${CMAKE_CURRENT_SOURCE_DIR}/src/clamp.proof)
+```
+
+ソースに契約を書くなら、プロジェクト本体のビルドにも `proof_cpp_contract.h` が要る。
+検証器は検証のときに自分でこのヘッダを `-include` するが、普通のコンパイラでビルドするときはインクルードパスが通っていないと構文エラーになる。
+`ProofCpp.cmake` が `proof_cpp::contract` というターゲットを定義するので、それを結びつける。
+
+```cmake
+target_link_libraries(geometry PUBLIC proof_cpp::contract)
+```
 
 ### 実行の仕方
 
@@ -132,10 +151,30 @@ proof_cpp_verify(geometry
 ./verify examples/01-integer/shift.cpp --std c++20     # 言語バージョンを変える
 ./verify examples/01-integer/undefined_behavior.cpp --all   # 契約が無い関数も UB 検査する
 ./verify foo.cpp --emit-llvm foo.ll         # 証明が通ったときだけ LLVM IR を出す
-./verify foo.cpp -X=-Iinclude               # コンパイラへ引数を渡す（proof_assert を使うとき）
-./verify foo.cpp --only f --only g          # 関数を絞る
+./verify foo.cpp -X=-Iinclude               # コンパイラへ引数を渡す（1 つずつ `=` で繋ぐ）
+./verify foo.cpp --only f --only g          # 関数を絞る（マングル名でも指せる）
 ./verify foo.cpp --unroll 16                # 不変条件の代わりにループを展開する回数
 ```
+
+実プロジェクトに当てるときは、次の 4 つがそろっていると楽になる。
+
+```sh
+# インクルードパス・マクロ定義・言語バージョンを compile_commands.json から拾う
+./verify src/foo.cpp --compile-db build
+
+# 呼び出し先の契約がほかの翻訳単位にあるときは、その .proof を並べて渡す
+./verify src/main.cpp -s src/clamp.proof -s src/buffer.proof
+
+# CI から読むための JSON。どの関数のどの条件が落ちたかが、位置つきで入る
+./verify src/foo.cpp --json proof.json --fail-on refuted
+
+# 既存のコードに当てはじめるとき。いまの未証明を控え、新しく増えたぶんだけ失敗にする
+./verify src/foo.cpp --all --write-baseline proof.baseline
+./verify src/foo.cpp --all --baseline proof.baseline
+```
+
+絞り込みに使える種別の名前は `./verify --list-kinds` で並ぶ。
+`--ignore-kind signed-overflow` のように、まだ見たくない検査を外せる。
 
 実行例:
 
@@ -146,17 +185,34 @@ $ ./verify examples/01-integer/midpoint.cpp
   検証条件: 2 件（証明 0 / 反例 2 / 不明 0）
   [反例] 未定義動作: 符号付き整数のオーバーフロー
          符号付き整数の加算によるオーバーフロー（!s32i）
-         該当: %5 = cir.add nsw %3, %4 : !s32i
-         反例: hi = 2147483646, lo = 1610612737
+         該当: examples/01-integer/midpoint.cpp:5:13
+                   return (lo + hi) / 2;
+                           ^
+         反例: hi = 2147483647, lo = 1073741828
   [反例] 事後条件
-         事後条件 `result == ( lo + hi ) / 2`
-         反例: hi = 1610615102, lo = 1610614977
+         事後条件 `result ≡ ( lo + hi ) / 2`
+         該当: 4 行目
+         反例: hi = 2114894588, lo = 1309145798
   → 証明できなかった
 
 ── 関数 midpoint_safe  [_Z13midpoint_safeii] ──────────────
   検証条件: 4 件（証明 4 / 反例 0 / 不明 0）
   → 証明できた: 未定義動作が起きず、事後条件を満たす（部分正当性）
 ```
+
+反例の `該当:` は、ClangIR の `loc` から引いたソースの位置である。
+`--show-cir` を付けると、対応する ClangIR の演算も併せて出る。
+
+### 終了コード
+
+| コード | 意味 |
+|---|---|
+| 0 | 失敗なし |
+| 1 | 反例、不明、未検証、未対応、契約の照合漏れのいずれかがある |
+| 2 | 使い方の誤り（仕様ファイルの構文誤り、検証対象が無い、`--only` が当たらない） |
+
+どこまでを失敗とするかは `--fail-on` で選ぶ。
+`refuted` なら反例だけ、`unknown` なら反例と不明、既定の `any` は未検証も数える。
 
 ## なぜ ClangIR と LLVM IR の間なのか
 
@@ -190,6 +246,62 @@ $ ./verify examples/01-integer/midpoint.cpp
 `ensures 0 <= result && result <= 100` と書けば、その範囲に収まることを証明する。
 何も書かなければ、未定義動作が起きないことしか言わない。
 値域を自動で推論する抽象解釈とは、そこが違う。
+
+## ヘッダとソースに分かれているとき
+
+C++ のいちばん普通の構成は、宣言がヘッダにあり、定義が `.cpp` にあり、呼び出し側はまた別の `.cpp` にある、というものである。
+契約を 1 か所に書いて、定義側と呼び出し側の両方で使うには、次の 2 つの道がある。
+どちらも [`examples/28-translation-unit/`](examples/28-translation-unit/) に動く形で置いてある。
+
+**ヘッダの宣言に書く。** `pre` / `post` をヘッダの宣言に付けると、Clang がそれを定義にも伝えるので、定義のある翻訳単位でも、呼び出すだけの翻訳単位でも同じ契約が使われる。
+引数は `arg0` / `arg1` と番号で指す。
+宣言には仮引数の記憶域がなく、ClangIR に仮引数名が残らないため、名前で書くと呼び出し側で解決できない。
+
+```cpp
+// shape.hpp
+namespace shape {
+int clamp_to(int value, int hi)
+    pre(0 <= arg1)
+    post(r: 0 <= r && r <= arg1);
+}
+```
+
+**契約ファイルに書いて `-s` で渡す。** ヘッダに注釈を入れたくないなら `.proof` に書く。
+こちらは仮引数名をそのまま使える。
+呼び出し側の翻訳単位には本体が無いので、契約は検証されず仮定として使われ、報告は「信頼の置きどころ」としてその名前を挙げる。
+
+```sh
+./verify caller.cpp -s library.proof
+```
+
+契約を書いた関数が、その翻訳単位の ClangIR に見つからないときは警告が出る。
+ソースの隣の `<source>.proof` に書いた名前が見つからなければ、綴りの誤りとみなして失敗にする（近い名前も出る）。
+`-s` で明示したファイルは、ライブラリ全体の契約を渡す使い方があるので警告にとどめる。
+そちらも失敗にしたいときは `--strict-spec` を付ける。
+
+### クラスをヘッダで宣言するとき
+
+メンバの名前は ClangIR の `cir.get_member` にしか現れない。
+そのメンバに触るコードが同じ翻訳単位にないと、契約から名前で指せない。
+ヘッダだけを見る翻訳単位でもクラスの契約を使えるよう、型の節に並びを書ける。
+
+```
+type Stack {
+    member data_ : int* at 0
+    member cap_  : int  at 1
+    member len_  : int  at 2
+
+    invariant { 0 ≤ len_ × len_ ≤ cap_ }
+}
+```
+
+構築子は `Stack::Stack`、破棄子は `Stack::~Stack` と書く。
+マングル名では同じ本体が C1/C2（破棄子は D0/D1/D2）と複数の実体として現れるが、契約はそのすべてに当たる。
+構築子に事後条件を書いておくと、構築した直後のメンバの値が呼び出し側にも伝わる。
+これがないと、メンバ関数に事前条件を書いた型を普通に構築して呼ぶ、という形が成立しない。
+メンバ関数から戻った時点では、そのオブジェクトの型の不変条件が成り立っているものとして扱う（公開メンバ関数の出口で証明義務にしているため）。
+
+全体は [`examples/29-class/`](examples/29-class/) にある。
 
 ## 関数をまたいだ検証
 
@@ -1095,6 +1207,7 @@ size_t の幅        : 64 bit
 |----|------|------|
 | [`sum_to.cpp`](examples/02-loop/sum_to.cpp) / [`sum_to.proof`](examples/02-loop/sum_to.proof) | 総和 | ループ不変条件から事後条件を証明し、停止性も示す |
 | [`termination.cpp`](examples/02-loop/termination.cpp) / [`termination.proof`](examples/02-loop/termination.proof) | 停止性 | 測度が減らない場合と、下界を割る場合を検出 |
+| [`container_size.cpp`](examples/02-loop/container_size.cpp) / [`container_size.proof`](examples/02-loop/container_size.proof) | ループの中で変わる要素数 | 入る前の要素数を持ち越さない。不変条件に書けば反復をまたいで追える |
 
 ### 03-array — 配列
 
@@ -1260,6 +1373,55 @@ size_t の幅        : 64 bit
 |----|------|------|
 | [`patterns.cpp`](examples/12-undefined/patterns.cpp) | 一通りの未定義動作 | 整数演算・記憶域・ポインタと寿命・動的記憶域・制御フローの各パターンを1つのファイルで検出 |
 
+### 27-inference — 本体から読み取る効果
+
+| 例 | 内容 | 結果 |
+|----|------|------|
+| [`effects.cpp`](examples/27-inference/effects.cpp) / [`effects.proof`](examples/27-inference/effects.proof) | 契約の無い関数の効果 | 読み切れた関数、読み切れていない関数、枝の片方だけで起きる効果の 3 つを分けて示す |
+
+### 28-translation-unit — ヘッダとソースに分かれた構成
+
+| 例 | 内容 | 結果 |
+|----|------|------|
+| [`shape.hpp`](examples/28-translation-unit/shape.hpp) / [`shape.cpp`](examples/28-translation-unit/shape.cpp) / [`caller.cpp`](examples/28-translation-unit/caller.cpp) | ヘッダの宣言に書いた契約 | 定義側でも呼び出し側でも、同じ 1 つの契約が使われる |
+| [`caller_via_spec.cpp`](examples/28-translation-unit/caller_via_spec.cpp) / [`library.proof`](examples/28-translation-unit/library.proof) | 契約ファイルを `-s` で渡す道 | 本体が別の翻訳単位にある関数の契約を、仮定として使う |
+
+### 29-class — クラスをヘッダで宣言する
+
+| 例 | 内容 | 結果 |
+|----|------|------|
+| [`stack.hpp`](examples/29-class/stack.hpp) / [`stack.cpp`](examples/29-class/stack.cpp) / [`stack.proof`](examples/29-class/stack.proof) | 固定長スタック | メンバの並びの宣言、構築子の契約、型の不変条件。容量を確かめずに積むと反例 |
+
+### 30-units — 単位の取り違え
+
+| 例 | 内容 | 結果 |
+|----|------|------|
+| [`milliseconds.cpp`](examples/30-units/milliseconds.cpp) / [`milliseconds.proof`](examples/30-units/milliseconds.proof) | 秒とミリ秒 | 1000 倍を忘れた変換は事後条件の反例、秒のまま渡すと呼び出し先の事前条件の反例 |
+
+### 31-ringbuffer — 固定長リングバッファ
+
+| 例 | 内容 | 結果 |
+|----|------|------|
+| [`ring.cpp`](examples/31-ringbuffer/ring.cpp) / [`ring.proof`](examples/31-ringbuffer/ring.proof) | 巻き戻しのある書き込み | 巻き戻しを忘れると領域の外へ書くことを検出 |
+
+### 32-search — 二分探索
+
+| 例 | 内容 | 結果 |
+|----|------|------|
+| [`binary_search.cpp`](examples/32-search/binary_search.cpp) / [`binary_search.proof`](examples/32-search/binary_search.proof) | 二分探索 | 範囲外を読まず必ず止まることを証明。区間が狭まらない実装は測度の反例 |
+
+### 33-state — 状態機械
+
+| 例 | 内容 | 結果 |
+|----|------|------|
+| [`transition.cpp`](examples/33-state/transition.cpp) / [`transition.proof`](examples/33-state/transition.proof) | 状態の遷移 | 取りうる状態の囲いを出ないこと、終端状態から出ないことを証明 |
+
+### 34-raii — 自前の RAII ガード
+
+| 例 | 内容 | 結果 |
+|----|------|------|
+| [`guard.cpp`](examples/34-raii/guard.cpp) | ファイルを握るガード | `owns` と `frees(owned)` で、どの経路でも手放すことを証明。手で閉じる版は早期 return で解放忘れ |
+
 テスト:
 
 ```sh
@@ -1363,11 +1525,19 @@ size_t の幅        : 64 bit
 
 ### 単に実装していないもの
 
+- 仮想呼び出しの行き先（基底の契約を派生が引き継ぐ扱い。構築子・破棄子は通る）
+- 共用体のメンバへのアクセス（非アクティブなメンバの読み出しを区別できないため、打ち切る）
+- ビットフィールド（`cir.set_bitfield` / `cir.get_bitfield`）
+- `goto` と、構造化されていない制御フロー（`cir.br`）
+- 関数ポインタを変数に入れる形と、メンバ関数ポインタ
+- 型を読み替えた書き込み（`reinterpret_cast` の先への書き込み）
+- 例外が飛んだあと（`throw` までは読み、そこでパスを打ち切る）
 - デストラクタの本体（呼び出しは追うが、中身は検証しない）
 - `long double`（`float` と `double` のみ）
 - catch 節の中身（例外が飛んだ時点の状態が定まらないため）
 - `contract_assert`（注釈として表現できないため）
 - 同じ型を指すポインタ引数が3つ以上あるときの、別名の組み合わせ
+- 多次元配列の、次元をまたぐポインタ演算（各次元の添字は確かめる）
 
 これらに出会うと `[未対応]` または `[未検証]` と表示して、その関数については証明できたと報告しない。
 

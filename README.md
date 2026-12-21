@@ -126,7 +126,28 @@ proof_cpp_verify(geometry
 
 A function that fails its contract stops the build, so unproved code does not
 reach the artifact. A `.proof` of the same name is a dependency too, so editing
-a contract re-runs the verification.
+a contract re-runs the verification. List a header that carries contracts under
+`HEADERS`: CMake cannot know what the verification command includes, so editing
+a header left off that list does not re-run the proof. When a callee's contract
+lives in another translation unit, list its `.proof` under `SPECS`; without it
+the call passes as an external function and its precondition never becomes an
+obligation.
+
+```cmake
+proof_cpp_verify(app ALL
+    SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp
+    HEADERS ${CMAKE_CURRENT_SOURCE_DIR}/include/geometry.h
+    SPECS   ${CMAKE_CURRENT_SOURCE_DIR}/src/clamp.proof)
+```
+
+Contracts written in the sources need `proof_cpp_contract.h` in the project's
+own build as well. The verifier force-includes it when verifying, but an
+ordinary compiler needs the include path, or the contracts are syntax errors.
+`ProofCpp.cmake` defines a `proof_cpp::contract` target for that.
+
+```cmake
+target_link_libraries(geometry PUBLIC proof_cpp::contract)
+```
 
 ### Running it
 
@@ -141,6 +162,26 @@ a contract re-runs the verification.
 ./verify foo.cpp --emit-llvm foo.ll         # emit LLVM IR only if the proof succeeds
 ```
 
+Four more make a real project easier to approach.
+
+```sh
+# take the include paths, macros and language version from compile_commands.json
+./verify src/foo.cpp --compile-db build
+
+# when a callee's contract lives in another translation unit, list its .proof
+./verify src/main.cpp -s src/clamp.proof -s src/buffer.proof
+
+# machine-readable output for a CI: which condition failed, where, and with what
+./verify src/foo.cpp --json proof.json --fail-on refuted
+
+# starting on an existing codebase: record what is unproved, then fail only on what is new
+./verify src/foo.cpp --all --write-baseline proof.baseline
+./verify src/foo.cpp --all --baseline proof.baseline
+```
+
+`./verify --list-kinds` prints the names a check goes by, so that
+`--ignore-kind signed-overflow` can leave out one that is not wanted yet.
+
 Example run (the real output is in Japanese; translated here):
 
 ```
@@ -150,17 +191,36 @@ $ ./verify examples/01-integer/midpoint.cpp
   verification conditions: 2 (proved 0 / refuted 2 / unknown 0)
   [counterexample] undefined behaviour: signed integer overflow
          overflow in signed integer addition (!s32i)
-         at: %5 = cir.add nsw %3, %4 : !s32i
-         counterexample: hi = 2147483646, lo = 1610612737
+         at: examples/01-integer/midpoint.cpp:5:13
+                 return (lo + hi) / 2;
+                         ^
+         counterexample: hi = 2147483647, lo = 1073741828
   [counterexample] postcondition
-         postcondition `result == ( lo + hi ) / 2`
-         counterexample: hi = 1610615102, lo = 1610614977
+         postcondition `result ≡ ( lo + hi ) / 2`
+         at: line 4
+         counterexample: hi = 2114894588, lo = 1309145798
   → not proved
 
 ── function midpoint_safe  [_Z13midpoint_safeii] ──────────
   verification conditions: 4 (proved 4 / refuted 0 / unknown 0)
   → proved: no undefined behaviour, postconditions hold (partial correctness)
 ```
+
+The `at:` line of a counterexample is the source position, read from ClangIR's
+`loc`. `--show-cir` prints the ClangIR operation alongside it.
+
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Nothing failed |
+| 1 | A counterexample, something undecided, something not verified, an unsupported construct, or a contract that could not be matched |
+| 2 | Used wrongly: a syntax error in a specification file, nothing to verify, an `--only` that matches nothing |
+
+`--fail-on` chooses how much counts as a failure: `refuted` for
+counterexamples alone, `unknown` for those and what could not be decided, and
+the default `any` for what was not verified as well.
+
 
 ## Why between ClangIR and LLVM IR?
 
@@ -193,6 +253,73 @@ One point deserves care: the range of the output is not inferred automatically �
 Write `ensures 0 <= result && result <= 100` and that range is proved.
 Write nothing and the tool only says that no undefined behaviour occurs.
 That is the difference from abstract interpretation, which infers value ranges by itself.
+
+## When the declaration and the definition are in different files
+
+The most ordinary C++ arrangement has the declaration in a header, the
+definition in a `.cpp`, and the caller in yet another `.cpp`. There are two
+routes to writing a contract once and using it on both sides, and
+[`examples/28-translation-unit/`](examples/28-translation-unit/) has both of
+them working.
+
+**On the header's declaration.** `pre` and `post` written on a declaration are
+carried to the definition by Clang, so the same contract serves the translation
+unit that defines the function and the one that only calls it. Arguments are
+named `arg0`, `arg1` and so on by position: a declaration has no storage for
+its parameters, so ClangIR keeps no parameter names, and a name written here
+could not be resolved on the calling side.
+
+```cpp
+// shape.hpp
+namespace shape {
+int clamp_to(int value, int hi)
+    pre(0 <= arg1)
+    post(r: 0 <= r && r <= arg1);
+}
+```
+
+**In a contract file passed with `-s`.** When annotations in the header are
+unwanted, write them in a `.proof`, where parameter names work as written. The
+calling translation unit holds no body, so the contract is assumed rather than
+verified, and the report names it as where trust is placed.
+
+```sh
+./verify caller.cpp -s library.proof
+```
+
+A contract whose function is not in this translation unit's ClangIR draws a
+warning. A name in the source's own `<source>.proof` that cannot be matched is
+taken for a misspelling and fails, with the closest name offered; a file given
+with `-s` only warns, since library contracts cover other translation units.
+`--strict-spec` makes those fail too.
+
+### A class declared in a header
+
+A member's name appears only in ClangIR's `cir.get_member`, so a contract
+cannot name a member unless code in this translation unit touches it. A type
+block takes the layout instead, which is what a translation unit holding only
+the header needs.
+
+```
+type Stack {
+    member data_ : int* at 0
+    member cap_  : int  at 1
+    member len_  : int  at 2
+
+    invariant { 0 ≤ len_ × len_ ≤ cap_ }
+}
+```
+
+A constructor is written `Stack::Stack` and a destructor `Stack::~Stack`. The
+same body appears under several mangled names -- C1/C2 for a constructor,
+D0/D1/D2 for a destructor -- and the contract attaches to all of them. A
+postcondition on the constructor carries the members' values to the caller,
+without which a type whose member functions have preconditions cannot be built
+and called in the ordinary way. Returning from a member function, the object's
+type invariant is taken to hold, since the exit of every public member function
+is obliged to establish it.
+
+The whole of it is in [`examples/29-class/`](examples/29-class/).
 
 ## Verification across function boundaries
 
@@ -1080,6 +1207,7 @@ Their comments are written in both Japanese and English.
 |---------|---------|--------|
 | [`sum_to.cpp`](examples/02-loop/sum_to.cpp) / [`sum_to.proof`](examples/02-loop/sum_to.proof) | A summation loop | Proves the postcondition from a loop invariant, and termination too |
 | [`termination.cpp`](examples/02-loop/termination.cpp) / [`termination.proof`](examples/02-loop/termination.proof) | Termination | Detects a measure that does not fall, and one that breaks the lower bound |
+| [`container_size.cpp`](examples/02-loop/container_size.cpp) / [`container_size.proof`](examples/02-loop/container_size.proof) | A count that changes inside a loop | The count from before the loop is not carried into it; written into the invariant, it follows across iterations |
 
 ### 03-array
 
@@ -1245,6 +1373,55 @@ Their comments are written in both Japanese and English.
 |---------|---------|--------|
 | [`patterns.cpp`](examples/12-undefined/patterns.cpp) | Undefined behaviour, a catalogue | Integer arithmetic, storage, pointers and lifetime, dynamic storage and control flow, caught in one file |
 
+### 27-inference
+
+| Example | Subject | Result |
+|---------|---------|--------|
+| [`effects.cpp`](examples/27-inference/effects.cpp) / [`effects.proof`](examples/27-inference/effects.proof) | Effects read off a body | A body read to the end, one that is not, and an effect that happens on one branch only |
+
+### 28-translation-unit
+
+| Example | Subject | Result |
+|---------|---------|--------|
+| [`shape.hpp`](examples/28-translation-unit/shape.hpp) / [`shape.cpp`](examples/28-translation-unit/shape.cpp) / [`caller.cpp`](examples/28-translation-unit/caller.cpp) | A contract on a header's declaration | One contract serves the definition and every caller |
+| [`caller_via_spec.cpp`](examples/28-translation-unit/caller_via_spec.cpp) / [`library.proof`](examples/28-translation-unit/library.proof) | A contract file passed with `-s` | The contract of a function whose body is elsewhere, used as an assumption |
+
+### 29-class
+
+| Example | Subject | Result |
+|---------|---------|--------|
+| [`stack.hpp`](examples/29-class/stack.hpp) / [`stack.cpp`](examples/29-class/stack.cpp) / [`stack.proof`](examples/29-class/stack.proof) | A fixed-capacity stack | A declared member layout, a constructor's contract, a type invariant. Pushing without checking the capacity is a counterexample |
+
+### 30-units
+
+| Example | Subject | Result |
+|---------|---------|--------|
+| [`milliseconds.cpp`](examples/30-units/milliseconds.cpp) / [`milliseconds.proof`](examples/30-units/milliseconds.proof) | Seconds and milliseconds | A conversion that forgets the factor fails its postcondition; handing over seconds fails the callee's precondition |
+
+### 31-ringbuffer
+
+| Example | Subject | Result |
+|---------|---------|--------|
+| [`ring.cpp`](examples/31-ringbuffer/ring.cpp) / [`ring.proof`](examples/31-ringbuffer/ring.proof) | A wrap-around write | Forgetting to wrap writes past the region |
+
+### 32-search
+
+| Example | Subject | Result |
+|---------|---------|--------|
+| [`binary_search.cpp`](examples/32-search/binary_search.cpp) / [`binary_search.proof`](examples/32-search/binary_search.proof) | A binary search | Proved to read nothing out of range and to terminate. An interval that does not narrow fails the measure |
+
+### 33-state
+
+| Example | Subject | Result |
+|---------|---------|--------|
+| [`transition.cpp`](examples/33-state/transition.cpp) / [`transition.proof`](examples/33-state/transition.proof) | A state transition | Proved to stay inside the reachable states and never to leave the terminal one |
+
+### 34-raii
+
+| Example | Subject | Result |
+|---------|---------|--------|
+| [`guard.cpp`](examples/34-raii/guard.cpp) | A guard holding a file | `owns` and `frees(owned)` prove it is released on every path; closing by hand leaks on the early return |
+
 Tests:
 
 ```sh
@@ -1343,11 +1520,19 @@ Not impossible in principle, but outside this design, which symbolically execute
 
 ### What is merely unimplemented
 
+- The target of a virtual call (a derived class inheriting a base's contract; constructors and destructors do go through)
+- Access to a union member (an inactive member's read cannot be told apart, so verification stops)
+- Bit-fields (`cir.set_bitfield` / `cir.get_bitfield`)
+- `goto` and unstructured control flow (`cir.br`)
+- A function pointer stored in a variable, and a pointer to member function
+- A write through a type read as another (`reinterpret_cast` and then a store)
+- What happens after a throw (the path is read up to the `throw` and stops there)
 - Destructor bodies (the calls are followed; what is inside is not verified)
 - `long double` (only `float` and `double`)
 - The inside of a catch clause (the state at the point of the throw is not determined)
 - `contract_assert` (it cannot be expressed as an annotation)
 - Aliasing combinations among three or more pointer parameters of the same pointee type
+- Pointer arithmetic across the dimensions of a multidimensional array (each dimension's subscript is checked)
 
 On encountering one of these the tool prints `[unsupported]` or `[not verified]` and does not report the function as proved.
 
