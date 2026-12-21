@@ -164,6 +164,8 @@ class Obligation:
     condition: z3.BoolRef  # 成り立つべき条件
     path: z3.BoolRef
     detail: str = ""
+    # 対応するソースの位置 (ファイル, 行, 列)。反例をここで指す。
+    loc: tuple[str, int, int] | None = None
 
 
 # --- 記号実行の状態 --------------------------------------------------------
@@ -329,6 +331,7 @@ class Verifier:
                 key = alias
             self.member_names[(key, offset)] = name
         self.entry_ssa: dict[str, str] = {}
+        self.current_op: Op | None = None
         self.fspec: spec_mod.FunctionSpec | None = None
         self._result_names: set[str] = {"result"}
         # `old(...)` を使ってよい文脈か。事後条件とループ不変条件では、入口から
@@ -417,7 +420,14 @@ class Verifier:
                 return
             condition = simplified
         self.obligations.append(
-            Obligation(kind=kind, message=message, condition=condition, path=state.path, detail=detail)
+            Obligation(
+                kind=kind,
+                message=message,
+                condition=condition,
+                path=state.path,
+                detail=detail,
+                loc=getattr(self.current_op, "loc", None),
+            )
         )
 
     @staticmethod
@@ -1305,6 +1315,10 @@ class Verifier:
         return states
 
     def exec_op(self, op: Op, state: State) -> list[State]:
+        # いま実行している演算を控えておく。`require` が反例にソースの位置を
+        # 載せるために使う。演算を回すのはここ 1 か所なので、各ハンドラに
+        # 位置を配って回らずに済む。
+        self.current_op = op
         handler = getattr(self, "op_" + op.name.replace(".", "_"), None)
         if handler is None:
             raise UnsupportedConstruct(f"未対応の演算 `{op.name}`: {op.header.strip()}")
@@ -3671,6 +3685,7 @@ class Verifier:
                     condition=self.eval_spec(clause.expr, state, None, bindings=bindings, local_scope=False),
                     path=state.path,
                     detail=op.header.strip(),
+                    loc=op.loc,
                 )
             )
 
@@ -3774,6 +3789,7 @@ class Verifier:
                         condition=z3.Not(self._to_bool(condition)),
                         path=state.path,
                         detail=op.header.strip(),
+                        loc=op.loc,
                     )
                 )
 

@@ -18,110 +18,6 @@ CLANG = DEFAULT_CLANG
 
 # (ソース, 言語バージョン, 追加引数, 期待する終了コード, 出力に含まれるべき文字列)
 CASES = [
-    # ヘッダに書いた契約が、定義側と呼び出し側の両方で使われること。
-    (
-        "28-translation-unit/shape.cpp",
-        "c++17",
-        {"check_all": True},
-        0,
-        ["証明できた"],
-    ),
-    (
-        "28-translation-unit/caller.cpp",
-        "c++17",
-        {"only": ["scaled"], "check_all": True},
-        0,
-        ["証明できた"],
-    ),
-    (
-        "28-translation-unit/caller.cpp",
-        "c++17",
-        {"only": ["bad_bound", "unbounded_area"], "check_all": True},
-        1,
-        ["`shape::clamp_to` の事前条件", "`shape::area` の事前条件"],
-    ),
-    # 契約ファイルを `-s` で渡す道。
-    (
-        "28-translation-unit/caller_via_spec.cpp",
-        "c++17",
-        {
-            "spec": "28-translation-unit/library.proof",
-            "only": ["scaled_up"],
-            "check_all": True,
-        },
-        0,
-        ["証明できた", "信頼の置きどころ"],
-    ),
-    (
-        "28-translation-unit/caller_via_spec.cpp",
-        "c++17",
-        {
-            "spec": "28-translation-unit/library.proof",
-            "only": ["zero_factor"],
-            "check_all": True,
-        },
-        1,
-        ["`shape::scale` の事前条件"],
-    ),
-    # 境界の検査がループの中でも効くこと。off-by-one は反例になる。
-    (
-        "17-buffer/bounds.cpp",
-        "c++17",
-        {"only": ["fill_off_by_one"]},
-        1,
-        ["範囲外アクセス"],
-    ),
-    (
-        "17-buffer/bounds.cpp",
-        "c++17",
-        {"only": ["fill"]},
-        0,
-        ["全正当性"],
-    ),
-    # 本体から読み取る効果。読み切れていない関数と、枝の片方だけの効果。
-    (
-        "27-inference/effects.cpp",
-        "c++17",
-        {"only": ["taken_after", "read_after_always"], "check_all": True},
-        0,
-        ["証明できた"],
-    ),
-    (
-        "27-inference/effects.cpp",
-        "c++17",
-        {"only": ["grown"], "check_all": True},
-        1,
-        ["無効になった参照・イテレータの使用"],
-    ),
-    (
-        "27-inference/effects.cpp",
-        "c++17",
-        {"only": ["divide_after"], "check_all": True},
-        1,
-        ["0 による除算"],
-    ),
-    (
-        "27-inference/effects.cpp",
-        "c++17",
-        {"only": ["read_after_maybe"], "check_all": True},
-        1,
-        ["`std::optional::operator*` の事前条件"],
-    ),
-    # ループの中で要素数が変わるとき、入る前の要素数を持ち越さないこと。
-    (
-        "02-loop/container_size.cpp",
-        "c++17",
-        {"only": ["drain_but_one", "grow_then_read"], "check_all": True},
-        0,
-        ["証明できた"],
-    ),
-    (
-        "02-loop/container_size.cpp",
-        "c++17",
-        {"only": ["drain_all"], "check_all": True},
-        1,
-        ["`std::vector::operator[]` の事前条件"],
-    ),
     # 浮動小数点は、同じプロセスで式が溜まると求解が遅くなるので先に回す。
     # 浮動小数点が NaN にならないこと。
     (
@@ -1012,6 +908,110 @@ CASES = [
         {"check_all": True, "only": ["read_uninitialized"]},
         1,
         ["エラー性動作"],
+    ),
+    # ヘッダに書いた契約が、定義側と呼び出し側の両方で使われること。
+    (
+        "28-translation-unit/shape.cpp",
+        "c++17",
+        {"check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "28-translation-unit/caller.cpp",
+        "c++17",
+        {"only": ["scaled"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "28-translation-unit/caller.cpp",
+        "c++17",
+        {"only": ["bad_bound", "unbounded_area"], "check_all": True},
+        1,
+        ["`shape::clamp_to` の事前条件", "`shape::area` の事前条件"],
+    ),
+    # 契約ファイルを `-s` で渡す道。
+    (
+        "28-translation-unit/caller_via_spec.cpp",
+        "c++17",
+        {
+            "spec": "28-translation-unit/library.proof",
+            "only": ["scaled_up"],
+            "check_all": True,
+        },
+        0,
+        ["証明できた", "信頼の置きどころ"],
+    ),
+    (
+        "28-translation-unit/caller_via_spec.cpp",
+        "c++17",
+        {
+            "spec": "28-translation-unit/library.proof",
+            "only": ["zero_factor"],
+            "check_all": True,
+        },
+        1,
+        ["`shape::scale` の事前条件"],
+    ),
+    # 境界の検査がループの中でも効くこと。off-by-one は反例になる。
+    (
+        "17-buffer/bounds.cpp",
+        "c++17",
+        {"only": ["fill_off_by_one"]},
+        1,
+        ["範囲外アクセス"],
+    ),
+    (
+        "17-buffer/bounds.cpp",
+        "c++17",
+        {"only": ["fill"]},
+        0,
+        ["全正当性"],
+    ),
+    # 本体から読み取る効果。読み切れていない関数と、枝の片方だけの効果。
+    (
+        "27-inference/effects.cpp",
+        "c++17",
+        {"only": ["taken_after", "read_after_always"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "27-inference/effects.cpp",
+        "c++17",
+        {"only": ["grown"], "check_all": True},
+        1,
+        ["無効になった参照・イテレータの使用"],
+    ),
+    (
+        "27-inference/effects.cpp",
+        "c++17",
+        {"only": ["divide_after"], "check_all": True},
+        1,
+        ["0 による除算"],
+    ),
+    (
+        "27-inference/effects.cpp",
+        "c++17",
+        {"only": ["read_after_maybe"], "check_all": True},
+        1,
+        ["`std::optional::operator*` の事前条件"],
+    ),
+    # ループの中で要素数が変わるとき、入る前の要素数を持ち越さないこと。
+    (
+        "02-loop/container_size.cpp",
+        "c++17",
+        {"only": ["drain_but_one", "grow_then_read"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "02-loop/container_size.cpp",
+        "c++17",
+        {"only": ["drain_all"], "check_all": True},
+        1,
+        ["`std::vector::operator[]` の事前条件"],
     ),
 ]
 

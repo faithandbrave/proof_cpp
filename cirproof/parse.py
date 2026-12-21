@@ -31,6 +31,8 @@ class Op:
     regions: list[Region] = field(default_factory=list)
     header: str = ""
     lines: list[str] = field(default_factory=list)
+    # この演算が対応するソースの位置 (ファイル, 行, 列)。
+    loc: tuple[str, int, int] | None = None
 
     @property
     def text(self) -> str:
@@ -129,18 +131,39 @@ def demangle(symbol: str) -> str:
     return "::".join(parts) if parts else symbol
 
 
-def strip_locations(text: str) -> str:
-    """`loc(...)` の注記と `#loc` の定義行を取り除く。"""
+# 位置を演算まで運ぶための印。`loc(#locN)` をこの形に書き換えてから構文解析し、
+# `_parse_op` が取り除いて `Op.loc` に移す。ヘッダの文字列を正規表現で読む箇所が
+# 多いので、印は必ずそこで落とす。
+# The marker that carries a location to its operation. `loc(#locN)` is rewritten
+# into this form before parsing, and `_parse_op` moves it into `Op.loc`. Many
+# places read the header text with regular expressions, so the marker is always
+# removed there.
+_LOC_MARK_RE = re.compile("\x01([^\x01\x02]*)\x02(\\d+)\x02(\\d+)\x01")
+
+
+def strip_locations(text: str, sites: dict[str, tuple[str, int, int]] | None = None) -> str:
+    """`loc(...)` の注記と `#loc` の定義行を取り除く。
+
+    `sites` を渡すと、解決できた位置を印に書き換えて残す。反例を CIR の生の
+    テキストではなく「ファイル:行:列」で指すために使う。
+    """
     lines = []
     for line in text.splitlines():
         if re.match(r"^#loc\d*\s*=", line.strip()):
             continue
+        mark = ""
+        if sites:
+            ref = _LOC_REF_RE.search(line)
+            if ref is not None:
+                site = sites.get(ref.group(0))
+                if site is not None:
+                    mark = f"\x01{site[0]}\x02{site[1]}\x02{site[2]}\x01"
         # loc(...) は入れ子になり得るため、収束するまで繰り返し削る。
         prev = None
         while prev != line:
             prev = line
             line = _LOC_RE.sub("", line)
-        lines.append(line)
+        lines.append(line + mark)
     return "\n".join(lines)
 
 
@@ -266,7 +289,7 @@ def collect_member_names(text: str) -> dict[tuple[str, int], str]:
 
 def parse_module(text: str) -> Module:
     member_names = collect_member_names(text)
-    text = strip_locations(text)
+    text = strip_locations(text, collect_locations(text))
     lines = text.splitlines()
 
     aliases: dict[str, str] = {}
@@ -301,7 +324,9 @@ def parse_module(text: str) -> Module:
                 if func is not None:
                     funcs[func.symbol] = func
             else:
-                g = _parse_global(" ".join(line.strip() for line in block))
+                g = _parse_global(
+                    " ".join(_LOC_MARK_RE.sub("", line).strip() for line in block)
+                )
                 if g is not None:
                     globals_[g.name] = g
             continue
@@ -435,13 +460,16 @@ def _match_paren(text: str, start: int) -> int:
 
 
 def _parse_func(block: list[str]) -> Func | None:
-    header = block[0].strip()
+    # ヘッダを読むあいだは位置の印を外す。本体の行には付けたまま残し、
+    # 各演算が自分で取り出す。
+    head_src = [_LOC_MARK_RE.sub("", line) for line in block]
+    header = head_src[0].strip()
     # 引数リストが複数行にまたがることは現状の出力では無いが、念のため
     # ヘッダ行が `{` で終わるまで連結する。
     hi = 0
     while not header.rstrip().endswith("{") and hi + 1 < len(block):
         hi += 1
-        header += " " + block[hi].strip()
+        header += " " + head_src[hi].strip()
 
     m = _FUNC_HEAD_RE.search(header)
     if m is None:
@@ -566,7 +594,15 @@ def parse_region(lines: list[str]) -> list[Op]:
 
 
 def _parse_op(block: list[str]) -> Op | None:
-    header = block[0].strip()
+    # 位置の印は、この演算のヘッダから取り出す。リージョンの中の行はそのまま
+    # 残し、入れ子の演算が自分で取り出す。
+    found = _LOC_MARK_RE.search(block[0])
+    loc: tuple[str, int, int] | None = (
+        (found.group(1), int(found.group(2)), int(found.group(3)))
+        if found is not None
+        else None
+    )
+    header = _LOC_MARK_RE.sub("", block[0]).strip()
     if not header or header.startswith("//"):
         return None
 
@@ -582,12 +618,18 @@ def _parse_op(block: list[str]) -> Op | None:
         return None
     name = nm.group(1)
 
-    op = Op(name=name, results=results, header=header, lines=list(block))
+    op = Op(
+        name=name,
+        results=results,
+        header=header,
+        lines=[_LOC_MARK_RE.sub("", line) for line in block],
+        loc=loc,
+    )
 
-    # リージョンを切り出す。
+    # リージョンを切り出す。中の行は印を付けたまま渡し、入れ子の演算に任せる。
     regions, head_text = _split_regions(block)
     op.regions = regions
-    op.header = head_text
+    op.header = _LOC_MARK_RE.sub("", head_text)
 
     # オペランドはヘッダ（リージョンに入る前）の部分から拾う。
     operand_src = head_text
@@ -606,7 +648,12 @@ def _split_regions(block: list[str]) -> tuple[list[Region], str]:
     depth = 0
 
     for line in block:
-        stripped = line.strip()
+        # 構造を読むあいだは位置の印を外す。`} body {` のような行は末尾の `{`
+        # で見分けるので、印が付いたままだと region の切れ目を見失う。
+        # The marker is removed while the structure is read: a line like
+        # `} body {` is recognised by the `{` at its end, and a marker there
+        # would hide the boundary between regions.
+        stripped = _LOC_MARK_RE.sub("", line).strip()
         delta = _brace_delta(line)
 
         if depth == 0:

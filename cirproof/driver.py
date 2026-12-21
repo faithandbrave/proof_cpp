@@ -380,6 +380,22 @@ def format_float(value: z3.FPNumRef) -> str:
         return f"{sign}およそ 1e{int(digits)}"
 
 
+_SOURCE_CACHE: dict[str, list[str] | None] = {}
+
+
+def source_line(path: str, line_no: int) -> str | None:
+    """反例の位置にあるソースの行。読めなければ None。"""
+    if path not in _SOURCE_CACHE:
+        try:
+            _SOURCE_CACHE[path] = Path(path).read_text(encoding="utf-8").splitlines()
+        except OSError:
+            _SOURCE_CACHE[path] = None
+    lines = _SOURCE_CACHE[path]
+    if lines is None or not (1 <= line_no <= len(lines)):
+        return None
+    return lines[line_no - 1].rstrip()
+
+
 def format_model(model: z3.ModelRef) -> str:
     """反例を人が読める形にする。記憶域の記号は省く。"""
     items = []
@@ -663,6 +679,7 @@ def verify_file(
             specs=specs_by_symbol,
             type_specs=type_specs,
             check_nan=check_nan,
+            show_cir=show_cir,
         )
         failures += bad
         if found is not None:
@@ -1015,6 +1032,7 @@ def verify_function(
     specs: dict[str, spec_mod.FunctionSpec] | None = None,
     type_specs: dict[str, spec_mod.TypeSpec] | None = None,
     check_nan: bool = False,
+    show_cir: bool = False,
 ) -> tuple[int, LockFacts | None]:
     label = fspec.name if fspec else demangle(func.symbol)
     print(f"── 関数 {label}  [{func.symbol}] " + "─" * max(0, 46 - len(label) - len(func.symbol)))
@@ -1097,8 +1115,17 @@ def verify_function(
         mark = "反例" if r.status == "refuted" else "不明"
         print(f"  [{mark}] {KIND_LABEL.get(r.obligation.kind, r.obligation.kind)}")
         print(f"         {r.obligation.message}")
-        if r.obligation.detail and not r.obligation.detail.startswith("0 行目"):
+        if r.obligation.loc is not None:
+            path, line_no, column = r.obligation.loc
+            print(f"         該当: {path}:{line_no}:{column}")
+            text = source_line(path, line_no)
+            if text is not None:
+                print(f"               {text}")
+                print("               " + " " * max(0, column - 1) + "^")
+        elif r.obligation.detail and not r.obligation.detail.startswith("0 行目"):
             print(f"         該当: {r.obligation.detail}")
+        if show_cir and r.obligation.detail:
+            print(f"         ClangIR: {r.obligation.detail}")
         if r.model:
             print(f"         反例: {r.model}")
 
