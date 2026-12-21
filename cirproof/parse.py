@@ -63,6 +63,9 @@ class Func:
     annotations: list[str] = field(default_factory=list)
     # null を取らないと分かっている引数（参照など）の SSA 名。
     nonnull_params: set[str] = field(default_factory=set)
+    # 特殊メンバ関数の種別。CIR が func_info<#cir.cxx_ctor<T, move>> のように
+    # 持っていて、宣言だけの関数にも付く。
+    special: str = ""  # "move-ctor" / "copy-ctor" / "move-assign" / "dtor" など
 
 
 @dataclass
@@ -348,7 +351,36 @@ def _parse_func(block: list[str]) -> Func | None:
         header=header,
         annotations=annotations,
         nonnull_params=nonnull,
+        special=_special_kind(header),
     )
+
+
+def _special_kind(header: str) -> str:
+    """`func_info<#cir.cxx_ctor<T, move>>` から特殊メンバ関数の種別を読む。
+
+    宣言だけの関数にも付くので、マングル名を推測せずに move か copy かが分かる。
+    """
+    m = re.search(r"func_info<#cir\.cxx_(ctor|assign|dtor)<", header)
+    if m is None:
+        return ""
+    if m.group(1) == "dtor":
+        return "dtor"
+    rest = header[m.end():]
+    depth = 1
+    for i, ch in enumerate(rest):
+        if ch == "<":
+            depth += 1
+        elif ch == ">":
+            depth -= 1
+            if depth == 0:
+                inner = rest[:i]
+                break
+    else:
+        return ""
+    tail = inner.rsplit(",", 1)[-1].strip() if "," in inner else ""
+    if tail in ("move", "copy", "default"):
+        return f"{tail}-{m.group(1)}"
+    return m.group(1)
 
 
 def extract_return_type(text: str) -> str | None:

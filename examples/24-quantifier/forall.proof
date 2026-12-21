@@ -1,0 +1,44 @@
+-- `∀ i. …` と `∃ i. …` で量化する。ASCII では forall / exists と書ける。
+-- 範囲は含意で絞る（`0 ≤ i × i < n → …`）。
+-- Quantify with `∀ i. …` or `∃ i. …`, spelled forall / exists in ASCII.
+-- The range is narrowed by an implication (`0 ≤ i × i < n → …`).
+
+fn fill_zero (a : int*) (n : int) -> void {
+    requires { a ≢ nullptr × 0 ≤ n × size a ≡ n }
+    invariant { 0 ≤ i × i ≤ n }
+    invariant { ∀ j. 0 ≤ j × j < i → a[j] ≡ 0 }
+    decreases { n - i }
+    modifies { a[0 .. n - 1] }
+    ensures  { ∀ j. 0 ≤ j × j < n → a[j] ≡ 0 }
+}
+
+-- 同じ事後条件を 1 つおきの実装に与えると、不変条件が保たれない。
+-- The same postcondition over the every-other version breaks its invariant.
+fn fill_every_other (a : int*) (n : int) -> void {
+    requires { a ≢ nullptr × 0 ≤ n × n ≤ 1000 × size a ≡ n }
+    invariant { 0 ≤ i }
+    invariant { ∀ j. 0 ≤ j × j < i → a[j] ≡ 0 }
+    decreases { n - i }
+    modifies { a[0 .. n - 1] }
+    ensures  { ∀ j. 0 ≤ j × j < n → a[j] ≡ 0 }
+}
+
+fn fill_with (a : int*) (n : int) (v : int) -> void {
+    requires { a ≢ nullptr × 0 ≤ n × size a ≡ n }
+    invariant { 0 ≤ i × i ≤ n }
+    invariant { ∀ j. 0 ≤ j × j < i → a[j] ≡ v }
+    decreases { n - i }
+    modifies { a[0 .. n - 1] }
+    ensures  { ∀ j. 0 ≤ j × j < n → a[j] ≡ v }
+}
+
+fn increment_all (a : int*) (n : int) -> void {
+    requires { a ≢ nullptr × 0 ≤ n × size a ≡ n }
+    requires { ∀ j. 0 ≤ j × j < n → a[j] ≡ 0 }
+    invariant { 0 ≤ i × i ≤ n }
+    invariant { ∀ j. 0 ≤ j × j < i → a[j] ≡ 1 }
+    invariant { ∀ j. i ≤ j × j < n → a[j] ≡ 0 }
+    decreases { n - i }
+    modifies { a[0 .. n - 1] }
+    ensures  { ∀ j. 0 ≤ j × j < n → a[j] ≡ 1 }
+}

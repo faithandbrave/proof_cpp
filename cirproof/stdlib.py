@@ -332,7 +332,15 @@ ENTRIES: list[StdEntry] = [
         "[スレッド]",
     ),
     _entry(
-        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*6thread(?:4join|6detach)",
+        rf"^_ZN{_NS}\d*6thread6detach{_TAG}Ev$",
+        "std::thread::detach",
+        [("releases", "this")],
+        "切り離したスレッドは、この関数を抜けたあとも動き続ける",
+        "",
+        "[デタッチ]",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*6thread(?:4join|6detach)",
         "std::thread::join / detach",
         [("releases", "this")],
         "",
@@ -388,6 +396,23 @@ ENTRIES: list[StdEntry] = [
         "失敗すると null を返す。確保した記憶域は free で解放する",
         "malloc で確保した記憶域",
         "[C の記憶域]",
+    ),
+    # --- std::atomic --------------------------------------------------------
+    # [intro.races]/17 はデータ競合を「少なくとも一方がアトミックでない」2 つの
+    # 操作としている。アトミックな操作どうしは競合しないので、guarded_by を
+    # 付けた記憶域でも、ロックを持たずに触ってよい。
+    # libstdc++ も libc++ も、実体は基底の __atomic_base に出る。
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*(?:atomic|atomic_ref|__atomic_base)"
+        r"[I<].*(?:4load|5store|8exchange|9fetch_add|9fetch_sub|9fetch_and|8fetch_or"
+        r"|9fetch_xor|23compare_exchange_strong|21compare_exchange_weak|aS|cv)"
+        # 実装内部のヘルパ。--all で検証対象に入ったときのために見ておく。
+        rf"|^_ZN{_CV}{_NS}\d*__cxx_atomic_\w+",
+        "std::atomic の操作",
+        [],
+        "アトミックな操作どうしはデータ競合を起こさないので、ロックは要らない",
+        "",
+        "[アトミック]",
     ),
     # --- <cstring> ----------------------------------------------------------
     # ISO C 7.26.2.1: memcpy は領域が重なると未定義。重なってよいのは memmove だけ

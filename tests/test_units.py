@@ -158,6 +158,23 @@ class DemangleTest(unittest.TestCase):
         self.assertEqual(demangle("_ZN3Buf3setEi"), "Buf::set")
 
 
+class SpecialMemberTest(unittest.TestCase):
+    """CIR の func_info から、move と copy を区別できること。"""
+
+    def test_move_and_copy(self) -> None:
+        from cirproof.parse import _special_kind
+
+        cases = {
+            "func_info<#cir.cxx_ctor<!rec_Buf, move>>": "move-ctor",
+            "func_info<#cir.cxx_ctor<!rec_Buf, copy>>": "copy-ctor",
+            "func_info<#cir.cxx_assign<!rec_Buf, move>>": "move-assign",
+            "func_info<#cir.cxx_dtor<!rec_Buf>>": "dtor",
+            "": "",
+        }
+        for header, kind in cases.items():
+            self.assertEqual(_special_kind(f"cir.func @x(...) {header}"), kind, header)
+
+
 class SpecNameTest(unittest.TestCase):
     """契約に書く名前。名前空間・クラス・const 修飾・オーバーロード。"""
 

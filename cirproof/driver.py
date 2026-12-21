@@ -312,6 +312,7 @@ KIND_LABEL = {
     "blocking-while-locked": "待ち合わせ: ロックを保持したまま待つ操作を呼んでいる",
     "memory-leak": "資源の解放忘れ",
     "assert": "本体の表明",
+    "escaped-local": "スレッドへ渡したローカル",
     "overlapping-copy": "領域の重なり",
     "double-free": "二重解放",
     "mismatched-free": "未定義動作: 確保と解放の対応が違う",

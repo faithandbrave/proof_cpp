@@ -58,7 +58,7 @@ ClangIR が無効な clang を指していると、その旨を伝えて止ま�
 
 ## 使い方
 
-### 入れる
+### インストール
 
 ```sh
 git clone https://github.com/faithandbrave/proof_cpp.git
@@ -102,6 +102,27 @@ fn midpoint_safe (lo : int) (hi : int) -> int {
 
 素朴なほうは `lo + hi` が桁あふれするので反例が出て、`lo + (hi - lo) / 2` は証明できる。
 記号は ASCII でも書ける（`≤` は `<=`、`×` は `&&`、`≡` は `==`）。
+
+### ビルドに組み込む
+
+CMake でビルドの一部として走らせる例が [`examples/cmake-project/`](examples/cmake-project/) にある。
+[`cmake/ProofCpp.cmake`](examples/cmake-project/cmake/ProofCpp.cmake) を自分のプロジェクトへ持っていき、検証したいターゲットに結びつける。
+
+```cmake
+list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
+include(ProofCpp)
+
+add_library(geometry src/clamp.cpp src/buffer.cpp)
+target_include_directories(geometry PUBLIC include)
+
+proof_cpp_verify(geometry
+    SOURCES
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/clamp.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/buffer.cpp)
+```
+
+契約を満たさない関数があるとビルドがそこで止まるので、証明していないコードが成果物に入らない。
+ソースと同名の `.proof` も依存に入るため、契約を直せば検証し直される。
 
 ### 実行の仕方
 
@@ -655,6 +676,8 @@ void free_int(int* p) frees(p);
 | `std::weak_ptr::lock` | 元が消えていれば空の `shared_ptr` を返す。確かめずに使えば報告する |
 | `std::optional` / `std::expected` | 値を持つかどうか。`operator*` は値があることが事前条件 |
 | `std::vector` / `array` / `span` / `string` | 要素数。`operator[]` は添字が範囲内、`front` / `back` / `pop_back` は空でないことが事前条件 |
+| `std::atomic` の操作 | `load` / `store` / `fetch_add` など。アトミックな操作どうしはデータ競合を起こさないので（[intro.races]/17）、ロックは要らない |
+| `std::thread::detach` | 切り離したスレッドは関数を抜けたあとも動き続ける。関数ローカルを渡していれば報告する |
 | `std::condition_variable::wait` | 渡したロックは待つあいだ手放される。別のロックを保持したまま待っていれば報告する |
 | `std::future::wait` / `get` | 結果が出るまで待つ |
 | `std::thread` | 構築で手に入れ、`join` / `detach` で手放す。どちらもせずに破棄すると `std::terminate` が呼ばれる |
@@ -783,6 +806,8 @@ fn Counter::value (this : Counter*) const -> int {
 | `releases { … }` | その関数が解放するロック |
 | `unroll N` | 不変条件を与える代わりにループを展開する回数 |
 | `s.member` | 構造体のメンバ。`this.n` のように書く |
+| `a[i]` | 配列の要素。添字は記号でもよい |
+| `∀ i. …` / `∃ i. …` | 量化。ASCII では `forall i. …` / `exists i. …`。範囲は含意で絞る |
 | `separated (…) (…)` | 領域がどの2つを取っても重ならないこと。`memcpy` の重なり禁止がこれにあたる |
 | `bytes p n` | `p` から `n` バイトの範囲。要素の大きさで割って添字に直す |
 | `old (…)` | 関数に入ってきたときの値。事後条件のなかでだけ使える。`*p ≡ old (*p) + 1` のように、変化そのものを書ける |
@@ -962,6 +987,7 @@ size_t の幅        : 64 bit
 |----|------|------|
 | [`mutex.cpp`](examples/06-concurrency/mutex.cpp) | ロック | 解放忘れ・二重取得・不正な解放・取得順序の循環 |
 | [`data_race.cpp`](examples/06-concurrency/data_race.cpp) | 共有データ | `guarded_by` の変数に、ロックを持たずに触っていないか |
+| [`thread_lifetime.cpp`](examples/06-concurrency/thread_lifetime.cpp) | スレッドの寿命 | 切り離したスレッドへローカルを渡していれば反例。join する形と静的記憶域は証明できる |
 | [`unique_lock.cpp`](examples/06-concurrency/unique_lock.cpp) | タグ付き構築 | `defer_lock` で構築しただけの状態を、取得済みと取り違えない |
 | [`recursive.cpp`](examples/06-concurrency/recursive.cpp) | 再帰ミューテックス | 段数の釣り合いを見る。ふつうのミューテックスの二重取得とは区別する |
 
@@ -1003,6 +1029,18 @@ size_t の幅        : 64 bit
 | 例 | 内容 | 結果 |
 |----|------|------|
 | [`holding.cpp`](examples/20-starvation/holding.cpp) / [`holding.proof`](examples/20-starvation/holding.proof) | ロック保持中の待機 | 眠る・入出力・有界でないループを検出し、ロックの外へ出した形は証明する |
+
+### 25-move — move したあとの使用
+
+| 例 | 内容 | 結果 |
+|----|------|------|
+| [`after_move.cpp`](examples/25-move/after_move.cpp) | 移動元の使用 | 自作型は「値が未規定」として未検証に、`unique_ptr` の参照外しは未定義動作として反例に分ける |
+
+### 24-quantifier — 配列の全要素についての性質
+
+| 例 | 内容 | 結果 |
+|----|------|------|
+| [`forall.cpp`](examples/24-quantifier/forall.cpp) / [`forall.proof`](examples/24-quantifier/forall.proof) | 量化子 | 埋めた配列の全要素がその値になることを、停止性とあわせて証明する。1つおきにしか埋めない実装は不変条件が保たれない |
 
 ### 23-assert — 本体に置く表明と仮定
 
@@ -1182,6 +1220,18 @@ size_t の幅        : 64 bit
 - 同じ型を指すポインタ引数が3つ以上あるときの、別名の組み合わせ
 
 これらに出会うと `[未対応]` または `[未検証]` と表示して、その関数については証明できたと報告しない。
+
+### 量化子を使うときに気をつけること
+
+`∀` と `∃` は SMT ソルバにとって重い。
+整数やビットベクタの範囲では求解が決定可能だが、量化子が入ると一般には決定不能になり、ソルバは「分からない」を返しうる。
+この検証器はそれを「証明できた」とは報告せず、不明として数える。
+
+実測した範囲では、次の形が解けなくなる。
+
+- `old` を量化子のもとで使う（`∀ j. a[j] ≡ old (a[j]) + 1`）。記憶域の入口と出口を要素ごとに突き合わせることになり、2 分かけても解けなかった。入口の形を決め打ちして `requires { ∀ j. … → a[j] ≡ 0 }` と書けば 0.3 秒で済む
+- 量化子を含む関数を一度の実行でいくつも検証する。式が溜まるにつれて遅くなるので、`--only` で分けるか `--timeout` を延ばす
+- 証明義務そのものは解けても、パスに到達できるかどうかの判定が解けないことがある。その場合も「証明できた」とは報告せず、未検証として残す
 
 ## 実装の構成
 

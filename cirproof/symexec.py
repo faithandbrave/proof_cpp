@@ -242,6 +242,9 @@ class Verifier:
         self.global_cells: dict[str, int] = {}
         # 所有権が追跡の届かない場所へ移った資源。
         self.untracked_resources: set[str] = set()
+        # スレッドの構築に渡した引数の記憶域。切り離したときに、関数ローカルを
+        # 渡していないかを調べる。
+        self.thread_args: dict[int, list[Place]] = {}
         # 構造体のメンバごとの記憶域。(親の記憶域, メンバの番号) -> 記憶域
         self.member_cells: dict[tuple[int, int], int] = {}
         # (構造体の型表記, メンバ名) -> (番号, メンバのポインタ型表記)。
@@ -271,8 +274,11 @@ class Verifier:
         self.entry_ssa: dict[str, str] = {}
         self.fspec: spec_mod.FunctionSpec | None = None
         self._result_names: set[str] = {"result"}
-        # いま事後条件を評価しているか。`old(...)` はそこでだけ使える。
-        self._in_postcondition = False
+        # `old(...)` を使ってよい文脈か。事後条件とループ不変条件では、入口から
+        # どう変わったかを述べるために要る。事前条件では、その値がいまの値である。
+        self._old_allowed = False
+        # 入れ子の量化子で、束縛変数の名前がぶつからないようにする。
+        self._quant_depth = 0
 
     # -- 補助 --------------------------------------------------------------
 
@@ -723,6 +729,7 @@ class Verifier:
         self.cells = {}
         self.global_cells = {}
         self.untracked_resources = set()
+        self.thread_args = {}
         self.member_cells = {}
         self.member_layout = {}
         # 契約がメンバを名前で参照できるよう、本体を走る前に並び順を控える。
@@ -963,11 +970,11 @@ class Verifier:
                     self._result_names = {"result"}
                     if clause.result_name:
                         self._result_names.add(clause.result_name)
-                    self._in_postcondition = True
+                    self._old_allowed = True
                     try:
                         cond = self.eval_spec(clause.expr, st, st.retval)
                     finally:
-                        self._in_postcondition = False
+                        self._old_allowed = False
                     self.obligations.append(
                         Obligation(
                             kind="ensures",
@@ -1173,6 +1180,79 @@ class Verifier:
 
     def op_cir_memmove(self, op: Op, state: State):
         return self._libc_copy(op, state, overlap_allowed=True)
+
+    def _track_thread(self, state: State, symbol: str, args: list[Value], op: Op) -> None:
+        """スレッドへ渡した記憶域を覚え、切り離すときに寿命を調べる。
+
+        切り離したスレッドはこの関数を抜けたあとも動き続けるので、関数ローカルの
+        アドレスを渡していると、そのスレッドは死んだフレームを読み書きする。Rust
+        が `thread::spawn` のクロージャに `'static` 境界を課して防いでいる誤り。
+        """
+        entry = stdlib.find(symbol)
+        if entry is None or not args or not isinstance(args[0].expr, Place):
+            return
+        owner = args[0].expr.cell
+        if entry.name == "std::thread の構築":
+            # 第2引数以降が、スレッドの本体へ渡される。
+            passed = [a.expr for a in args[1:] if isinstance(a.expr, Place) and not a.expr.is_null]
+            if passed:
+                self.thread_args[owner] = passed
+            return
+        if entry.qualifier != "[デタッチ]":
+            return
+        for passed in self.thread_args.get(owner, []):
+            # 引数は一時オブジェクト（`ref.tmp0`）に入れてから渡される。その中身を
+            # 辿らないと、一時そのものを見てしまう。
+            place = self._thread_arg_target(state, passed)
+            target = self.cells.get(place.cell)
+            if target is None or target.external or target.heap:
+                continue
+            if place.cell in self.global_cells.values():
+                continue
+            self.require(
+                state,
+                z3.BoolVal(False),
+                "escaped-local",
+                f"切り離したスレッドへ、この関数のローカルである `{target.name}` を"
+                "渡している。関数を抜けると、そのスレッドは死んだ記憶域を読み書きする",
+                op.header.strip(),
+            )
+
+    def _thread_arg_target(self, state: State, place: Place) -> Place:
+        """スレッドへ渡した引数が、最終的に指している記憶域。
+
+        CIR は引数をいったん `ref.tmp0` のような一時に入れてから渡すので、ポインタ
+        を格納している記憶域なら、その中身を辿る。
+        """
+        cell = self.cells.get(place.cell)
+        if cell is None or not isinstance(cell.elem_ty, PtrType):
+            return place
+        table = state.ptr_data.get(place.cell, {})
+        key = self._offset_key(place.offset)
+        if key is not None and key in table and not table[key].is_null:
+            return table[key]
+        return place
+
+    def _mark_moved(self, state: State, callee: Func | None, args: list[Value]) -> None:
+        """move コンストラクタと move 代入のあと、移動元に印をつける。
+
+        CIR が `func_info<#cir.cxx_ctor<T, move>>` として持っているので、マングル
+        名を推測せずに move か copy かが分かる。宣言だけの関数にも付く。移動元は
+        規格上「有効だが未規定の状態」になり、事前条件が課されている操作
+        （`unique_ptr::operator*` など）は未定義動作になる。
+        """
+        if callee is None or callee.special not in ("move-ctor", "move-assign"):
+            return
+        if len(args) < 2 or not isinstance(args[1].expr, Place) or args[1].expr.is_null:
+            return
+        source = args[1].expr.cell
+        state.flags[(source, "moved")] = z3.BoolVal(True)
+        # 持っていた資源や個数は移動先へ渡る。移動元については分からなくなる。
+        state.counters = {k: v for k, v in state.counters.items() if k[0] != source}
+        for name in ("engaged", "valid"):
+            state.flags[(source, name)] = z3.BoolVal(False)
+        if isinstance(args[0].expr, Place) and not args[0].expr.is_null:
+            state.flags[(args[0].expr.cell, "moved")] = z3.BoolVal(False)
 
     def _libc_copy(self, op: Op, state: State, overlap_allowed: bool):
         header = op.header.strip()
@@ -2577,6 +2657,33 @@ class Verifier:
 
         args = [self.value_of(state, name) for name in operands]
 
+        callee = self.module.funcs.get(symbol)
+        # スレッドへ渡した記憶域を覚えておく。thread_args は検証器側に持つので、
+        # 呼び出しのあとに記憶域を忘れても消えない。
+        self._track_thread(state, symbol, args, op)
+
+
+        # 移動元のオブジェクトを使っていないか。規格は moved-from を「有効だが
+        # 未規定の状態」としているので、読むこと自体は未定義動作ではない。事前
+        # 条件が課されている操作（unique_ptr::operator* など）は上の engaged で
+        # 捕まるので、ここでは値が当てにならないことだけを報告する。
+        if (
+            callee is not None
+            and callee.special not in ("move-ctor", "move-assign", "dtor")
+            and args
+            and isinstance(args[0].expr, Place)
+            and not args[0].expr.is_null
+        ):
+            moved = state.flags.get((args[0].expr.cell, "moved"))
+            if moved is not None and self._satisfiable([*state.pc, moved]):
+                owner = self.cells.get(args[0].expr.cell)
+                label = owner.name if owner is not None else "そのオブジェクト"
+                self.gaps.append(
+                    f"`{label}` は move したあとのオブジェクトで、"
+                    f"`{demangle(symbol)}` がその値を使っている。"
+                    "規格違反ではないが、値は未規定である"
+                )
+
         # 本体の途中に置かれた表明と仮定。C++26 の contract_assert は文なので
         # 属性では表せず、本体の無い関数の呼び出しとして残してある。
         if symbol in ("proof_assert", "proof_assume") and len(args) == 1:
@@ -2644,6 +2751,8 @@ class Verifier:
             # 指す先がそれにあたる。戻り値も未知のままにしておけば健全だが、
             # 呼び出し先で未定義動作が起きないことは何も言えない。
             self.forget_reachable(state, args)
+            # 印づけは忘却のあとに行う。先に立てると、ここで消えてしまう。
+            self._mark_moved(state, callee, args)
             self.unchecked_calls.append((symbol, callee is None or not callee.body))
             return None
 
@@ -2797,14 +2906,14 @@ class Verifier:
                 names.add(clause.result_name)
             saved = self._result_names
             self._result_names = names
-            self._in_postcondition = True
+            self._old_allowed = True
             try:
                 state.pc.append(
                     self.eval_spec(clause.expr, state, result, bindings=bindings, local_scope=False)
                 )
             finally:
                 self._result_names = saved
-                self._in_postcondition = False
+                self._old_allowed = False
 
         self.assumed_calls.append(callee_spec.name)
 
@@ -2890,9 +2999,16 @@ class Verifier:
                 "停止性の測度が無い。止まる保証がないと、ほかのスレッドが待たされ続ける"
             )
         if invariants or measures:
-            return self._loop_with_invariant(
-                op, state, invariants, measures, index, do_while=do_while
-            )
+            # ループ不変条件でも `old` を使えるようにする。入口からどう変わったか
+            # を述べるには要る（SPARK の 'Loop_Entry に当たる）。
+            saved_old = self._old_allowed
+            self._old_allowed = True
+            try:
+                return self._loop_with_invariant(
+                    op, state, invariants, measures, index, do_while=do_while
+                )
+            finally:
+                self._old_allowed = saved_old
         return self._loop_unrolled(op, state, do_while=do_while)
 
     def _eval_cond_region(self, cond_ops: list[Op], states: list[State]) -> list[tuple[State, z3.BoolRef]]:
@@ -3311,6 +3427,33 @@ class Verifier:
                 raise UnsupportedConstruct(f"仕様で未対応の演算子 `{op}`")
             return table[op]()
 
+        if isinstance(node, spec_mod.Index):
+            base = recur(node.base)
+            place = base.expr if isinstance(base, Value) else None
+            if not isinstance(place, Place) or place.is_null:
+                raise UnsupportedConstruct(f"`{node}` の添字を取る相手が記憶域を指していない")
+            cell = self.cells.get(place.cell)
+            if cell is None:
+                raise UnsupportedConstruct(f"`{node}` の記憶域が分からない")
+            if isinstance(cell.elem_ty, PtrType):
+                raise UnsupportedConstruct(
+                    f"`{node}` はポインタの配列で、仕様からはまだ読めない"
+                )
+            idx = self._to_offset(recur(node.index))
+            spot = Place(place.cell, place.offset + idx)
+            return self._value_to_bv(self.load_mem(state, spot, cell.elem_ty))
+
+        if isinstance(node, spec_mod.Quant):
+            # 有界量化は `∀ i. 0 ≤ i × i < n → …` の形で書く。束縛変数は仕様の
+            # 幅のビットベクタにし、添字に使うときに記憶域の幅へ揃える。
+            var = z3.BitVec(f"{node.kind}{node.var}#{self._quant_depth}", self.spec_width)
+            self._quant_depth += 1
+            try:
+                body = self._to_bool(recur(node.body, {node.var: var}))
+            finally:
+                self._quant_depth -= 1
+            return z3.ForAll([var], body) if node.kind == "∀" else z3.Exists([var], body)
+
         if isinstance(node, spec_mod.Member):
             base = recur(node.base)
             place = base.expr if isinstance(base, Value) else None
@@ -3358,7 +3501,7 @@ class Verifier:
             if node.name == "old" and len(node.args) == 1:
                 # 関数に入ってきたときの値。事後条件で「1 増えた」のような
                 # 相対的な性質を書くために使う。
-                if not self._in_postcondition:
+                if not self._old_allowed:
                     raise UnsupportedConstruct(
                         "`old` は事後条件でだけ使える（事前条件では、その値がいまの値である）"
                     )

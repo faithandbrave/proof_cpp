@@ -1,0 +1,10 @@
+-- 範囲外に書かないこと、止まること、全要素がゼロになることを証明する。
+-- Proves it writes nothing out of range, terminates, and zeroes every element.
+fn geometry::fill_zero (a : int*) (n : int) -> void {
+    requires { a ≢ nullptr × 0 ≤ n × size a ≡ n }
+    invariant { 0 ≤ i × i ≤ n }
+    invariant { ∀ j. 0 ≤ j × j < i → a[j] ≡ 0 }
+    decreases { n - i }
+    modifies { a[0 .. n - 1] }
+    ensures  { ∀ j. 0 ≤ j × j < n → a[j] ≡ 0 }
+}

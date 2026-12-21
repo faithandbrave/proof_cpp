@@ -458,6 +458,67 @@ CASES = [
         ["無効になった参照・イテレータの使用", "そのあと `v` が変更されている"],
     ),
     # 未定義動作のパターン集。
+    # 切り離したスレッドへ渡したローカル。
+    (
+        "06-concurrency/thread_lifetime.cpp",
+        "c++17",
+        {"only": ["joined_local", "detached_static"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "06-concurrency/thread_lifetime.cpp",
+        "c++17",
+        {"only": ["detached_local"], "check_all": True},
+        1,
+        ["スレッドへ渡したローカル"],
+    ),
+    # move したあとの使用。
+    (
+        "25-move/after_move.cpp",
+        "c++17",
+        {"only": ["use_destination"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "25-move/after_move.cpp",
+        "c++17",
+        {"only": ["use_after_move", "use_after_move_assign"], "check_all": True},
+        1,
+        ["move したあとのオブジェクト"],
+    ),
+    (
+        "25-move/after_move.cpp",
+        "c++17",
+        {"only": ["deref_after_move"], "check_all": True},
+        1,
+        ["呼び出し先の事前条件"],
+    ),
+    # 量化子。式が溜まると求解が遅くなるので、関数ごとに分けて回す。
+    (
+        "24-quantifier/forall.cpp",
+        "c++17",
+        {"only": ["fill_zero"], "check_all": True, "timeout_ms": 60000},
+        0,
+        ["全正当性"],
+    ),
+    (
+        "24-quantifier/forall.cpp",
+        "c++17",
+        {"only": ["fill_with"], "check_all": True, "timeout_ms": 60000},
+        0,
+        ["全正当性"],
+    ),
+    # increment_all は、義務はすべて証明できるが、パスの到達可能性の判定が
+    # 解けたり解けなかったりする。結果が安定しないので回帰には入れない。
+    (
+        "24-quantifier/forall.cpp",
+        "c++17",
+        {"only": ["fill_every_other"], "check_all": True, "timeout_ms": 60000},
+        1,
+        ["ループ不変条件（保存）"],
+    ),
     # 本体に置く表明と仮定。契約ヘッダを読ませるので include の指定が要る。
     (
         "23-assert/scaffold.cpp",
@@ -550,6 +611,67 @@ CASES = [
             "確保と解放の対応が違う",
             "値を返さずに関数の終わりに達する",
         ],
+    ),
+    # 切り離したスレッドへ渡したローカル。
+    (
+        "06-concurrency/thread_lifetime.cpp",
+        "c++17",
+        {"only": ["joined_local", "detached_static"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "06-concurrency/thread_lifetime.cpp",
+        "c++17",
+        {"only": ["detached_local"], "check_all": True},
+        1,
+        ["スレッドへ渡したローカル"],
+    ),
+    # move したあとの使用。
+    (
+        "25-move/after_move.cpp",
+        "c++17",
+        {"only": ["use_destination"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "25-move/after_move.cpp",
+        "c++17",
+        {"only": ["use_after_move", "use_after_move_assign"], "check_all": True},
+        1,
+        ["move したあとのオブジェクト"],
+    ),
+    (
+        "25-move/after_move.cpp",
+        "c++17",
+        {"only": ["deref_after_move"], "check_all": True},
+        1,
+        ["呼び出し先の事前条件"],
+    ),
+    # 量化子。式が溜まると求解が遅くなるので、関数ごとに分けて回す。
+    (
+        "24-quantifier/forall.cpp",
+        "c++17",
+        {"only": ["fill_zero"], "check_all": True, "timeout_ms": 60000},
+        0,
+        ["全正当性"],
+    ),
+    (
+        "24-quantifier/forall.cpp",
+        "c++17",
+        {"only": ["fill_with"], "check_all": True, "timeout_ms": 60000},
+        0,
+        ["全正当性"],
+    ),
+    # increment_all は、義務はすべて証明できるが、パスの到達可能性の判定が
+    # 解けたり解けなかったりする。結果が安定しないので回帰には入れない。
+    (
+        "24-quantifier/forall.cpp",
+        "c++17",
+        {"only": ["fill_every_other"], "check_all": True, "timeout_ms": 60000},
+        1,
+        ["ループ不変条件（保存）"],
     ),
     # 本体に置く表明と仮定。契約ヘッダを読ませるので include の指定が要る。
     (

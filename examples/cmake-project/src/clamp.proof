@@ -1,0 +1,6 @@
+-- 戻り値が [0, hi] に収まることを証明する。
+-- Proves the result lands in [0, hi].
+fn geometry::clamp_to (v : int) (hi : int) -> int {
+    requires { 0 ≤ hi }
+    ensures  { 0 ≤ result × result ≤ hi }
+}

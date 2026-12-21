@@ -104,6 +104,30 @@ The naive one overflows at `lo + hi` and is refuted; `lo + (hi - lo) / 2` is
 proved. Every symbol has an ASCII spelling (`<=` for `≤`, `&&` for `×`, `==`
 for `≡`).
 
+### Wiring it into a build
+
+[`examples/cmake-project/`](examples/cmake-project/) runs the proofs as part of
+a CMake build. Copy
+[`cmake/ProofCpp.cmake`](examples/cmake-project/cmake/ProofCpp.cmake) into a
+project and attach it to the targets to be verified.
+
+```cmake
+list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
+include(ProofCpp)
+
+add_library(geometry src/clamp.cpp src/buffer.cpp)
+target_include_directories(geometry PUBLIC include)
+
+proof_cpp_verify(geometry
+    SOURCES
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/clamp.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/buffer.cpp)
+```
+
+A function that fails its contract stops the build, so unproved code does not
+reach the artifact. A `.proof` of the same name is a dependency too, so editing
+a contract re-runs the verification.
+
 ### Running it
 
 ```sh
@@ -630,6 +654,8 @@ Matching is done on the mangled name by substring, which absorbs the spelling di
 | `std::mutex::lock` / `unlock` (including `shared_mutex` and friends) | Acquire and release; acquiring twice is self-deadlock |
 | `std::shared_mutex::lock_shared` / `unlock_shared` | A read lock, taken and released |
 | `std::mutex::try_lock` / `std::unique_lock::release` | Whether the lock was taken is decided by the return value, and release drops ownership without unlocking, so verification stops there |
+| `std::atomic` operations | load, store, fetch_add and the rest. Atomic operations do not race with one another ([intro.races]/17), so no lock is needed |
+| `std::thread::detach` | A detached thread keeps running after the function returns; a local handed to it is reported |
 | `std::condition_variable::wait` | The lock passed in is released while waiting. Holding a different lock meanwhile is reported |
 | `std::future::wait` / `get` | Waits for the result |
 | `std::recursive_mutex` | May be acquired in levels, and needs one release per level |
@@ -762,6 +788,8 @@ Where none of these settles it, the mangled name can be written directly
 | `releases { … }` | A lock this function releases |
 | `unroll N` | How many times to unroll a loop, instead of giving an invariant |
 | `s.member` | A member of a struct, written as `this.n` |
+| `a[i]` | An element of an array; the index may be symbolic |
+| `∀ i. …` / `∃ i. …` | Quantification, spelled `forall i. …` / `exists i. …` in ASCII. The range is narrowed by an implication |
 | `separated (…) (…)` | No two of these regions overlap, as memcpy requires |
 | `bytes p n` | n bytes from p, divided by the element size to become an index |
 | `old (…)` | The value as the function was entered. Only inside a postcondition, and it lets a change itself be stated, as in `*p ≡ old (*p) + 1` |
@@ -941,6 +969,7 @@ Their comments are written in both Japanese and English.
 |---------|---------|--------|
 | [`mutex.cpp`](examples/06-concurrency/mutex.cpp) | Locks | Forgotten release, double acquisition, stray release, cycle in the order |
 | [`data_race.cpp`](examples/06-concurrency/data_race.cpp) | Shared data | Whether a `guarded_by` variable is touched without its lock |
+| [`thread_lifetime.cpp`](examples/06-concurrency/thread_lifetime.cpp) | Thread lifetime | A local handed to a detached thread is refuted; joining, and static storage, are proved |
 | [`unique_lock.cpp`](examples/06-concurrency/unique_lock.cpp) | Tagged construction | A lock merely constructed with `defer_lock` is not mistaken for one held |
 | [`recursive.cpp`](examples/06-concurrency/recursive.cpp) | Recursive mutexes | Balances the levels, distinct from acquiring a plain mutex twice |
 
@@ -982,6 +1011,18 @@ Their comments are written in both Japanese and English.
 | Example | Subject | Result |
 |---------|---------|--------|
 | [`holding.cpp`](examples/20-starvation/holding.cpp) / [`holding.proof`](examples/20-starvation/holding.proof) | Waiting under a lock | Catches sleeping, I/O and unbounded loops; the form that moves them outside is proved |
+
+### 25-move
+
+| Example | What it is | Result |
+|---------|-----------|--------|
+| [`after_move.cpp`](examples/25-move/after_move.cpp) | Using the source of a move | A user type is reported as a gap -- the value is unspecified -- while dereferencing a unique_ptr is refuted as undefined |
+
+### 24-quantifier
+
+| Example | What it is | Result |
+|---------|-----------|--------|
+| [`forall.cpp`](examples/24-quantifier/forall.cpp) / [`forall.proof`](examples/24-quantifier/forall.proof) | Quantifiers | Proves, along with termination, that every element of a filled array holds that value. A version writing only every other element fails its invariant |
 
 ### 23-assert
 
