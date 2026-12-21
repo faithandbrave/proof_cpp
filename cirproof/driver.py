@@ -19,6 +19,7 @@ import z3
 
 from . import spec as spec_mod
 from . import stdlib
+from .cirtypes import BoolType, FloatType, IntType, parse_type
 from .parse import Func, Module, demangle, parse_module
 from .symexec import Obligation, UnsupportedConstruct, Verifier
 from .target import Environment, LanguageModel, TargetInfo
@@ -123,13 +124,79 @@ def emit_llvm_ir(source: Path, std: str, clang: str, out: Path, extra_args: list
 # --- 名前の対応 ------------------------------------------------------------
 
 
-def match_function(module: Module, name: str, arity: int | None) -> Func | None:
+def match_function(
+    module: Module,
+    name: str,
+    arity: int | None,
+    param_types: list[str] | None = None,
+    is_const: bool | None = None,
+) -> Func | None:
+    """契約に書かれた名前から、検証する関数を選ぶ。
+
+    名前は `geo::clamp_to` のように名前空間やクラスを含められ、マングル名を
+    そのまま書くこともできる。同じ名前が複数あるとき（オーバーロード）は、
+    const 修飾、引数の個数、引数の型の順に絞る。
+    """
     candidates = [f for sym, f in module.funcs.items() if demangle(sym) == name or sym == name]
+    if len(candidates) > 1 and is_const is not None:
+        narrowed = [f for f in candidates if _is_const_member(f.symbol) == is_const]
+        if narrowed:
+            candidates = narrowed
     if len(candidates) > 1 and arity is not None:
         narrowed = [f for f in candidates if len(f.params) == arity]
         if narrowed:
             candidates = narrowed
+    if len(candidates) > 1 and param_types:
+        narrowed = [f for f in candidates if _types_agree(f, param_types, module)]
+        if narrowed:
+            candidates = narrowed
     return candidates[0] if candidates else None
+
+
+def _is_const_member(symbol: str) -> bool:
+    """const メンバ関数か。Itanium ABI では N のあとに K が付く。"""
+    return symbol.startswith("_ZNK")
+
+
+# 契約に書く型の綴りと、CIR の型の対応。同じ個数のオーバーロードを見分けるのに
+# 使うので、種類と幅が合っていれば十分とする。
+_TYPE_SHAPES: dict[str, tuple[str, int | None]] = {
+    "bool": ("bool", None),
+    "char": ("int", 8),
+    "short": ("int", 16),
+    "int": ("int", 32),
+    "unsigned": ("int", 32),
+    "long": ("int", 64),
+    "float": ("float", 32),
+    "double": ("float", 64),
+}
+
+
+def _types_agree(func: Func, wanted: list[str], module: Module) -> bool:
+    """CIR の引数型が、契約に書かれた型と食い違っていないか。"""
+    if len(func.params) != len(wanted):
+        return False
+    for (_, cir_text), text in zip(func.params, wanted, strict=True):
+        text = text.strip()
+        if text.endswith("*") or text.endswith("&"):
+            if "!cir.ptr" not in cir_text:
+                return False
+            continue
+        shape = _TYPE_SHAPES.get(text.split()[-1] if text.split() else text)
+        if shape is None:
+            continue  # 知らない型は判断材料にしない
+        try:
+            ty = parse_type(cir_text, module.aliases)
+        except Exception:
+            continue
+        kind, width = shape
+        if kind == "bool" and not isinstance(ty, BoolType):
+            return False
+        if kind == "int" and (not isinstance(ty, IntType) or ty.width != width):
+            return False
+        if kind == "float" and (not isinstance(ty, FloatType) or ty.width != width):
+            return False
+    return True
 
 
 # --- 検証 ------------------------------------------------------------------
@@ -309,7 +376,13 @@ def verify_file(
 
     assumed_externals: list[str] = []
     for fspec in file_specs:
-        func = match_function(module, fspec.name, len(fspec.params))
+        func = match_function(
+            module,
+            fspec.name,
+            len(fspec.params),
+            [ty for ty, _ in fspec.params],
+            fspec.is_const,
+        )
         if func is None:
             print(f"[警告] 仕様に書かれた関数 `{fspec.name}` が ClangIR に見つからない", file=sys.stderr)
             continue
@@ -347,7 +420,13 @@ def verify_file(
 
     # 本体を持たない関数（外部宣言）の契約も、呼び出し側の検証に使えるようにする。
     for fspec in file_specs:
-        func = match_function(module, fspec.name, len(fspec.params))
+        func = match_function(
+            module,
+            fspec.name,
+            len(fspec.params),
+            [ty for ty, _ in fspec.params],
+            fspec.is_const,
+        )
         if func is not None and func.symbol not in specs_by_symbol:
             specs_by_symbol[func.symbol] = fspec
 

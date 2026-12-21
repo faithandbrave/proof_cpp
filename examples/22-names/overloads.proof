@@ -1,0 +1,52 @@
+-- 名前空間やクラスの中にあるものは `::` でつなげて書く。
+-- Something inside a namespace or class is named with `::`.
+
+-- 引数の個数で見分ける。
+-- Told apart by how many arguments.
+fn geo::clamp_to (v : int) (hi : int) -> int {
+    requires { 0 ≤ hi }
+    ensures  { 0 ≤ result × result ≤ hi }
+}
+
+fn geo::clamp_to (v : int) (lo : int) (hi : int) -> int {
+    requires { lo ≤ hi }
+    ensures  { lo ≤ result × result ≤ hi }
+}
+
+-- 引数の型で見分ける。個数が同じなので、型の綴りが手がかりになる。
+-- Told apart by argument type, since the arity is the same.
+fn geo::round_to (v : double) (digits : int) -> int {
+    ensures  { digits ≤ 0 → result ≡ 0 }
+    ensures  { 0 < digits → result ≡ 1 }
+}
+
+fn geo::round_to (v : int) (digits : int) -> int {
+    ensures  { digits ≤ 0 → result ≡ 0 }
+    ensures  { 0 < digits → result ≡ 2 }
+}
+
+-- メンバ関数は、第1引数に this を取る形で書く。メンバは `this.n` で指す。
+-- A member function takes `this` as its first argument, and `this.n` names a member.
+fn Counter::value (this : Counter*) const -> int {
+    requires { this ≢ nullptr }
+    ensures  { result ≡ this.n }
+}
+
+-- const 版と同じ名前。const を書かないほうが非 const 版に当たる。
+-- Same name as the const one above; without `const` it is the non-const overload.
+fn Counter::value (this : Counter*) -> int& {
+    requires { this ≢ nullptr }
+    derives  { this }
+}
+
+fn Counter::add (this : Counter*) (d : int) -> void {
+    requires { this ≢ nullptr }
+    requires { intMin ≤ this.n + d × this.n + d ≤ intMax }
+    modifies { this }
+    ensures  { this.n ≡ old (this.n) + d }
+}
+
+fn Counter::full (this : Counter*) const -> bool {
+    requires { this ≢ nullptr }
+    ensures  { result ≡ (this.limit ≤ this.n) }
+}

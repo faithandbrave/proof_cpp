@@ -158,6 +158,29 @@ class DemangleTest(unittest.TestCase):
         self.assertEqual(demangle("_ZN3Buf3setEi"), "Buf::set")
 
 
+class SpecNameTest(unittest.TestCase):
+    """契約に書く名前。名前空間・クラス・const 修飾・オーバーロード。"""
+
+    def test_qualified_name(self) -> None:
+        specs = parse_spec_file("fn geo::clamp_to (v : int) (hi : int) -> int { requires { 0 <= hi } }")
+        self.assertEqual(specs[0].name, "geo::clamp_to")
+
+    def test_const_member(self) -> None:
+        specs = parse_spec_file(
+            "fn Counter::value (this : Counter*) const -> int { requires { this != nullptr } }\n"
+            "fn Counter::value (this : Counter*) -> int& { requires { this != nullptr } }"
+        )
+        self.assertEqual([sp.is_const for sp in specs], [True, False])
+        self.assertEqual(specs[1].return_type, "int &")
+
+    def test_member_access(self) -> None:
+        specs = parse_spec_file(
+            "fn f (this : Counter*) -> int { ensures { result == this.n } }"
+        )
+        clause = specs[0].of_kind("ensures")[0]
+        self.assertEqual(str(clause.expr.rhs), "this.n")
+
+
 class StdlibTest(unittest.TestCase):
     """libc++ と libstdc++ の両方で当たること。片方だけでは手元で気づけない。"""
 

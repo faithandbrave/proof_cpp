@@ -244,6 +244,8 @@ class Verifier:
         self.untracked_resources: set[str] = set()
         # 構造体のメンバごとの記憶域。(親の記憶域, メンバの番号) -> 記憶域
         self.member_cells: dict[tuple[int, int], int] = {}
+        # (構造体の型表記, メンバ名) -> (番号, メンバのポインタ型表記)。
+        self.member_layout: dict[tuple[str, str], tuple[int, str]] = {}
         # ロックの取得順序。(先に保持していたロック, 次に取ったロック)
         self.lock_edges: set[tuple[str, str]] = set()
         self.assumed_calls: list[str] = []
@@ -722,6 +724,9 @@ class Verifier:
         self.global_cells = {}
         self.untracked_resources = set()
         self.member_cells = {}
+        self.member_layout = {}
+        # 契約がメンバを名前で参照できるよう、本体を走る前に並び順を控える。
+        self.collect_member_layout(func.body)
         self.lock_edges = set()
         self._counter = 0
         self._loop_counter = 0
@@ -3219,6 +3224,31 @@ class Verifier:
                 raise UnsupportedConstruct(f"仕様で未対応の演算子 `{op}`")
             return table[op]()
 
+        if isinstance(node, spec_mod.Member):
+            base = recur(node.base)
+            place = base.expr if isinstance(base, Value) else None
+            if not isinstance(place, Place) or place.is_null:
+                raise UnsupportedConstruct(
+                    f"`{node}` のメンバを取り出す相手が、記憶域を指していない"
+                )
+            parent = self.cells.get(place.cell)
+            if parent is None:
+                raise UnsupportedConstruct(f"`{node}` の記憶域が分からない")
+            ident = self.member_cell_for(state, place, node.name)
+            if ident is None:
+                raise UnsupportedConstruct(
+                    f"`{node}` はこの関数が触れていないメンバなので、契約から参照できない"
+                )
+            member = self.cells[ident]
+            spot = Place(ident, _zero_offset())
+            if isinstance(member.elem_ty, PtrType):
+                table = state.ptr_data.get(ident, {})
+                key = self._offset_key(spot.offset)
+                if key is not None and key in table:
+                    return Value(member.elem_ty, table[key])
+                raise UnsupportedConstruct(f"`{node}` にはまだ値が入っていない")
+            return self._value_to_bv(self.load_mem(state, spot, member.elem_ty))
+
         if isinstance(node, spec_mod.Cond):
             return z3.If(
                 self._to_bool(recur(node.cond)),
@@ -3227,6 +3257,17 @@ class Verifier:
             )
 
         if isinstance(node, spec_mod.Call):
+            if node.name == "separated" and len(node.args) >= 2:
+                # 領域がどの 2 つを取っても重ならないこと（ACSL の \separated）。
+                # memcpy や strcpy は重なりを未定義としているので、呼び出し側の
+                # 証明義務になる。
+                spans = [self._spec_span(a, state, bindings, local_scope, env) for a in node.args]
+                parts = []
+                for i in range(len(spans)):
+                    for j in range(i + 1, len(spans)):
+                        parts.append(self._spans_disjoint(spans[i], spans[j]))
+                return z3.And(*parts) if len(parts) > 1 else parts[0]
+
             if node.name == "old" and len(node.args) == 1:
                 # 関数に入ってきたときの値。事後条件で「1 増えた」のような
                 # 相対的な性質を書くために使う。
@@ -3271,6 +3312,107 @@ class Verifier:
             raise UnsupportedConstruct(f"仕様で未対応の関数 `{node.name}`")
 
         raise UnsupportedConstruct(f"仕様で未対応の式 {node}")
+
+    def collect_member_layout(self, ops: list[Op]) -> None:
+        """本体に現れる get_member から、メンバの名前と並び順を控える。"""
+        for op in ops:
+            m = re.search(
+                r'cir\.get_member\s+%[\w.]+\[(\d+)\]\s*\{name = "([^"]*)"\}'
+                r"\s*:\s*(!cir\.ptr<[^>]*>)\s*->\s*(!cir\.ptr<.*?)\s*$",
+                op.header.strip(),
+            )
+            if m is not None:
+                record = m.group(3)
+                inner = record[len("!cir.ptr<") : -1].strip()
+                # 型エイリアスを展開した綴りで引けるよう、揃えておく。
+                try:
+                    key = str(self.ty(inner))
+                except Exception:
+                    key = inner
+                self.member_layout[(key, m.group(2))] = (int(m.group(1)), m.group(4))
+            for region in op.regions:
+                self.collect_member_layout(region.ops)
+
+    def member_cell_for(self, state: State, place: Place, name: str) -> int | None:
+        """親の記憶域からメンバの記憶域を引く。まだ無ければ作る。"""
+        parent = self.cells.get(place.cell)
+        if parent is None:
+            return None
+        wanted = f"{parent.name}.{name}"
+        for (owner, _), ident in self.member_cells.items():
+            if owner == place.cell and self.cells[ident].name == wanted:
+                return ident
+        # 本体を走る前でも参照できるよう、控えておいた並び順から作る。
+        layout = self.member_layout.get((str(parent.elem_ty), name))
+        if layout is None:
+            return None
+        index, ptr_text = layout
+        ptr_ty = self.ty(ptr_text)
+        if not isinstance(ptr_ty, PtrType):
+            return None
+        pointee = ptr_ty.pointee
+        if isinstance(pointee, ArrayType):
+            cell = self.new_cell(wanted, pointee.element, pointee.count, external=parent.external)
+        else:
+            cell = self.new_cell(wanted, pointee, 1, external=parent.external)
+        self.member_cells[(place.cell, index)] = cell
+        self.alloc_state_cell(state, cell, initialized=parent.external)
+        self.cells[cell].scope_depth = parent.scope_depth
+        return cell
+
+    def _spec_span(self, node, state: State, bindings, local_scope, env):
+        """仕様に書かれた領域を (記憶域, 先頭, 末尾) にほどく。
+
+        `p` なら 1 要素分、`p[i]` なら 1 要素分、`p[a .. b]` ならその範囲。
+        """
+        base = node.base if isinstance(node, (spec_mod.Index, spec_mod.Range)) else node
+        value = self.eval_spec(
+            base, state, None, bindings=bindings, local_scope=local_scope, env=env
+        )
+        if not (isinstance(value, Value) and isinstance(value.expr, Place)):
+            raise UnsupportedConstruct("`separated` には記憶域を指す式を渡すこと")
+        place = value.expr
+        zero = _zero_offset()
+        if isinstance(node, spec_mod.Range):
+            lo = self._to_offset(
+                self.eval_spec(
+                    node.low, state, None, bindings=bindings, local_scope=local_scope, env=env
+                )
+            )
+            hi = self._to_offset(
+                self.eval_spec(
+                    node.high, state, None, bindings=bindings, local_scope=local_scope, env=env
+                )
+            )
+        elif isinstance(node, spec_mod.Index):
+            lo = hi = self._to_offset(
+                self.eval_spec(
+                    node.index, state, None, bindings=bindings, local_scope=local_scope, env=env
+                )
+            )
+        else:
+            lo = hi = zero
+        return (place, place.offset + lo, place.offset + hi)
+
+    def _spans_disjoint(self, a, b):
+        """2 つの領域が重ならないこと。別の記憶域なら、それだけで重ならない。"""
+        (pa, lo_a, hi_a), (pb, lo_b, hi_b) = a, b
+        if pa.is_null or pb.is_null:
+            return z3.BoolVal(True)
+        if pa.cell != pb.cell:
+            # 別の記憶域に属するものは、そもそも重なりようがない。
+            return z3.BoolVal(True)
+        return z3.Or(hi_a < lo_b, hi_b < lo_a)
+
+    def _to_offset(self, value):
+        """仕様の値を、記憶域の添字と同じ幅に揃える。"""
+        bv = self._to_bv(value)
+        width = _zero_offset().size()
+        if bv.size() > width:
+            return z3.Extract(width - 1, 0, bv)
+        if bv.size() < width:
+            return z3.SignExt(width - bv.size(), bv)
+        return bv
 
     @staticmethod
     def _at_entry(state: State) -> State:

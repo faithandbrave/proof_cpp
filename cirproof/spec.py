@@ -53,6 +53,9 @@ class Real(Expr):
 class Ref(Expr):
     name: str
 
+    def __str__(self) -> str:
+        return self.name
+
 
 @dataclass
 class Unary(Expr):
@@ -85,6 +88,17 @@ class Let(Expr):
     name: str
     value: Expr
     body: Expr
+
+
+@dataclass
+class Member(Expr):
+    """`s.count`。構造体のメンバを指す。"""
+
+    base: Expr
+    name: str
+
+    def __str__(self) -> str:
+        return f"{self.base}.{self.name}"
 
 
 @dataclass
@@ -133,6 +147,8 @@ class FunctionSpec:
     clauses: list[Clause] = field(default_factory=list)
     unroll: int | None = None
     line: int = 0
+    # const メンバ関数か。同名の const 版と非 const 版を区別するために使う。
+    is_const: bool = False
 
     def of_kind(self, kind: str) -> list[Clause]:
         return [c for c in self.clauses if c.kind == kind]
@@ -171,9 +187,9 @@ _TOKEN_RE = re.compile(
   | (?P<number>0[xX][0-9a-fA-F]+|\d+)
   | (?P<ident>[A-Za-z_][A-Za-z_0-9']*)
   | (?P<op>
-        <<|>>|<=|>=|==|!=|&&|\|\||->|\.\.|
+        ::|<<|>>|<=|>=|==|!=|&&|\|\||->|\.\.|
         [≤≥≡≢∧∨¬→×λ]|
-        [-+*/%<>!?:;,(){}=\[\].\\]
+        [-+*/%<>!?:;,(){}=\[\].\\&]
     )
     """,
     re.VERBOSE | re.DOTALL,
@@ -306,7 +322,16 @@ class Parser:
         if name_tok.kind != "ident":
             raise SpecError(f"{line} 行目: 関数名が必要")
         self.pos += 1
-        name = name_tok.text
+        # 名前空間やクラスの中の関数は `geo::clamp_to` のように書く。
+        parts = [name_tok.text]
+        while self.at("::"):
+            self.pos += 1
+            part = self.current
+            if part.kind != "ident":
+                raise SpecError(f"{part.line} 行目: `::` のあとに名前が必要")
+            self.pos += 1
+            parts.append(part.text)
+        name = "::".join(parts)
 
         # 仮引数は `(n : int)` の形で、いくつでも並べられる。
         params: list[tuple[str, str]] = []
@@ -329,6 +354,10 @@ class Parser:
                     break
             self.expect(")")
 
+        # const メンバ関数は、引数のあとに const と書いて区別する。
+        # 同じ名前の const 版と非 const 版は、これで別の契約を与えられる。
+        is_const = bool(self.accept("const"))
+
         return_type = None
         if self.accept("→"):
             words = []
@@ -337,7 +366,9 @@ class Parser:
                 self.pos += 1
             return_type = " ".join(words)
 
-        spec = FunctionSpec(name=name, params=params, return_type=return_type, line=line)
+        spec = FunctionSpec(
+            name=name, params=params, return_type=return_type, line=line, is_const=is_const
+        )
 
         self.expect("{")
         while not self.at("}"):
@@ -477,8 +508,16 @@ class Parser:
 
     def parse_atom(self) -> Expr:
         node = self.parse_atom_head()
-        # `p[i]` や `p[lo .. hi]` の後置。
-        while self.at("["):
+        # `p[i]`、`p[lo .. hi]`、`s.member` の後置。
+        while self.at("[") or self.at("."):
+            if self.at("."):
+                self.pos += 1
+                field = self.current
+                if field.kind != "ident":
+                    raise SpecError(f"{field.line} 行目: `.` のあとにメンバ名が必要")
+                self.pos += 1
+                node = Member(node, field.text)
+                continue
             self.expect("[")
             low = self.parse_expr()
             if self.accept(".."):

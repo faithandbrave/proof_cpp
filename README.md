@@ -667,7 +667,32 @@ fn sum_to (n : int) -> int {
 }
 ```
 
-There are seven kinds of clause.
+#### Naming what the contract is about
+
+The name after `fn` decides which function the contract belongs to.
+Something inside a namespace or a class is named with `::`.
+A member function takes `this` as its first argument, and a member is named as `this.n`.
+
+```
+fn geo::clamp_to (v : int) (hi : int) -> int { … }
+
+fn Counter::value (this : Counter*) const -> int {
+    ensures { result ≡ this.n }
+}
+```
+
+Where a name has several overloads, they are told apart in this order.
+
+| What distinguishes them | How it is written |
+|-------------------------|-------------------|
+| const qualification | `const` after the arguments; without it, the non-const one |
+| How many arguments | `(v : int) (hi : int)` against `(v : int) (lo : int) (hi : int)` |
+| Argument types | `(v : double) (digits : int)` against `(v : int) (digits : int)` |
+
+Where none of these settles it, the mangled name can be written directly
+(`fn _ZN3geo8clamp_toEii … { … }`). See `examples/22-names/`.
+
+#### The clauses
 
 | Clause | Meaning |
 |--------|---------|
@@ -683,6 +708,7 @@ There are seven kinds of clause.
 | `acquires { … }` | A lock this function acquires |
 | `releases { … }` | A lock this function releases |
 | `unroll N` | How many times to unroll a loop, instead of giving an invariant |
+| `s.member` | A member of a struct, written as `this.n` |
 | `old (…)` | The value as the function was entered. Only inside a postcondition, and it lets a change itself be stated, as in `*p ≡ old (*p) + 1` |
 
 Both the AnTT spelling and an ASCII spelling are accepted; ASCII is easier to type when the contract goes in the C++ source.
