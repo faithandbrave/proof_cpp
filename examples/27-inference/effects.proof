@@ -1,0 +1,24 @@
+-- 効果は本体から読み取るので、ここには何も書かなくてよい。`grown` の `v[0]`
+-- だけは、列が空でないことを宣言しないと検査できない。
+-- Effects come from the bodies, so nothing needs to be written here. Only the
+-- `v[0]` in `grown` needs the sequence declared non-empty.
+
+fn grown (v : vector<int>&) -> int {
+    requires { 0 < size v }
+}
+
+fn divide_after (v : vector<int>&) -> int {
+    requires { 0 < size v }
+}
+
+-- 推論が運ぶのは効果だけで、要素数がいくつになるかは運ばない。呼び出し側で
+-- 要素数を使いたいなら、そこは契約に書く。
+-- Inference carries effects, not the resulting count. A caller that needs the
+-- count has to be told it in a contract.
+fn append (v : vector<int>&) (x : int) -> void {
+    ensures { size v ≡ old (size v) + 1 }
+}
+
+fn taken_after (v : vector<int>&) -> int {
+    requires { 0 < size v }
+}

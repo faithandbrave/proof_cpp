@@ -18,6 +18,35 @@ CLANG = DEFAULT_CLANG
 
 # (ソース, 言語バージョン, 追加引数, 期待する終了コード, 出力に含まれるべき文字列)
 CASES = [
+    # 本体から読み取る効果。読み切れていない関数と、枝の片方だけの効果。
+    (
+        "27-inference/effects.cpp",
+        "c++17",
+        {"only": ["taken_after", "read_after_always"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "27-inference/effects.cpp",
+        "c++17",
+        {"only": ["grown"], "check_all": True},
+        1,
+        ["無効になった参照・イテレータの使用"],
+    ),
+    (
+        "27-inference/effects.cpp",
+        "c++17",
+        {"only": ["divide_after"], "check_all": True},
+        1,
+        ["0 による除算"],
+    ),
+    (
+        "27-inference/effects.cpp",
+        "c++17",
+        {"only": ["read_after_maybe"], "check_all": True},
+        1,
+        ["`std::optional::operator*` の事前条件"],
+    ),
     # ループの中で要素数が変わるとき、入る前の要素数を持ち越さないこと。
     (
         "02-loop/container_size.cpp",

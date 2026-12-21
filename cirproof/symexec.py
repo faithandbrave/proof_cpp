@@ -194,6 +194,9 @@ class State:
     # 記憶域そのものが、どの列のどの世代から取り出されたか。イテレータは値で
     # 返るため場所に印を付けられない。入れ物のほうに覚えておく。
     derived: dict[int, tuple[int, z3.ExprRef]] = field(default_factory=dict)
+    # このパスで読み取った、呼び出し側へ渡す効果。パスごとに持つ。全パスの
+    # 和をとると、片方の枝でしか起きない効果まで無条件に起きることになる。
+    inferred: set[tuple[str, str, str]] = field(default_factory=set)
     # 値で返ってきた、列から取り出したものの由来。SSA 名 -> (もとの列, 世代)。
     # 書き込まれる先に移すまでの控えで、パスごとに別でなければならない。
     # 検証器側に持つと、同じ演算を各パスが順に通るあいだに上書きし合う。
@@ -222,6 +225,7 @@ class State:
             counters=dict(self.counters),
             derived=dict(self.derived),
             pending_derive=dict(self.pending_derive),
+            inferred=set(self.inferred),
             in_try=self.in_try,
             status=self.status,
             retval=self.retval,
@@ -281,7 +285,6 @@ class Verifier:
         # 本体から読み取った効果。(種別, 対象の綴り, 種別の修飾) の形で、
         # 契約の書かれていない関数の呼び出し側へ渡す。修飾は new と new[] の
         # 区別で、取り違えると確保と解放の対応が合わなくなる。
-        self.inferred: set[tuple[str, str, str]] = set()
         # 呼び出しの記録。(呼び出し時点で保持しているロック, 呼び先, 実引数の宣言)。
         # 契約の無い呼び先の中で取られるロックを、あとから順序に算入するために使う。
         self.call_sites: list[tuple[frozenset[str], str, tuple[str | None, ...]]] = []
@@ -939,7 +942,6 @@ class Verifier:
         self.lock_edges = set()
         self.lock_decls = {}
         self.lock_summary = set()
-        self.inferred = set()
         self.call_sites = []
         self._counter = 0
         self._loop_counter = 0
@@ -1268,7 +1270,7 @@ class Verifier:
             lock_edges=set(self.lock_edges),
             lock_summary=set(self.lock_summary),
             call_sites=list(self.call_sites),
-            inferred=set(self.inferred),
+            inferred=self._common_effects(func, finals),
         )
 
     # -- 演算列の実行 ------------------------------------------------------
@@ -1364,7 +1366,7 @@ class Verifier:
             # この関数自体は正しいが、呼び出し側が局所変数のアドレスを渡すと
             # 宙に浮く。呼び出し側で確かめられるよう、効果として控える。
             if not value.expr.is_null and self._outlives_function(place.cell):
-                self._note_inferred("escapes", value.expr)
+                self._note_inferred(state, "escapes", value.expr)
 
             # 確保した記憶域をメンバやグローバルへ移すと、その先は追跡できない。
             # 黙って「解放忘れ」と言わず、追跡が届かないことを記録する。
@@ -2663,11 +2665,11 @@ class Verifier:
         cell = self.cells.get(place.cell)
         if cell is not None and cell.heap:
             kind = str(state.held.get(cell.name, "memory"))
-            self.inferred.add(("allocates", "result", kind[len("memory") :]))
+            state.inferred.add(("allocates", "result", kind[len("memory") :]))
         if place.origin is not None:
             origin = self.cells.get(place.origin)
             if origin is not None and origin.param_index is not None:
-                self.inferred.add(("derives", f"arg{origin.param_index}", ""))
+                state.inferred.add(("derives", f"arg{origin.param_index}", ""))
 
     def _effect_place(
         self,
@@ -2704,11 +2706,53 @@ class Verifier:
             return None
         return f"arg{cell.param_index}"
 
-    def _note_inferred(self, kind: str, place: Place, qualifier: str = "") -> None:
+    def _common_effects(
+        self, func: Func, finals: list[State]
+    ) -> set[tuple[str, str, str]]:
+        """全パスに共通の効果だけを残す。
+
+        片方の枝でしか起きない効果を無条件の節にすると、呼び出し側が起きて
+        いない効果を前提に証明してしまう。ただし、引数が null のパスは外す。
+        null を解放するのは何もしないのと同じで、効果が現れないのは当然で
+        あり、そのパスがあるからといって宣言を取り下げる理由にはならない。
+        """
+        if not finals:
+            return set()
+        candidates: set[tuple[str, str, str]] = set()
+        for st in finals:
+            candidates |= st.inferred
+
+        def absent(st: State, ref: str) -> bool:
+            """このパスで、その指し先が null だったか。"""
+            if ref == "result":
+                value = st.retval
+            else:
+                m = re.fullmatch(r"arg(\d+)", ref)
+                if m is None or int(m.group(1)) >= len(func.params):
+                    return False
+                value = st.vals.get(func.params[int(m.group(1))][0])
+            return (
+                value is not None
+                and isinstance(value.expr, Place)
+                and value.expr.is_null
+            )
+
+        return {
+            effect
+            for effect in candidates
+            if all(
+                effect in st.inferred or absent(st, effect[1])
+                for st in finals
+            )
+        }
+
+    def _note_inferred(
+        self, state: State, kind: str, place: Place, qualifier: str = ""
+    ) -> None:
         """本体から読み取った効果を、引数を指す形で控える。"""
         ref = self._param_ref(place)
         if ref is not None:
-            self.inferred.add((kind, ref, qualifier))
+            state.inferred.add((kind, ref, qualifier))
 
     def _record_call_site(self, state: State, symbol: str, args: list[Value]) -> None:
         """呼び出しの時点で保持しているロックと、実引数のロックを控える。
@@ -2841,7 +2885,7 @@ class Verifier:
             # 要素数も変わりうるので、分からなくなったことにする。
             state.counters.pop((target.cell, "size"), None)
             # 呼び出し側から見れば、この関数も無効化する関数である。
-            self._note_inferred("invalidates", target)
+            self._note_inferred(state, "invalidates", target)
 
         # 分かっている増減を、忘れたあとの要素数として置き直す。要素数は
         # 符号なしなので、増やした結果も 0 以上として扱う。
@@ -2903,7 +2947,7 @@ class Verifier:
                     # `std::optional` に値を入れる関数を呼んだあとで、値を
                     # 持っていることが分からなくなるのを防ぐ。
                     if self._param_ref(args[0].expr) == "arg0":
-                        self.inferred.add((kind, clause.expr.name, ""))
+                        state.inferred.add((kind, clause.expr.name, ""))
 
         # 戻り値が、その状態そのものを表す（has_value など）。
         for clause in callee_spec.of_kind("returns"):
@@ -2965,7 +3009,7 @@ class Verifier:
                 continue
             target, place = self._resource_target(clause, args, bindings, result, with_place=True)
             # 呼び出し側から見れば、この関数も解放する関数である。
-            self._note_inferred("frees", place, clause.qualifier)
+            self._note_inferred(state, "frees", place, clause.qualifier)
             kind = state.held.get(target)
             if kind is None and target in self.untracked_resources:
                 # 追跡の届かない場所から来た記憶域。解放してよいかは分からない。
@@ -3484,6 +3528,16 @@ class Verifier:
         # 効果を反映する前に行う。あとで行うと、いま立てた状態まで消えてしまう。
         if callee_spec.of_kind("summarized") and not callee_spec.of_kind("modifies"):
             self.forget_reachable(state, args, invalidate=False)
+        elif (
+            callee_spec.clauses
+            and all(c.origin == "inferred" for c in callee_spec.clauses)
+            and not callee_spec.of_kind("modifies")
+        ):
+            # 効果は読み取れたが、本体の中に契約の無い呼び出しが残っていて
+            # 読み切れていない。読み取れた効果のほかに何をするか分からないので、
+            # 契約の無い関数と同じく、届く記憶域をすべて捨てる。効果が1つでも
+            # 付いたとたんに検査が消える、という向きの誤りを防ぐ。
+            self.forget_reachable(state, args, invalidate=True)
 
         # 資源の取得・解放を状態に反映する。
         self._apply_resource_effects(op, state, callee_spec, args, bindings, result)

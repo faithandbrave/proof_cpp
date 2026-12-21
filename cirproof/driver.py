@@ -607,11 +607,13 @@ def infer_effect_specs(
 
     効果は呼び出しを通じて伝わるので、変化が止まるまで繰り返す。
     """
+    # 手で契約を書いた関数も候補に入れる。書いた契約に効果が挙がっていなくても、
+    # 本体が無効化しているならそれは起きる。`ensures` だけ書いたとたんに
+    # 無効化の検査が消える、という向きの誤りを防ぐ。
     candidates = [
         (symbol, func)
         for symbol, func in module.funcs.items()
-        if func.body and symbol not in specs and not is_generated(symbol)
-        and stdlib.find(symbol) is None
+        if func.body and not is_generated(symbol) and stdlib.find(symbol) is None
     ]
     if not candidates:
         return set()
@@ -659,11 +661,18 @@ def infer_effect_specs(
                 continue
             existing = specs.get(symbol)
             before = {(c.kind, c.source) for c in existing.clauses} if existing else set()
-            if {(c.kind, c.source) for c in clauses} <= before:
+            fresh = [c for c in clauses if (c.kind, c.source) not in before]
+            if not fresh:
                 continue
-            spec = spec_mod.FunctionSpec(name=demangle(symbol), params=[], return_type=None)
-            spec.clauses.extend(clauses)
-            specs[symbol] = spec
+            if existing is not None:
+                # 手で書いた契約に読み取った効果を足す。書いた節はそのまま残す。
+                existing.clauses.extend(fresh)
+            else:
+                spec = spec_mod.FunctionSpec(
+                    name=demangle(symbol), params=[], return_type=None
+                )
+                spec.clauses.extend(clauses)
+                specs[symbol] = spec
             if any(c.kind != "summarized" for c in clauses):
                 named.add(demangle(symbol))
             changed = True
