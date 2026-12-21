@@ -114,6 +114,7 @@ COUNTER_NAMES = {"size", "length", "capacity", "count"}
 # 資源の種別から、報告に使う呼び名へ。`[単体]` と `[配列]` は new と delete の
 # 対応を見るための印なので、呼び名としてはどちらも記憶域である。
 RESOURCE_LABELS = {
+    "[再帰]": "ロック",
     "[単体]": "記憶域",
     "[配列]": "記憶域",
     "[C の記憶域]": "記憶域",
@@ -170,6 +171,8 @@ class State:
     dead: set[int] = field(default_factory=set)  # 寿命が尽きた記憶域
     # 保持している資源。名前 -> 種別（"lock" または "memory"）
     held: dict[str, str] = field(default_factory=dict)
+    # 再帰ミューテックスの所有段数。lock の回数だけ unlock が要る。
+    lock_depth: dict[str, int] = field(default_factory=dict)
     # RAII の所有関係。ガードオブジェクトの記憶域 -> 握っている資源の名前
     owns: dict[int, str] = field(default_factory=dict)
     # オブジェクトの状態。(記憶域, 状態名) -> その状態が成り立つか
@@ -192,6 +195,7 @@ class State:
             names=dict(self.names),
             dead=set(self.dead),
             held=dict(self.held),
+            lock_depth=dict(self.lock_depth),
             owns=dict(self.owns),
             flags=dict(self.flags),
             counters=dict(self.counters),
@@ -1918,6 +1922,10 @@ class Verifier:
                 continue
             target = self._resource_target(clause, args, bindings, result)
             if target in state.held:
+                if clause.qualifier == "[再帰]":
+                    # 再帰ミューテックスは段数を増やせる（[thread.mutex.recursive]/2）。
+                    state.lock_depth[target] = state.lock_depth.get(target, 1) + 1
+                    continue
                 self.require(
                     state,
                     z3.BoolVal(False),
@@ -1933,6 +1941,8 @@ class Verifier:
                     if kind == "lock":
                         self.lock_edges.add((already, target))
             state.held[target] = f"lock{clause.qualifier}"
+            if clause.qualifier == "[再帰]":
+                state.lock_depth[target] = 1
 
         for clause in callee_spec.of_kind("releases"):
             if isinstance(clause.expr, spec_mod.Ref) and clause.expr.name == "owned":
@@ -1956,6 +1966,12 @@ class Verifier:
                     op.header.strip(),
                 )
                 continue
+            depth = state.lock_depth.get(target)
+            if depth is not None and depth > 1:
+                # 再帰ミューテックスは、取得した段数だけ解放が要る。
+                state.lock_depth[target] = depth - 1
+                continue
+            state.lock_depth.pop(target, None)
             del state.held[target]
 
         # 列が変更され、取り出してあった参照やイテレータが無効になる。

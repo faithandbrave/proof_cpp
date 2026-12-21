@@ -524,7 +524,8 @@ void free_int(int* p) frees(p);
 
 | 対象 | 契約 |
 |------|------|
-| `std::mutex::lock` / `unlock`（`shared_mutex` などを含む） | 取得と解放 |
+| `std::mutex::lock` / `unlock`（`shared_mutex` などを含む） | 取得と解放。二重取得は自己デッドロック |
+| `std::recursive_mutex` | 段を重ねて取得でき、取得した段数だけ解放が要る |
 | `std::lock_guard` / `std::unique_lock` / `std::scoped_lock` | 構築で取得し、破棄で解放する。`defer_lock` は取らず、`adopt_lock` は引き継ぎ、`try_to_lock` は未対応として打ち切る |
 | `operator new` / `operator delete` | 確保と解放 |
 | `std::unique_ptr` | 受け取ったポインタを握り、破棄で解放する |
@@ -862,6 +863,7 @@ size_t の幅        : 64 bit
 | `mutex.cpp` | ロック | 解放忘れ・二重取得・不正な解放・取得順序の循環 |
 | `data_race.cpp` | 共有データ | `guarded_by` の変数に、ロックを持たずに触っていないか |
 | `unique_lock.cpp` | タグ付き構築 | `defer_lock` で構築しただけの状態を、取得済みと取り違えない |
+| `recursive.cpp` | 再帰ミューテックス | 段数の釣り合いを見る。ふつうのミューテックスの二重取得とは区別する |
 
 ### 07-resource — 資源管理
 
@@ -882,6 +884,7 @@ size_t の幅        : 64 bit
 | 例 | 内容 | 結果 |
 |----|------|------|
 | `optional.cpp` | 値の有無 | 判定を省いた場合と、向きを取り違えた場合を検出 |
+| `construct.cpp` | 状態を変える操作 | 値からの構築・代入・`reset` のあとの状態を追う |
 
 ### 10-container — 連続した列
 

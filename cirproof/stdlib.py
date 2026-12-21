@@ -46,7 +46,8 @@ def _entry(
 
 # ロックを扱う型。`lock_guard` / `unique_lock` / `scoped_lock` は、構築で取得し
 # 破棄で解放する。CIR では構築が C1/C2、破棄が D0/D1/D2 として現れる。
-_LOCKABLE = r"(?:mutex|timed_mutex|recursive_mutex|recursive_timed_mutex|shared_mutex|shared_timed_mutex)"
+_LOCKABLE = r"(?:mutex|timed_mutex|shared_mutex|shared_timed_mutex)"
+_RECURSIVE = r"(?:recursive_mutex|recursive_timed_mutex)"
 
 ENTRIES: list[StdEntry] = [
     # --- std::mutex とその仲間 --------------------------------------------
@@ -61,6 +62,25 @@ ENTRIES: list[StdEntry] = [
         "std::mutex::unlock",
         [("releases", "this")],
         "規格は、呼び出し元がロックを保持していることを事前条件としている",
+    ),
+    # --- 再帰ミューテックス -------------------------------------------------
+    # 同じスレッドが段を重ねて取得できる（[thread.mutex.recursive]/2）。
+    # 取得した段数だけ unlock を呼ぶ必要がある。
+    _entry(
+        rf"^_ZNSt(?:\d+__[a-z0-9]+)?\d*{_RECURSIVE}4lockEv$",
+        "std::recursive_mutex::lock",
+        [("acquires", "this")],
+        "同じスレッドが段を重ねて取得できる",
+        "",
+        "[再帰]",
+    ),
+    _entry(
+        rf"^_ZNSt(?:\d+__[a-z0-9]+)?\d*{_RECURSIVE}6unlockEv$",
+        "std::recursive_mutex::unlock",
+        [("releases", "this")],
+        "取得した段数だけ呼ぶ必要がある",
+        "",
+        "[再帰]",
     ),
     # --- RAII のロックガード ------------------------------------------------
     # タグ付きの構築は意味が違うので、ふつうの構築より先に照合する。
@@ -278,6 +298,31 @@ ENTRIES: list[StdEntry] = [
         r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*optionalI.*E5reset",
         "std::optional::reset",
         [("clears", "engaged")],
+        "",
+    ),
+    # 値を持たなくする操作を先に照合する。
+    _entry(
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*optionalI.*E(?:aS|C[12]).*nullopt",
+        "std::optional（nullopt）",
+        [("clears", "engaged")],
+        "値を持たない状態にする",
+    ),
+    _entry(
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*optionalI.*EaS",
+        "std::optional::operator=",
+        [("sets", "engaged")],
+        "値を代入すると、値を持つ状態になる",
+    ),
+    _entry(
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*optionalI.*EC[12]",
+        "std::optional の構築",
+        [("sets", "engaged")],
+        "値から構築すると、値を持つ状態になる",
+    ),
+    _entry(
+        r"^_ZSt13make_optional",
+        "std::make_optional",
+        [("sets", "engaged")],
         "",
     ),
     _entry(

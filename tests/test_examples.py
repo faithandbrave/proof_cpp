@@ -251,6 +251,36 @@ CASES = [
         ],
     ),
     ("08-stdlib/new_delete.cpp", "c++17", {"only": ["balanced"], "check_all": True}, 0, ["証明できた"]),
+    # std::optional の状態を変える操作。
+    (
+        "09-optional/construct.cpp",
+        "c++17",
+        {"only": ["from_value", "assigned"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "09-optional/construct.cpp",
+        "c++17",
+        {"only": ["after_reset"], "check_all": True},
+        1,
+        ["`engaged this` を呼び出し前に満たす"],
+    ),
+    # 再帰ミューテックス。
+    (
+        "06-concurrency/recursive.cpp",
+        "c++17",
+        {"only": ["recursive_balanced"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "06-concurrency/recursive.cpp",
+        "c++17",
+        {"only": ["recursive_unbalanced", "plain_twice"], "check_all": True},
+        1,
+        ["ロックを手放していない", "ロックの二重取得"],
+    ),
     # std::optional の有効性。
     (
         "09-optional/optional.cpp",

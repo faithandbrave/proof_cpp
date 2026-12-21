@@ -1,0 +1,10 @@
+-- 値を持つかどうかは追うが、中身の値までは追わない。
+-- Whether a value is held is tracked; the value itself is not.
+fn from_value () -> int {
+}
+
+fn assigned () -> int {
+}
+
+fn after_reset () -> int {
+}
