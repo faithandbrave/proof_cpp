@@ -246,16 +246,80 @@ ENTRIES: list[StdEntry] = [
         "[配列]",
     ),
     _entry(
-        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*unique_ptrI.*C[12]",
+        rf"^_ZN{_NS}\d*unique_ptrI(?!.*__(?:tree|hash|bucket|shared)_)"
+        rf".*C[12]{_TAG}E(?!v$)",
         "std::unique_ptr",
-        [("owns", "arg1")],
+        [("owns", "arg1"), ("sets", "engaged")],
         "受け取ったポインタを握り、破棄で解放する",
+    ),
+    # 既定構築では何も持たない。参照外しの事前条件が立たないよう区別する。
+    _entry(
+        rf"^_ZN{_NS}\d*unique_ptrI(?!.*__(?:tree|hash|bucket|shared)_).*C[12]{_TAG}(?:I.*E)?v$",
+        "std::unique_ptr::unique_ptr()",
+        [("clears", "engaged")],
+        "既定構築では何も指さない",
     ),
     _entry(
         r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*unique_ptrI.*D[012]",
         "std::unique_ptr::~unique_ptr",
         [("frees", "owned")],
         "",
+    ),
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*unique_ptrI(?!.*__(?:tree|hash|bucket|shared)_).*E(?:de|pt)",
+        "std::unique_ptr::operator*",
+        [("requires", "engaged this")],
+        "空のときの参照外しは未定義動作（[unique.ptr.single.observers]/3）",
+    ),
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*unique_ptrI(?!.*__(?:tree|hash|bucket|shared)_).*Ecvb",
+        "std::unique_ptr::operator bool",
+        [("returns_pred", "engaged this")],
+        "空かどうかを返す",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*unique_ptrI(?!.*__(?:tree|hash|bucket|shared)_).*E7release{_TAG}Ev$",
+        "std::unique_ptr::release",
+        [],
+        "",
+        "",
+        "",
+        "release() は所有を手放すだけで解放しないため、まだ扱えない",
+    ),
+    # --- shared_ptr / weak_ptr ---------------------------------------------
+    # libstdc++ では shared_ptr 自身ではなく基底クラスに実体が出る。
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*(?:shared_ptr|__shared_ptr_access)I.*E(?:de|pt)",
+        "std::shared_ptr::operator*",
+        [("requires", "engaged this")],
+        "空のときの参照外しは未定義動作（[util.smartptr.shared.obs]/4）",
+    ),
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*(?:shared_ptr|__shared_ptr)I.*Ecvb",
+        "std::shared_ptr::operator bool",
+        [("returns_pred", "engaged this")],
+        "空かどうかを返す",
+    ),
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*(?:shared_ptr|__shared_ptr)I.*E3get{_TAG}Ev$",
+        "std::shared_ptr::get",
+        [("derives", "this"), ("may_return_null", "result")],
+        "返したポインタの寿命は shared_ptr に従う。空なら nullptr を返す",
+        "shared_ptr が指す記憶域",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*(?:shared_ptr|__shared_ptr)I.*EC[12]{_TAG}Ev$",
+        "std::shared_ptr::shared_ptr()",
+        [("clears", "engaged")],
+        "既定構築では何も指さない",
+    ),
+    # weak_ptr::lock() は、元が消えていれば空の shared_ptr を返す。
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*(?:weak_ptr|__weak_ptr)I.*E4lock{_TAG}Ev$",
+        "std::weak_ptr::lock",
+        [],
+        "元のオブジェクトが消えていれば空の shared_ptr を返す。"
+        "持っているかどうかは仮定せず、operator bool で確かめた結果に従う",
     ),
     # --- スレッド -----------------------------------------------------------
     # join も detach もしないまま破棄すると std::terminate が呼ばれる。
@@ -432,7 +496,7 @@ ENTRIES: list[StdEntry] = [
     # --- 連続した列の添字アクセス -------------------------------------------
     # operator[] は範囲外のとき未定義動作。at() は例外を投げるので対象外。
     _entry(
-        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|span|basic_string|basic_string_view)I.*E4size",
+        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|span|basic_string|basic_string_view|deque|list|forward_list|map|set|unordered_map|unordered_set)I.*E(?:4size|6length)",
         "std::vector::size",
         [("counts", "size")],
         "要素数を返す",
@@ -450,7 +514,7 @@ ENTRIES: list[StdEntry] = [
         "pos == size() のときは charT() への参照を返す。それを越えると未定義動作",
     ),
     _entry(
-        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|basic_string)I.*E(?:5front|4back)",
+        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|basic_string|basic_string_view|span|deque)I.*E(?:5front|4back)",
         "std::vector::front / back",
         [("requires", "0 < size this"), ("derives", "this")],
         "空の列に対しては未定義動作。返した参照は、列が変更されると無効になる",
@@ -462,14 +526,21 @@ ENTRIES: list[StdEntry] = [
         "空の列に対しては未定義動作",
     ),
     _entry(
-        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|basic_string|span)I.*E(?:4data|5begin|3end|6cbegin|4cend|6rbegin|4rend|7crbegin|5crend)",
+        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|basic_string|basic_string_view|span|deque)I.*E(?:4data|5c_str|5begin|3end|6cbegin|4cend|6rbegin|4rend|7crbegin|5crend)",
         "std::vector::data / begin / end",
         [("derives", "this")],
         "返した参照やイテレータは、列が変更されると無効になる",
     ),
     _entry(
-        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*(?:vector|basic_string)I.*E"
-        r"(?:9push_back|12emplace_back|6insert|5erase|5clear|6resize|7reserve|6assign)",
+        # basic_string は [string.require]/4.2 で、列挙された 9 個
+        # （operator[] / at / data / front / back / begin / rbegin / end / rend）
+        # 以外のすべての非 const メンバ関数が無効化すると定めている。vector が
+        # 操作を列挙する形（[container.reqmts]/67）とは逆向きの規定なので、
+        # append や operator+= も無効化に含める。
+        rf"^_ZN{_NS}\d*(?:vector|basic_string|deque|map|set|unordered_map|unordered_set)I.*E"
+        r"(?:9push_back|12emplace_back|10push_front|13emplace_front|6insert|5erase|5clear"
+        r"|6resize|7reserve|6assign|6append|7replace|13shrink_to_fit|4swap|8pop_back"
+        r"|9pop_front|20resize_and_overwrite|6rehash|pL|aS)",
         "std::vector::push_back など",
         [("invalidates", "this")],
         "列を変更するので、取り出してあった参照やイテレータが無効になる",

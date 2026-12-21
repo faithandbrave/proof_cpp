@@ -527,7 +527,8 @@ void free_int(int* p) frees(p);
 | `std::mutex::try_lock` / `std::unique_lock::release` | 取得できたかどうかが戻り値で決まる、あるいは所有だけ外すため、未対応として打ち切る |
 | `std::lock_guard` / `std::unique_lock` / `std::scoped_lock` | 構築で取得し、破棄で解放する。`defer_lock` は取らず、`adopt_lock` は引き継ぎ、`try_to_lock` は未対応として打ち切る |
 | `operator new` / `operator delete` | 確保と解放 |
-| `std::unique_ptr` | 受け取ったポインタを握り、破棄で解放する |
+| `std::unique_ptr` / `std::shared_ptr` | 受け取ったポインタを握り、破棄で解放する。空のときの `operator*` は未定義動作 |
+| `std::weak_ptr::lock` | 元が消えていれば空の `shared_ptr` を返す。確かめずに使えば報告する |
 | `std::optional` / `std::expected` | 値を持つかどうか。`operator*` は値があることが事前条件 |
 | `std::vector` / `array` / `span` / `string` | 要素数。`operator[]` は添字が範囲内、`front` / `back` / `pop_back` は空でないことが事前条件 |
 | `std::condition_variable::wait` | 渡したロックは待つあいだ手放される。別のロックを保持したまま待っていれば報告する |

@@ -510,6 +510,7 @@ Matching is done on the mangled name by substring, which absorbs the spelling di
 | `std::recursive_mutex` | May be acquired in levels, and needs one release per level |
 | `std::lock_guard` / `std::unique_lock` / `std::scoped_lock` | Acquire on construction, release on destruction; `defer_lock` takes nothing, `adopt_lock` inherits, `try_to_lock` is refused as unsupported |
 | `operator new` / `operator delete` | Acquire and release |
+| `std::weak_ptr::lock` | Returns an empty shared_ptr if the object is gone; using it unchecked is reported |
 | `std::unique_ptr` | Takes the pointer it is given, releases it on destruction |
 | `std::optional` / `std::expected` | Whether a value is held; `operator*` requires that it is |
 | `std::vector` / `array` / `span` / `string` | The element count; `operator[]` requires the subscript in range, and `front` / `back` / `pop_back` require a non-empty sequence |
