@@ -533,7 +533,11 @@ class Verifier:
         key = (cell, name)
         if key not in state.counters:
             label = self.cells[cell].name if cell in self.cells else str(cell)
-            value = z3.BitVec(f"count.{label}.{name}#{cell}", self.spec_width)
+            # 名前は毎回作り直す。捨てたあとに同じ名前で引くと、捨てる前に
+            # 置いた制約がそのまま効いてしまい、忘却が効かなくなる。
+            value = z3.BitVec(
+                self.fresh(f"count.{label}.{name}#{cell}"), self.spec_width
+            )
             state.counters[key] = value
             # 個数は負にならない。
             state.pc.append(value >= 0)
@@ -545,7 +549,8 @@ class Verifier:
         if key not in state.flags:
             label = self.cells[cell].name if cell in self.cells else str(cell)
             # 反例に出すので、読める名前にしておく（末尾の番号は表示で落とす）。
-            state.flags[key] = z3.Bool(f"flag.{label}.{name}#{cell}")
+            # 個数と同じく、名前は毎回作り直す（object_counter の注を参照）。
+            state.flags[key] = z3.Bool(self.fresh(f"flag.{label}.{name}#{cell}"))
         return state.flags[key]
 
     def reset_storage(self, state: State, place: Place) -> None:
@@ -2811,6 +2816,21 @@ class Verifier:
             state.lock_depth.pop(target, None)
             del state.held[target]
 
+        # 要素数の増減が分かっている操作は、新しい要素数をここで計算しておく。
+        # `invalidates` が要素数を忘れてしまう前に、呼び出し前の値で評価する。
+        resized: list[tuple[int, object]] = []
+        for clause in callee_spec.of_kind("resizes"):
+            if not (args and isinstance(args[0].expr, Place)) or args[0].expr.is_null:
+                continue
+            resized.append(
+                (
+                    args[0].expr.cell,
+                    self.eval_spec(
+                        clause.expr, state, result, bindings=bindings, local_scope=False
+                    ),
+                )
+            )
+
         # 列が変更され、取り出してあった参照やイテレータが無効になる。
         for clause in callee_spec.of_kind("invalidates"):
             target = self._effect_place(clause, args, bindings, result)
@@ -2822,6 +2842,12 @@ class Verifier:
             state.counters.pop((target.cell, "size"), None)
             # 呼び出し側から見れば、この関数も無効化する関数である。
             self._note_inferred("invalidates", target)
+
+        # 分かっている増減を、忘れたあとの要素数として置き直す。要素数は
+        # 符号なしなので、増やした結果も 0 以上として扱う。
+        for cell, value in resized:
+            state.counters[(cell, "size")] = value
+            state.pc.append(value >= 0)
 
         # イテレータの代入とコピー。入れ替え先が、もとの由来を引き継ぐ。
         # これがないと、取り直したイテレータの追跡がそこで切れてしまう。
@@ -3440,16 +3466,6 @@ class Verifier:
                 op.header.strip(),
             )
 
-        # 本体を読み切った関数。効果の一覧は完全だが、どの記憶域を書き換えるかは
-        # 推論していないので、中身は未知に戻す。無効化は推論したとおりに扱うので、
-        # 取り出してあったイテレータは、無効にすると分かったときだけ無効になる。
-        # 効果を反映する前に行う。あとで行うと、いま立てた状態まで消えてしまう。
-        if callee_spec.of_kind("summarized") and not callee_spec.of_kind("modifies"):
-            self.forget_reachable(state, args, invalidate=False)
-
-        # 資源の取得・解放を状態に反映する。
-        self._apply_resource_effects(op, state, callee_spec, args, bindings, result)
-
         # 呼び出し側の義務: 呼び出し先の事前条件を満たすこと。
         for clause in callee_spec.of_kind("requires"):
             self.obligations.append(
@@ -3461,6 +3477,16 @@ class Verifier:
                     detail=op.header.strip(),
                 )
             )
+
+        # 本体を読み切った関数。効果の一覧は完全だが、どの記憶域を書き換えるかは
+        # 推論していないので、中身は未知に戻す。無効化は推論したとおりに扱うので、
+        # 取り出してあったイテレータは、無効にすると分かったときだけ無効になる。
+        # 効果を反映する前に行う。あとで行うと、いま立てた状態まで消えてしまう。
+        if callee_spec.of_kind("summarized") and not callee_spec.of_kind("modifies"):
+            self.forget_reachable(state, args, invalidate=False)
+
+        # 資源の取得・解放を状態に反映する。
+        self._apply_resource_effects(op, state, callee_spec, args, bindings, result)
 
         # 呼び出し先が書き換える記憶域の内容を、未知の値に戻す。`modifies` に
         # 挙がっていないものは変わらないので、呼び出し元の知識をそのまま保てる。
@@ -3815,6 +3841,19 @@ class Verifier:
                         found.add(value.expr.cell)
                     else:
                         unresolved = True
+                elif op.name == "cir.call":
+                    # 呼び出しも記憶域を書き換える。`v.pop_back()` は `cir.store`
+                    # を出さないが、要素数も世代も変える。渡したオブジェクトを
+                    # 書き換えられうるものとして扱わないと、ループに入る前に
+                    # 分かっていた要素数が、任意の反復でもそのまま使えてしまう。
+                    for operand in op.operands:
+                        value = state.vals.get(operand)
+                        if value is not None and isinstance(value.expr, Place):
+                            if not value.expr.is_null:
+                                found.add(value.expr.cell)
+                        elif operand not in state.vals:
+                            # ループの中で作られた引数。行き先が分からない。
+                            unresolved = True
                 for region in op.regions:
                     walk(region.ops)
 

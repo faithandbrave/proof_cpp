@@ -18,6 +18,21 @@ CLANG = DEFAULT_CLANG
 
 # (ソース, 言語バージョン, 追加引数, 期待する終了コード, 出力に含まれるべき文字列)
 CASES = [
+    # ループの中で要素数が変わるとき、入る前の要素数を持ち越さないこと。
+    (
+        "02-loop/container_size.cpp",
+        "c++17",
+        {"only": ["drain_but_one", "grow_then_read"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "02-loop/container_size.cpp",
+        "c++17",
+        {"only": ["drain_all"], "check_all": True},
+        1,
+        ["`std::vector::operator[]` の事前条件"],
+    ),
     # 浮動小数点は、同じプロセスで式が溜まると求解が遅くなるので先に回す。
     # 浮動小数点が NaN にならないこと。
     (

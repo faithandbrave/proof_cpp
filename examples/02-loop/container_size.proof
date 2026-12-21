@@ -1,0 +1,24 @@
+-- 要素数は `size` で問う。ループの中で変わるなら、不変条件に書いて持ち越す。
+-- Ask for the count with `size`. If the loop changes it, carry it in the
+-- invariant.
+
+fn drain_but_one (v : vector<int>&) -> int {
+    requires  { size v ≡ 3 }
+    invariant { 0 ≤ i × i ≤ 2 × size v ≡ 3 - i }
+    decreases { 2 - i }
+}
+
+-- 不変条件は同じ形で正しいが、抜けたときの要素数が 0 なので `v[0]` が落ちる。
+-- The invariant holds in the same shape, but the count is 0 on exit, so `v[0]`
+-- fails.
+fn drain_all (v : vector<int>&) -> int {
+    requires  { size v ≡ 3 }
+    invariant { 0 ≤ i × i ≤ 3 × size v ≡ 3 - i }
+    decreases { 3 - i }
+}
+
+fn grow_then_read (v : vector<int>&) -> int {
+    requires  { 0 < size v }
+    invariant { 0 ≤ i × i ≤ 4 × 0 < size v }
+    decreases { 4 - i }
+}

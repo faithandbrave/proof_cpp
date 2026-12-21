@@ -623,10 +623,48 @@ ENTRIES: list[StdEntry] = [
         "空の列に対しては未定義動作。返した参照は、列が変更されると無効になる",
     ),
     _entry(
-        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*(?:vector|basic_string)I.*E8pop_back",
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*(?:vector|basic_string|deque|list)I.*E8pop_back",
         "std::vector::pop_back",
-        [("requires", "0 < size this"), ("invalidates", "this")],
+        [
+            ("requires", "0 < size this"),
+            ("invalidates", "this"),
+            ("resizes", "size this - 1"),
+        ],
         "空の列に対しては未定義動作",
+    ),
+    _entry(
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*(?:deque|list|forward_list)I.*E(?:9pop_front)",
+        "std::deque::pop_front",
+        [
+            ("requires", "0 < size this"),
+            ("invalidates", "this"),
+            ("resizes", "size this - 1"),
+        ],
+        "空の列に対しては未定義動作",
+    ),
+    # --- 要素数の増減が分かっている操作 ------------------------------------
+    # 要素数を忘れてしまうと、`push_back` のあとに `v[0]` を読む形が証明でき
+    # なくなる。規格が増減を定めているものは、その増減を契約として持つ。
+    _entry(
+        rf"^_ZN{_NS}\d*(?:vector|basic_string|deque|list|forward_list)I.*E"
+        r"(?:9push_back|12emplace_back|10push_front|13emplace_front)",
+        "std::vector::push_back / emplace_back",
+        [("invalidates", "this"), ("resizes", "size this + 1")],
+        "要素が1つ増える。取り出してあった参照やイテレータは無効になる",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*(?:vector|basic_string|deque|list|forward_list"
+        r"|map|set|unordered_map|unordered_set)I.*E5clear",
+        "std::vector::clear",
+        [("invalidates", "this"), ("resizes", "0")],
+        "要素数が 0 になる。取り出してあった参照やイテレータは無効になる",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*(?:vector|basic_string|deque)I.*E"
+        r"(?:7reserve|13shrink_to_fit)",
+        "std::vector::reserve / shrink_to_fit",
+        [("invalidates", "this"), ("resizes", "size this")],
+        "容量だけが変わる。要素数は変わらないが、参照やイテレータは無効になる",
     ),
     _entry(
         r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|basic_string|basic_string_view|span|deque)I.*E(?:4data|5c_str|5begin|3end|6cbegin|4cend|6rbegin|4rend|7crbegin|5crend)",
