@@ -2596,6 +2596,23 @@ class Verifier:
                 for cell in self.with_members({place.cell}):
                     self.forget_cell(state, cell)
 
+        # ロックを保持したまま、待つ操作を呼んでいないか。他のスレッドはその
+        # あいだロックを取れないので、待ち時間が呼び出し先の都合で決まる。
+        if callee_spec.of_kind("blocking"):
+            holding = sorted(
+                name for name, kind in state.held.items() if kind.startswith("lock")
+            )
+            if holding:
+                self.require(
+                    state,
+                    z3.BoolVal(False),
+                    "blocking-while-locked",
+                    f"`{callee_spec.name}` は待つ操作だが、"
+                    + "、".join(holding)
+                    + " を保持したまま呼んでいる",
+                    op.header.strip(),
+                )
+
         # 例外が飛びうる呼び出し。自分が「投げない」と宣言していて、try の外なら、
         # その例外は関数の外へ出てしまう。
         if self.no_throw and state.in_try == 0:
@@ -2700,6 +2717,17 @@ class Verifier:
         measures = self.fspec.decreases_for(index) if self.fspec else []
         if measures:
             self.loops_with_measure += 1
+
+        # ロックを保持したままのループが止まる保証がなければ、他のスレッドは
+        # そのあいだ待たされ続ける。測度を与えれば止まることを証明できる。
+        holding = sorted(
+            name for name, kind in state.held.items() if kind.startswith("lock")
+        )
+        if holding and not measures:
+            self.gaps.append(
+                "ロック（" + "、".join(holding) + "）を保持したままのループに"
+                "停止性の測度が無い。止まる保証がないと、ほかのスレッドが待たされ続ける"
+            )
         if invariants or measures:
             return self._loop_with_invariant(
                 op, state, invariants, measures, index, do_while=do_while

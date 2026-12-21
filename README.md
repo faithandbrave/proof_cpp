@@ -376,6 +376,24 @@ caught as well.
          counterexample: x = -1
 ```
 
+Waiting while a lock is held is reported as well. No other thread can take the
+lock meanwhile, so how long they wait is decided by whatever is being waited on:
+sleeping, I/O, joining a thread, waiting on a condition variable. A loop holding
+a lock with no termination measure is reported too, as there is no guarantee it
+ends.
+
+```
+  [counterexample] waiting: a blocking operation is called while holding a lock
+         `std::this_thread::sleep_for` blocks, and is called while holding m
+  [not verified] a loop holding m has no termination measure; without a
+                 guarantee that it ends, other threads keep waiting
+```
+
+Starvation itself -- that every thread eventually proceeds -- can be neither
+proved nor refuted here. It is a liveness property whose counterexample is an
+infinite execution, and establishing it needs model checking under a fairness
+assumption. What is caught is the structure that invites it.
+
 In `examples/06-concurrency/mutex.cpp`, `order_ab` and `order_ba` are each correct on their
 own; only together do they show that a deadlock is possible.
 
@@ -934,6 +952,12 @@ written in both Japanese and English.
 |---------|---------|--------|
 | `factorial.cpp` | Recursion depth | Detects a measure that does not fall, and one that breaks the lower bound |
 
+### 20-starvation
+
+| Example | Subject | Result |
+|---------|---------|--------|
+| `holding.cpp` | Waiting under a lock | Catches sleeping, I/O and unbounded loops; the form that moves them outside is proved |
+
 ### 19-switch
 
 | Example | Subject | Result |
@@ -1031,6 +1055,10 @@ Not supported at present:
   acquisition order and forgotten releases)
 - `long double` (only `float` and `double`)
 - The inside of a catch clause (the state at the point of the throw is not determined)
+- Starvation itself (a liveness property: its counterexample is an infinite
+  execution, which this framework, solving finite paths, cannot exhibit; only
+  the structures inviting it are caught)
+- Memory ordering, and thread interleaving as such
 - The size of the object a pointer parameter points to (treated as storage of
   unknown size, with no bounds checking)
 - `contract_assert` (it cannot be expressed as an annotation)

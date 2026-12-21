@@ -1,0 +1,19 @@
+fn loop_while_locked (n : int) -> void {
+    requires { 0 ≤ n × n ≤ 1000 }
+
+    modifies { counter }
+
+    -- 測度を与えないと、止まる保証がないまま他のスレッドを待たせることになる。
+    -- Without a measure, other threads are kept waiting with no guarantee that
+    -- this ever ends.
+    invariant { 0 ≤ i × i ≤ n }
+}
+
+fn bounded_loop_while_locked (n : int) -> void {
+    requires { 0 ≤ n × n ≤ 1000 }
+
+    modifies { counter }
+
+    invariant { 0 ≤ i × i ≤ n }
+    decreases { n - i }
+}

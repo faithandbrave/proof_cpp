@@ -242,6 +242,7 @@ KIND_LABEL = {
     "double-lock": "ロックの二重取得",
     "bad-unlock": "保持していないロックの解放",
     "unguarded-access": "データ競合: ロックを持たない共有データへのアクセス",
+    "blocking-while-locked": "待ち合わせ: ロックを保持したまま待つ操作を呼んでいる",
     "memory-leak": "資源の解放忘れ",
     "double-free": "二重解放",
     "mismatched-free": "未定義動作: 確保と解放の対応が違う",

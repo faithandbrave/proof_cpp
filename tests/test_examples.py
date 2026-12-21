@@ -177,6 +177,28 @@ CASES = [
         1,
         ["ロックを持たない共有データへのアクセス"],
     ),
+    # ロックを保持したまま待つこと。
+    (
+        "20-starvation/holding.cpp",
+        "c++17",
+        {"only": ["io_outside_lock", "bounded_loop_while_locked"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "20-starvation/holding.cpp",
+        "c++17",
+        {"only": ["sleep_while_locked", "io_while_locked"], "check_all": True},
+        1,
+        ["ロックを保持したまま待つ操作を呼んでいる"],
+    ),
+    (
+        "20-starvation/holding.cpp",
+        "c++17",
+        {"only": ["loop_while_locked"], "check_all": True},
+        1,
+        ["保持したままのループに停止性の測度が無い"],
+    ),
     # ロックで守るべき共有データ。
     (
         "06-concurrency/data_race.cpp",

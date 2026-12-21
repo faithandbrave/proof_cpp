@@ -257,6 +257,7 @@ _CLAUSE_KINDS = (
     "invalidates",
     "throws",
     "may_return_null",
+    "blocking",
 )
 
 
@@ -537,6 +538,7 @@ _CONTRACT_KINDS = {
     "invalidates": "invalidates",
     "throws": "throws",
     "may_return_null": "may_return_null",
+    "blocking": "blocking",
 }
 
 

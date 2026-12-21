@@ -222,6 +222,46 @@ ENTRIES: list[StdEntry] = [
         "",
         "[スレッド]",
     ),
+    # --- 待つ操作 -----------------------------------------------------------
+    # ロックを保持したまま呼ぶと、他のスレッドの待ち時間がこちらの都合で決まる。
+    # スタベーションそのもの（いつかは進む、という活性の性質）は有限の実行では
+    # 反証できないが、それを招く構造はここで捉えられる。
+    _entry(
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*11this_thread9sleep_for|"
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*11this_thread11sleep_until",
+        "std::this_thread::sleep_for",
+        [("blocking", "true")],
+        "指定の時間だけ眠る",
+    ),
+    _entry(
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*6thread4joinEv$",
+        "std::thread::join",
+        [("releases", "this"), ("blocking", "true")],
+        "対象のスレッドが終わるまで待つ",
+        "",
+        "[スレッド]",
+    ),
+    _entry(
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*18condition_variable4wait|"
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*18condition_variable9wait_for|"
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*18condition_variable11wait_until",
+        "std::condition_variable::wait",
+        [("blocking", "true")],
+        "通知が来るまで待つ。渡したロックは待っているあいだ手放される",
+    ),
+    _entry(
+        r"^_ZNKSt(?:\d+__[a-z0-9]+)?\d*6future4waitEv$|"
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*6future3getEv$",
+        "std::future::wait / get",
+        [("blocking", "true")],
+        "結果が用意されるまで待つ",
+    ),
+    _entry(
+        r"^fread$|^fwrite$|^fgets$|^fputs$|^fflush$|^fscanf$|^fprintf$|^read$|^write$",
+        "ファイル入出力",
+        [("blocking", "true")],
+        "入出力が終わるまで待つ",
+    ),
     # --- C の記憶域の確保と解放 ---------------------------------------------
     # new と違い、失敗すると null を返す。確保した記憶域を delete で解放するのは
     # 取り違えなので、種別を分けておく。
