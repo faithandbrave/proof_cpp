@@ -5,10 +5,9 @@
 
 from __future__ import annotations
 
-import io
 import contextlib
+import io
 import sys
-import os
 from pathlib import Path
 
 from cirproof.driver import DEFAULT_CLANG, verify_file

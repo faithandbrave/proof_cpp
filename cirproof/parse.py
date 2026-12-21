@@ -17,7 +17,7 @@ class Region:
     """演算が持つリージョン。`label` は `} body {` のような区切り名。"""
 
     label: str | None
-    ops: list["Op"] = field(default_factory=list)
+    ops: list[Op] = field(default_factory=list)
 
 
 @dataclass
@@ -35,7 +35,7 @@ class Op:
     def text(self) -> str:
         return "\n".join(self.lines)
 
-    def region(self, key: "int | str") -> list["Op"]:
+    def region(self, key: int | str) -> list[Op]:
         """位置またはラベルでリージョンの演算列を取り出す。"""
         if isinstance(key, int):
             return self.regions[key].ops if key < len(self.regions) else []

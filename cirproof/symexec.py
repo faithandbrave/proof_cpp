@@ -164,7 +164,7 @@ class State:
     # 関数の入口での記憶域。`modifies` に挙げていないものが変わっていないかを
     # 出口で確かめるため、また `old(...)` を評価するために控えておく。
     entry_data: dict[int, z3.ExprRef] = field(default_factory=dict)
-    entry_ptr_data: dict[int, dict[int, "Place"]] = field(default_factory=dict)
+    entry_ptr_data: dict[int, dict[int, Place]] = field(default_factory=dict)
     entry_counters: dict[tuple[int, str], z3.ExprRef] = field(default_factory=dict)
     # ポインタを格納する記憶域。ポインタは Z3 の値ではなく場所なので別に持つ。
     # cell -> {オフセット: 指している場所}
@@ -186,7 +186,7 @@ class State:
     status: str = "run"  # run / return / break / continue
     retval: Value | None = None
 
-    def fork(self) -> "State":
+    def fork(self) -> State:
         return State(
             pc=list(self.pc),
             vals=dict(self.vals),
@@ -697,7 +697,7 @@ class Verifier:
 
     # -- 関数の検証 --------------------------------------------------------
 
-    def run_function(self, func: Func, fspec: spec_mod.FunctionSpec | None) -> "FunctionResult":
+    def run_function(self, func: Func, fspec: spec_mod.FunctionSpec | None) -> FunctionResult:
         self.obligations = []
         self.warnings = []
         self.assumed_calls = []
@@ -2079,7 +2079,7 @@ class Verifier:
             del state.held[target]
 
         # 列が変更され、取り出してあった参照やイテレータが無効になる。
-        for clause in callee_spec.of_kind("invalidates"):
+        for _ in callee_spec.of_kind("invalidates"):
             if not (args and isinstance(args[0].expr, Place)):
                 continue
             cell = args[0].expr.cell
@@ -2089,7 +2089,7 @@ class Verifier:
             state.counters.pop((cell, "size"), None)
 
         # 列から参照やイテレータを取り出す。いまの世代を覚えておく。
-        for clause in callee_spec.of_kind("derives"):
+        for _ in callee_spec.of_kind("derives"):
             if result is None or not isinstance(result.expr, Place):
                 continue
             if not (args and isinstance(args[0].expr, Place)):
@@ -2739,7 +2739,7 @@ class Verifier:
             if base:
                 return base
             raise UnsupportedConstruct(f"`{symbol}` の仮引数名が分からないため契約を適用できない")
-        return {**base, **{name: value for name, value in zip(names, args)}}
+        return {**base, **dict(zip(names, args, strict=False))}
 
     # ---- ループ ----------------------------------------------------------
 
@@ -3013,7 +3013,7 @@ class Verifier:
 
             # 停止性を示す測度。反復に入る前の値を控えておく。
             before = [self.eval_spec(clause.expr, enter, None) for clause in measures]
-            for clause, value in zip(measures, before):
+            for clause, value in zip(measures, before, strict=True):
                 self.obligations.append(
                     Obligation(
                         kind="decreases-bound",
@@ -3050,7 +3050,7 @@ class Verifier:
                             )
                         )
                     # (4) 測度が真に減ること。これで停止性が言える。
-                    for clause, value in zip(measures, before):
+                    for clause, value in zip(measures, before, strict=True):
                         after = self.eval_spec(clause.expr, sst, None)
                         self.obligations.append(
                             Obligation(
@@ -3118,14 +3118,15 @@ class Verifier:
         """
         node = expr
         env = dict(env or {})
-        recur = lambda e, extra=None: self.eval_spec(
-            e,
-            state,
-            retval,
-            bindings=bindings,
-            local_scope=local_scope,
-            env={**env, **(extra or {})},
-        )
+        def recur(e, extra=None):
+            return self.eval_spec(
+                e,
+                state,
+                retval,
+                bindings=bindings,
+                local_scope=local_scope,
+                env={**env, **(extra or {})},
+            )
 
         if isinstance(node, spec_mod.Lambda):
             # `ensures { λ r. ... }` の形。束縛する相手は戻り値。
@@ -3179,24 +3180,24 @@ class Verifier:
                     same = self._places_equal(lhs, rhs)
                     return same if op == "≡" else z3.Not(same)
                 if z3.is_bool(lhs) or z3.is_bool(rhs):
-                    l, r = self._to_bool(lhs), self._to_bool(rhs)
+                    left, right = self._to_bool(lhs), self._to_bool(rhs)
                 else:
-                    l, r = self._to_bv(lhs), self._to_bv(rhs)
-                return (l == r) if op == "≡" else (l != r)
+                    left, right = self._to_bv(lhs), self._to_bv(rhs)
+                return (left == right) if op == "≡" else (left != right)
 
-            l, r = self._to_bv(lhs), self._to_bv(rhs)
+            left, right = self._to_bv(lhs), self._to_bv(rhs)
             table = {
-                "+": lambda: l + r,
-                "-": lambda: l - r,
-                "*": lambda: l * r,
-                "/": lambda: self._spec_div(l, r, "/", state),
-                "%": lambda: self._spec_div(l, r, "%", state),
-                "<<": lambda: l << r,
-                ">>": lambda: l >> r,
-                "<": lambda: l < r,
-                "≤": lambda: l <= r,
-                ">": lambda: l > r,
-                "≥": lambda: l >= r,
+                "+": lambda: left + right,
+                "-": lambda: left - right,
+                "*": lambda: left * right,
+                "/": lambda: self._spec_div(left, right, "/", state),
+                "%": lambda: self._spec_div(left, right, "%", state),
+                "<<": lambda: left << right,
+                ">>": lambda: left >> right,
+                "<": lambda: left < right,
+                "≤": lambda: left <= right,
+                ">": lambda: left > right,
+                "≥": lambda: left >= right,
             }
             if op not in table:
                 raise UnsupportedConstruct(f"仕様で未対応の演算子 `{op}`")
@@ -3338,7 +3339,7 @@ class Verifier:
             return z3.BoolVal(False)
         return z3.simplify(a.offset == b.offset)
 
-    def _spec_div(self, l, r, op: str, state: State):
+    def _spec_div(self, left, right, op: str, state: State):
         """仕様の除算・剰余。
 
         幅の広いビットベクタのまま除算すると SMT ソルバが解けなくなるため、
@@ -3348,16 +3349,16 @@ class Verifier:
         ただし除数が定数であれば、幅を広げたままでもソルバが扱えるので縮めない
         （`(a + b) / 2` のように、桁あふれしない和を割る書き方を活かすため）。
         """
-        if z3.is_bv_value(z3.simplify(r)):
-            divisor = z3.simplify(r)
+        if z3.is_bv_value(z3.simplify(right)):
+            divisor = z3.simplify(right)
             self.require(state, divisor != 0, "spec-arith", "仕様に書かれた除算の除数が 0 でない")
-            return l / divisor if op == "/" else z3.SRem(l, divisor)
+            return left / divisor if op == "/" else z3.SRem(left, divisor)
 
         w = self.spec_width // 2
         ext = self.spec_width - w
 
         narrowed = []
-        for role, value in (("被除数", l), ("除数", r)):
+        for role, value in (("被除数", left), ("除数", right)):
             self.require(
                 state,
                 z3.SignExt(ext, z3.Extract(w - 1, 0, value)) == value,

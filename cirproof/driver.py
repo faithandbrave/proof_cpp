@@ -9,10 +9,9 @@ from __future__ import annotations
 import argparse
 import math
 import os
-import traceback
-import re
 import subprocess
 import sys
+import traceback
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,6 +22,7 @@ from . import stdlib
 from .parse import Func, Module, demangle, parse_module
 from .symexec import Obligation, UnsupportedConstruct, Verifier
 from .target import Environment, LanguageModel, TargetInfo
+
 
 def _default_clang() -> str:
     """使う clang++ を決める。

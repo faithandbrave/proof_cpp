@@ -44,7 +44,7 @@ class TargetInfo:
     pointer_width: int = 64
 
     @classmethod
-    def from_module_attributes(cls, attributes: str) -> "TargetInfo":
+    def from_module_attributes(cls, attributes: str) -> TargetInfo:
         def attr_int(name: str, default: int) -> int:
             m = re.search(rf"{re.escape(name)}\s*=\s*(\d+)", attributes)
             return int(m.group(1)) if m else default
@@ -172,8 +172,8 @@ class LanguageModel:
     def describe(self) -> list[str]:
         return [
             f"言語バージョン                 : {self.std} ({self.year})",
-            f"符号付きオーバーフロー         : 未定義動作",
-            f"符号なしオーバーフロー         : 法 2^N で定義された動作",
+            "符号付きオーバーフロー         : 未定義動作",
+            "符号なしオーバーフロー         : 法 2^N で定義された動作",
             "負値の左シフト                 : "
             + ("未定義動作" if self.left_shift_of_negative_is_ub else "定義された動作 (P0907R4)"),
             "符号付き左シフトの桁あふれ     : "

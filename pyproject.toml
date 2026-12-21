@@ -32,6 +32,10 @@ packages = ["cirproof"]
 [tool.setuptools.package-data]
 cirproof = ["../include/proof_cpp_contract.h"]
 
+[project.optional-dependencies]
+# CI と同じ lint をローカルでも回せるようにしておく。
+dev = ["ruff"]
+
 [tool.ruff]
 line-length = 100
 target-version = "py310"

@@ -30,7 +30,6 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-
 # --- 式の抽象構文木 --------------------------------------------------------
 
 

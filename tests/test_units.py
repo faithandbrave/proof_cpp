@@ -14,7 +14,7 @@ import unittest
 
 from cirproof import stdlib
 from cirproof.cirtypes import ArrayType, BoolType, IntType, PtrType, parse_type
-from cirproof.parse import _parse_func, _parse_global, extract_return_type, demangle
+from cirproof.parse import _parse_func, _parse_global, demangle, extract_return_type
 from cirproof.spec import SpecError, parse_spec_file
 from cirproof.target import Environment, LanguageModel, TargetInfo
 
