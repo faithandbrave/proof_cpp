@@ -856,8 +856,8 @@ def verify_file(
 
 def report_lock_order(facts: dict[str, LockFacts]) -> int:
     """ロックの取得順序と、クラスごとの使われ方を報告する。"""
-    lock_edges, acquired_by = resolve_lock_order(facts)
-    if not lock_edges and not any(acquired_by.values()):
+    lock_edges, acquired_by, unresolved = resolve_lock_order(facts)
+    if not lock_edges and not any(acquired_by.values()) and not unresolved:
         return 0
 
     failures = 0
@@ -893,8 +893,26 @@ def report_lock_order(facts: dict[str, LockFacts]) -> int:
             )
             print("         ロックの取得順序を1つに揃えること。")
         failures += 1
+    if unresolved:
+        # どのロックを渡したのかが決まらない呼び出しがある。そのロックは順序の
+        # グラフに載らないので、「循環は無い」と言い切れない。
+        print(
+            "  [未検証] 引数で渡されたロックのうち、どのオブジェクトなのかが"
+            "決まらないものがある: " + "、".join(sorted(unresolved))
+        )
+        print(
+            "           そのロックは取得順序のグラフに載らないため、循環が"
+            "無いことは確かめられていない。"
+        )
+        print("           ロックを呼び出しの戻り値のまま渡さず、変数に受けてから渡すこと。")
+        failures += 1
     if not cycles and lock_edges:
-        print("  → 取得順序に循環はない（この翻訳単位の範囲で）")
+        label = (
+            "  → 取得順序に循環はない（この翻訳単位の範囲で）"
+            if not unresolved
+            else "  → 分かった範囲では取得順序に循環はない"
+        )
+        print(label)
         for before, after in sorted(lock_edges):
             print(f"    {before} → {after}")
     print()
@@ -1082,12 +1100,21 @@ class LockFacts:
 _ARG_RE = re.compile(r"^@arg(\d+)$")
 
 
-def _substitute(names: set[str], actuals: tuple[str | None, ...]) -> set[str]:
+def _substitute(
+    names: set[str],
+    actuals: tuple[str | None, ...],
+    unresolved: set[str] | None = None,
+) -> set[str]:
     """呼び出し先の呼び名を、呼び出し側の呼び名に置き換える。
 
     呼び出し先で `@arg0` と呼ばれていたロックは、呼び出し側では第1引数に
     渡したものである。実引数が呼び出し側でも引数なら、`@argN` のまま上へ
     伝わり、最後まで決まらなければその関数に固有の名前として扱う。
+
+    実引数がどのロックなのか決まらないことがある（`take(pick(0))` のように、
+    呼び出しの戻り値をそのまま渡す形）。黙って落とすと、そのロックは取得順序の
+    グラフから消え、一段はさんだ循環を「循環は無い」と報告してしまう。決まら
+    なかったことを `unresolved` に控え、報告で未検証として出す。
     """
     out: set[str] = set()
     for name in names:
@@ -1098,6 +1125,8 @@ def _substitute(names: set[str], actuals: tuple[str | None, ...]) -> set[str]:
         index = int(m.group(1))
         if index < len(actuals) and actuals[index] is not None:
             out.add(actuals[index])
+        elif unresolved is not None:
+            unresolved.add(name)
     return out
 
 
@@ -1112,7 +1141,7 @@ def _qualify(name: str, symbol: str) -> str:
 
 def resolve_lock_order(
     facts: dict[str, LockFacts],
-) -> tuple[set[tuple[str, str]], dict[str, set[str]]]:
+) -> tuple[set[tuple[str, str]], dict[str, set[str]], set[str]]:
     """関数をまたいだ取得順序のグラフと、関数ごとに取るロックを求める。
 
     呼び出し先が内部で取るロックは、呼び出し側の保持集合には現れない。
@@ -1124,13 +1153,14 @@ def resolve_lock_order(
     保持集合は有限なので、繰り返しは必ず止まる。相互再帰があっても同じである。
     """
     reach: dict[str, set[str]] = {sym: set(f.acquires) for sym, f in facts.items()}
+    unresolved: set[str] = set()
     for _ in range(len(facts) + 1):
         changed = False
         for sym, f in facts.items():
             grown = set(reach[sym])
             for _held, callee, actuals in f.call_sites:
                 if callee in reach:
-                    grown |= _substitute(reach[callee], actuals)
+                    grown |= _substitute(reach[callee], actuals, unresolved)
             if grown != reach[sym]:
                 reach[sym] = grown
                 changed = True
@@ -1149,7 +1179,7 @@ def resolve_lock_order(
                     edges.add((_qualify(before, sym), _qualify(after, sym)))
 
     acquired_by = {sym: {_qualify(n, sym) for n in names} for sym, names in reach.items()}
-    return edges, acquired_by
+    return edges, acquired_by, unresolved
 
 
 def find_lock_cycles(edges: set[tuple[str, str]]) -> list[list[str]]:

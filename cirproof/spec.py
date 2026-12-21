@@ -716,7 +716,27 @@ class Parser:
 
 
 def parse_spec_file(text: str) -> list[FunctionSpec]:
-    return Parser(tokenize(text)).parse_file()
+    items = Parser(tokenize(text)).parse_file()
+
+    # 同じ関数を 2 度書くと、呼び出し側には後に書いたほうだけが効く。どちらが
+    # 使われたのか見出しからは分からないので、誤りとして止める。
+    seen: dict[tuple[str, int, bool], int] = {}
+    for item in items:
+        if isinstance(item, TypeSpec):
+            continue
+        key = (
+            item.name,
+            tuple(ty for ty, _ in item.params),
+            item.is_const,
+        )
+        first = seen.get(key)
+        if first is not None:
+            raise SpecError(
+                f"{item.line} 行目: `{item.name}` の契約が {first} 行目にもある。"
+                "節を 1 つの `fn` にまとめること"
+            )
+        seen[key] = item.line
+    return items
 
 
 # --- ソース内契約 (CIR の #cir.annotation) --------------------------------

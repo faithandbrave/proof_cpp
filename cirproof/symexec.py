@@ -4717,7 +4717,7 @@ class Verifier:
         if isinstance(node, spec_mod.Binary):
             op = node.op
             if op in ("×", "∨", "→"):
-                lhs = self._to_bool(recur(node.lhs))
+                lhs = self._logical_operand(recur(node.lhs), op, node.lhs)
                 # 右側が読めないときは、左側で話が尽きていないかを見る。C++ の
                 # 短絡評価と同じで、`p ≢ nullptr × *p > 0` のように「確かめて
                 # から使う」書き方をそのまま許すために要る。先に左を調べると
@@ -4728,7 +4728,7 @@ class Verifier:
                 # written as it reads. The check runs only on failure, so that
                 # an ordinary clause costs no extra solving.
                 try:
-                    rhs = self._to_bool(recur(node.rhs))
+                    rhs = self._logical_operand(recur(node.rhs), op, node.rhs)
                 except UnsupportedConstruct:
                     # 右側が読めなかった。左側で話が尽きているなら、読む必要も
                     # ない。求解を1回だけここで使う。
@@ -5137,7 +5137,11 @@ class Verifier:
         def as_place(value):
             if isinstance(value, Value) and isinstance(value.expr, Place):
                 return value.expr
-            raise UnsupportedConstruct("ポインタと比較できるのは、ポインタか nullptr だけ")
+            raise UnsupportedConstruct(
+                    "ポインタと比較できるのは、ポインタか nullptr だけ"
+                    "（メンバを指すなら `p.m` と書く。`p->m` は含意の `→` として"
+                    "読まれる）"
+                )
 
         a, b = as_place(lhs), as_place(rhs)
         if a.cell != b.cell:
@@ -5241,7 +5245,11 @@ class Verifier:
                     return value  # ポインタは場所のまま運ぶ
                 return self._value_to_bv(value)
 
-        raise UnsupportedConstruct(f"仕様の識別子 `{name}` を解決できない")
+        raise UnsupportedConstruct(
+            f"仕様の識別子 `{name}` を解決できない"
+            "（引数名か、この関数の局所変数か、`argN`、`this`、`result` を書くこと。"
+            "メンバは `p.m` と書く。`->` は含意の `→` として読まれる）"
+        )
 
     def _value_to_bv(self, value: Value):
         """CIR の値を、仕様で使う幅の広いビットベクタへ持ち上げる。"""
@@ -5267,6 +5275,23 @@ class Verifier:
         if z3.is_bool(expr):
             return z3.If(expr, z3.BitVecVal(1, self.spec_width), z3.BitVecVal(0, self.spec_width))
         return expr
+
+    @staticmethod
+    def _logical_operand(value, op: str, node):
+        """論理演算の項。数として書かれていたら、`×` の取り違えとして知らせる。
+
+        `×` は論理積である（`&&` と `∧` をこれに揃えている）。乗算のつもりで
+        `result ≡ this.w × this.h` と書くと、`(result ≡ this.w) ∧ this.h` と
+        読まれ、黙って別の意味になる。いちばん気づきにくい誤りなので、数が
+        来たところで止める。
+        """
+        if not isinstance(value, Value) and not z3.is_bool(value):
+            raise UnsupportedConstruct(
+                f"`{op}` の項に数が来ている（`{node}`）。"
+                "`×` は論理積で、乗算は `*` と書く。"
+                "真偽として使いたいなら `≢ 0` のように比較を書くこと"
+            )
+        return Verifier._to_bool(value)
 
     @staticmethod
     def _to_bool(expr):
