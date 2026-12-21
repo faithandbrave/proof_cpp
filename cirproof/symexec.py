@@ -1992,6 +1992,87 @@ class Verifier:
     def op_cir_end_catch(self, op: Op, state: State):
         return None
 
+    def op_cir_switch(self, op: Op, state: State):
+        """switch 文。
+
+        CIR では `cir.case` が並び、各 case の本体が `cir.break` で終われば
+        switch を抜け、`cir.yield` で終われば次の case へ続く（フォールスルー）。
+        case ごとにパスを分け、選ばれた case からフォールスルーを追う。
+        """
+        value = self.value_of(state, op.operands[0])
+        if not isinstance(value.ty, IntType):
+            raise UnsupportedConstruct(f"switch の条件が整数でない: {value.ty}")
+
+        cases = [o for o in op.region(0) if o.name == "cir.case"]
+        if not cases:
+            return [state]
+
+        infos = [self._case_info(case, value.ty) for case in cases]
+        matched = [
+            z3.Or(*[value.expr == v for v in values]) if values else None
+            for _, values in infos
+        ]
+        explicit = [c for c in matched if c is not None]
+        none_matched = (
+            z3.And(*[z3.Not(c) for c in explicit]) if explicit else z3.BoolVal(True)
+        )
+
+        out: list[State] = []
+        for index, (kind, _) in enumerate(infos):
+            condition = none_matched if kind == "default" else matched[index]
+            if condition is None:
+                continue
+            entry = state.fork()
+            entry.pc.append(condition)
+            if not self._satisfiable(entry.pc):
+                continue
+
+            # 選ばれた case から、break に出会うまで順に実行する。
+            actives = [entry]
+            for following in range(index, len(cases)):
+                if not actives:
+                    break
+                next_actives: list[State] = []
+                for st in actives:
+                    for result in self.exec_ops(cases[following].region(0), [st]):
+                        if result.status == "break":
+                            result.status = "run"
+                            out.append(result)
+                        elif result.status == "return":
+                            out.append(result)
+                        else:
+                            next_actives.append(result)
+                actives = next_actives
+            # 最後の case を抜けても break が無ければ、switch を抜ける。
+            out.extend(actives)
+
+        # default が無く、どの case にも当たらない場合。
+        if not any(kind == "default" for kind, _ in infos):
+            skipped = state.fork()
+            skipped.pc.append(none_matched)
+            if self._satisfiable(skipped.pc):
+                out.append(skipped)
+
+        return out
+
+    def _case_info(self, case: Op, ty: IntType) -> tuple[str, list]:
+        """`cir.case(equal, [#cir.int<1> : !s32i])` から種別と値を取り出す。"""
+        m = re.search(r"cir\.case\((\w+),\s*\[(.*?)\]\)", case.header, re.DOTALL)
+        if m is None:
+            raise UnsupportedConstruct(f"読み取れない case: {case.header.strip()}")
+        kind = m.group(1)
+        values = [
+            z3.BitVecVal(int(number), ty.width)
+            for number in re.findall(r"#cir\.int<(-?\d+)>", m.group(2))
+        ]
+        if kind not in ("equal", "default", "anyof"):
+            raise UnsupportedConstruct(f"未対応の case 種別 `{kind}`")
+        return kind, values
+
+    def op_cir_case(self, op: Op, state: State):
+        # case は switch 側で扱う。ここへ来るのは想定外。
+        raise UnsupportedConstruct("`cir.case` が `cir.switch` の外に現れた")
+
     def op_cir_cleanup_scope(self, op: Op, state: State):
         """デストラクタのためのスコープ。
 

@@ -379,6 +379,21 @@ CASES = [
             "確保と解放の対応が違う",
         ],
     ),
+    # switch 文。
+    (
+        "19-switch/dispatch.cpp",
+        "c++17",
+        {"only": ["with_default", "falls_through"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "19-switch/dispatch.cpp",
+        "c++17",
+        {"only": ["without_default"], "check_all": True},
+        1,
+        ["0 による除算"],
+    ),
     # 未定義動作のパターン集。
     (
         "12-undefined/patterns.cpp",

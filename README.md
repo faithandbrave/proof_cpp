@@ -929,6 +929,12 @@ written in both Japanese and English.
 |---------|---------|--------|
 | `factorial.cpp` | Recursion depth | Detects a measure that does not fall, and one that breaks the lower bound |
 
+### 19-switch
+
+| Example | Subject | Result |
+|---------|---------|--------|
+| `dispatch.cpp` | Branching and fallthrough | Keeps the path where no case matches, and follows a case without a break into the next |
+
 ### 18-cmemory
 
 | Example | Subject | Result |
