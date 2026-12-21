@@ -196,6 +196,7 @@ KIND_LABEL = {
     "dangling-return": "未定義動作: 寿命が尽きるオブジェクトへのポインタを返している",
     "unreachable": "未定義動作: 到達不能コードへの到達",
     "call-precondition": "呼び出し先の事前条件",
+    "frame": "フレーム条件",
     "lock-leak": "ロックの解放忘れ",
     "double-lock": "ロックの二重取得",
     "bad-unlock": "保持していないロックの解放",

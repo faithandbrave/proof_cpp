@@ -306,6 +306,21 @@ class Verifier:
         state.data[place.cell] = z3.Store(state.data[place.cell], place.offset, raw)
         state.init[place.cell] = z3.Store(state.init[place.cell], place.offset, z3.BoolVal(True))
 
+    def reset_storage(self, state: State, place: Place) -> None:
+        """記憶域の内容を未知の値に戻す。呼び出し先が書き換えた場合に使う。"""
+        if place.is_null or place.cell not in self.cells:
+            return
+        cell = self.cells[place.cell]
+        try:
+            sort = self.bv_sort(cell.elem_ty)
+        except UnsupportedConstruct:
+            sort = None
+        if sort is not None:
+            state.data[place.cell] = z3.Array(self.fresh(f"mem.{cell.name}"), IDX, sort)
+        if place.cell in state.ptr_data:
+            state.ptr_data[place.cell] = {}
+        state.init[place.cell] = z3.K(IDX, z3.BoolVal(True))
+
     def check_access(self, state: State, place: Place, op: Op, what: str) -> bool:
         """参照外しできる場所かを検査する。続行してよければ True。"""
         if not place.is_null and place.cell in self.cells:
@@ -1367,15 +1382,7 @@ class Verifier:
             if callee_spec is not None:
                 self.stdlib_used.append(symbol)
 
-        lock_only = callee_spec is not None and any(
-            callee_spec.of_kind(kind)
-            for kind in ("acquires", "releases", "allocates", "frees")
-        )
-        if any(isinstance(a.ty, PtrType) for a in args) and not lock_only:
-            raise UnsupportedConstruct(
-                f"`{symbol}` へのポインタ引数の受け渡しには対応していない"
-                "（呼び出し先が指す先を書き換えうるため）"
-            )
+
 
         # 戻り値は未知の値として置く。
         result: Value | None = None
@@ -1400,15 +1407,21 @@ class Verifier:
             state.vals[op.results[0]] = result
 
         if callee_spec is None:
-            # 契約が無い関数。戻り値を未知のままにするのは健全だが、呼び出し先で
-            # 未定義動作が起きないことは何も言えないので、その旨を記録する。
+            # 契約が無い関数。呼び出し先が書き換えたかもしれないので、渡した
+            # ポインタの指す先はすべて未知に戻す。戻り値も未知のままにしておけば
+            # 健全だが、呼び出し先で未定義動作が起きないことは何も言えない。
+            for arg in args:
+                if isinstance(arg.expr, Place):
+                    self.reset_storage(state, arg.expr)
             self.unchecked_calls.append((symbol, callee is None or not callee.body))
             return None
 
-        # 仮引数名が要るのは、事前・事後条件を評価するときだけ。資源の指定は
-        # this / result / argN でも書けるので、名前が分からなくても進める。
+        # 仮引数名が要るのは、事前・事後条件や modifies を評価するときだけ。
+        # 資源の指定は this / result / argN でも書けるので、名前が分からなくても進める。
         needs_bindings = bool(
-            callee_spec.of_kind("requires") or callee_spec.of_kind("ensures")
+            callee_spec.of_kind("requires")
+            or callee_spec.of_kind("ensures")
+            or callee_spec.of_kind("modifies")
         )
         try:
             bindings = self._callee_bindings(symbol, callee, callee_spec, args)
@@ -1431,6 +1444,12 @@ class Verifier:
                     detail=op.header.strip(),
                 )
             )
+
+        # 呼び出し先が書き換える記憶域の内容を、未知の値に戻す。`modifies` に
+        # 挙がっていないものは変わらないので、呼び出し元の知識をそのまま保てる。
+        for clause in callee_spec.of_kind("modifies"):
+            _, place = self._resource_target(clause, args, bindings, result, with_place=True)
+            self.reset_storage(state, place)
 
         # 呼び出し側の仮定: 呼び出し先の事後条件。
         for clause in callee_spec.of_kind("ensures"):

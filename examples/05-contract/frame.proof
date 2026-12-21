@@ -1,0 +1,34 @@
+fn set_to (p : int*) (v : int) -> void {
+    requires { p ≢ nullptr }
+
+    -- この関数が書き換えるのは *p だけ。
+    -- The only storage this function writes is *p.
+    modifies { p }
+
+    ensures  { *p ≡ v }
+}
+
+fn clear_both (p : int*) (q : int*) -> void {
+    requires { p ≢ nullptr × q ≢ nullptr }
+
+    modifies { p }
+    modifies { q }
+
+    ensures  { *p ≡ 0 }
+}
+
+fn use_written () -> int {
+    ensures { result ≡ 42 }
+}
+
+fn use_untouched () -> int {
+    -- set_to は x しか書き換えないので、y は 2 のまま。
+    -- set_to writes only x, so y is still 2.
+    ensures { result ≡ 2 }
+}
+
+fn use_after_clear () -> int {
+    -- clear_both は q の事後条件を述べていないので、y の値は分からない。
+    -- clear_both says nothing about q afterwards, so the value of y is unknown.
+    ensures { result ≡ 0 }
+}

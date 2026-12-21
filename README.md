@@ -76,6 +76,45 @@ preconditions of `percentage` — fails.
   → proved: no undefined behaviour, postconditions hold (partial correctness)
 ```
 
+## What a callee may modify
+
+List in `modifies` the storage a function writes. At the call site only that
+storage is reset to an unknown value; everything else keeps what the caller
+already knew.
+
+```
+fn set_to (p : int*) (v : int) -> void {
+    requires { p ≢ nullptr }
+    modifies { p }
+    ensures  { *p ≡ v }
+}
+```
+
+In `examples/05-contract/frame.cpp` both sides are proved: the one that was
+written, and the one that was not.
+
+```cpp
+int use_written()       // → result ≡ 42 is proved
+{
+    int x = 0;
+    set_to(&x, 42);
+    return x;
+}
+
+int use_untouched()     // → result ≡ 2 is proved
+{
+    int x = 1;
+    int y = 2;
+    set_to(&x, 42);
+    return y;
+}
+```
+
+When a function without a contract is called, the storage behind every pointer
+passed to it is reset. That is the conservative reading, and it states the fact
+that nothing is known about what the callee did. Writing a contract is what buys
+back the knowledge about the parts it does not touch.
+
 ## Handling external input
 
 Nothing can be assumed about values that come from user input or from a file.
@@ -440,6 +479,7 @@ There are seven kinds of clause.
 | `ensures { … }` | Postcondition; the return value is `result`, or bind it with `λ r. …` |
 | `invariant { … }` | Loop invariant; with several loops, number them as `invariant 1 { … }` |
 | `decreases { … }` | A measure for termination: proved to decrease and to stay at or above zero |
+| `modifies { … }` | The storage this function writes; anything unlisted stays unchanged |
 | `assume { … }` | An assumption about the environment: assumed, never proved |
 | `acquires { … }` | A lock this function acquires |
 | `releases { … }` | A lock this function releases |
@@ -586,6 +626,7 @@ written in both Japanese and English.
 |---------|---------|--------|
 | `contract_in_source.cpp` | In-source contracts | `pre` / `post` read through ClangIR |
 | `pipeline.cpp` | Verification across functions | The caller that fails to forward preconditions is refuted |
+| `frame.cpp` | Frame condition | Shows that knowledge about unmodified storage is preserved |
 | `input_validation.cpp` | External input | Points out missing validation and makes the trust boundary explicit |
 
 ### 06-concurrency
@@ -633,8 +674,8 @@ report notes it.
 
 Not supported at present:
 
-- Calls to functions taking pointer parameters (the callee could write through
-  them; functions declaring only `acquires` / `releases` are allowed)
+- The granularity of `modifies` (a whole piece of storage; a range such as
+  `p[0..n)` cannot be given)
 - Access to class members (`cir.get_member`) and destructor bodies
 - Threads themselves (lock checking covers only the static properties:
   acquisition order and forgotten releases)

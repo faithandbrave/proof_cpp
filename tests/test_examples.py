@@ -35,6 +35,15 @@ CASES = [
     # 関数をまたいだ検証。呼び出し側で事前条件を証明する。
     ("05-contract/pipeline.cpp", "c++17", {"only": ["percentage", "safe_report"]}, 0, ["証明できた"]),
     ("05-contract/pipeline.cpp", "c++17", {"only": ["report"]}, 1, ["呼び出し先の事前条件", "whole = 0"]),
+    # フレーム条件。書き換えないものは変わらない。
+    (
+        "05-contract/frame.cpp",
+        "c++17",
+        {"only": ["use_written", "use_untouched"]},
+        0,
+        ["証明できた"],
+    ),
+    ("05-contract/frame.cpp", "c++17", {"only": ["use_after_clear"]}, 1, ["事後条件 `result ≡ 0`"]),
     # 外部入力の扱い。
     (
         "05-contract/input_validation.cpp",
