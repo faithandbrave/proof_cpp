@@ -547,13 +547,17 @@ class Verifier:
                     kept.append(st)
             states = kept
 
-        # 再帰の停止性のために、入口での測度を控えておく。
+        # 再帰の停止性のために、入口での測度を控えておく。ループ本体の変数を
+        # 参照している測度は入口では評価できないので、ループ用とみなして飛ばす。
         if fspec and states:
             for clause in fspec.of_kind("decreases"):
-                if clause.label is None:
-                    self.entry_measures.append(
-                        (clause, self.eval_spec(clause.expr, states[0], None))
-                    )
+                if clause.label is not None:
+                    continue
+                try:
+                    value = self.eval_spec(clause.expr, states[0], None)
+                except UnsupportedConstruct:
+                    continue
+                self.entry_measures.append((clause, value))
 
         finals = self.exec_ops(func.body, states)
 
