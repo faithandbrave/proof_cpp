@@ -61,6 +61,8 @@ class Func:
     body: list[Op]
     header: str
     annotations: list[str] = field(default_factory=list)
+    # null を取らないと分かっている引数（参照など）の SSA 名。
+    nonnull_params: set[str] = field(default_factory=set)
 
 
 @dataclass
@@ -243,6 +245,7 @@ def _parse_func(block: list[str]) -> Func | None:
         return None
 
     params: list[tuple[str, str]] = []
+    nonnull: set[str] = set()
     for part in _split_toplevel(m.group("params")):
         part = part.strip()
         if not part:
@@ -250,8 +253,11 @@ def _parse_func(block: list[str]) -> Func | None:
         pm = re.match(r"(%[\w.]+)\s*:\s*(.+)$", part)
         if pm:
             ty = pm.group(2).strip()
+            attrs = ty
             ty = re.sub(r"\s*\{.*\}$", "", ty).strip()  # `{llvm.noundef}` を落とす
             params.append((pm.group(1), ty))
+            if "llvm.nonnull" in attrs:
+                nonnull.add(pm.group(1))
 
     rest = m.group("rest")
     rm = re.match(r"->\s*\(?\s*(![\w.<>,! ]+?)\s*(?:\{[^}]*\})?\s*\)?\s", rest + " ")
@@ -270,6 +276,7 @@ def _parse_func(block: list[str]) -> Func | None:
         body=body,
         header=header,
         annotations=annotations,
+        nonnull_params=nonnull,
     )
 
 

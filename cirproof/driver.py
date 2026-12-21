@@ -214,6 +214,7 @@ KIND_LABEL = {
     "double-free": "二重解放",
     "mismatched-free": "未定義動作: 確保と解放の対応が違う",
     "pointer-range": "未定義動作: 配列の範囲を越えたポインタの作成",
+    "invalidated": "未定義動作: 無効になった参照・イテレータの使用",
     "use-after-free": "未定義動作: 解放済みの記憶域へのアクセス",
     "spec-arith": "仕様の式が意味を持つ条件",
     "ensures": "事後条件",

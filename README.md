@@ -335,6 +335,36 @@ own; only together do they show that a deadlock is possible.
          Two threads acquiring in these orders can wait on each other.
 ```
 
+## Validity of references and iterators
+
+A reference or iterator taken from a sequence becomes invalid once the sequence
+is modified. The container's storage carries a generation, the reference
+remembers the generation it was taken at, and the two are compared at each use.
+
+```cpp
+int dangling_reference(std::vector<int>& v)   // → counterexample
+{
+    int& r = v[0];
+    v.push_back(1);
+    return r;
+}
+
+int taken_again(std::vector<int>& v)          // → proved
+{
+    v.push_back(1);
+    int& r = v[0];
+    return r;
+}
+```
+
+Operations returning a reference (`operator[]` / `front` / `back` / `data` /
+`begin` / `end`) are declared with `derives`, and those changing the sequence
+(`push_back` / `insert` / `erase` / `clear` / `resize` / `reserve` / `assign`)
+with `invalidates`. The same clauses on your own container give the same check.
+
+C++ references never hold null, so a parameter that came from a reference is not
+split into a null case: ClangIR marks it `llvm.nonnull`, and that is read.
+
 ## Acquiring and releasing storage
 
 The same mechanism covers storage management. Declare `allocates` on the
@@ -551,7 +581,9 @@ There are seven kinds of clause.
 | `ensures { … }` | Postcondition; the return value is `result`, or bind it with `λ r. …` |
 | `invariant { … }` | Loop invariant; with several loops, number them as `invariant 1 { … }` |
 | `decreases { … }` | A measure for termination: proved to fall across loop iterations and self-calls, and to stay at or above zero |
-| `modifies { … }` | The storage this function writes; anything unlisted stays unchanged |
+| `modifies { … }` | The storage this function writes; anything unlisted stays unchanged. A range, `p[0 .. n - 1]`, may be given |
+| `derives { … }` | What a returned reference or iterator was taken from |
+| `invalidates { … }` | The sequence this function changes, invalidating references taken from it |
 | `assume { … }` | An assumption about the environment: assumed, never proved |
 | `acquires { … }` | A lock this function acquires |
 | `releases { … }` | A lock this function releases |
@@ -744,6 +776,12 @@ written in both Japanese and English.
 | Example | Subject | Result |
 |---------|---------|--------|
 | `factorial.cpp` | Recursion depth | Detects a measure that does not fall, and one that breaks the lower bound |
+
+### 13-invalidation
+
+| Example | Subject | Result |
+|---------|---------|--------|
+| `reference.cpp` | Reference validity | Catches a reference used across a modification of the sequence |
 
 ### 12-undefined
 

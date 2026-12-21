@@ -1,0 +1,15 @@
+fn dangling_reference (v : vector*) -> int {
+    requires { 0 < size v }
+}
+
+fn safe_reference (v : vector*) -> int {
+    requires { 0 < size v }
+}
+
+fn taken_again (v : vector*) -> int {
+    requires { 0 < size v }
+}
+
+fn front_then_clear (v : vector*) -> int {
+    requires { 0 < size v }
+}

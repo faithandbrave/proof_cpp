@@ -178,8 +178,21 @@ ENTRIES: list[StdEntry] = [
     _entry(
         r"^_ZNK?St(?:3__1)?\d*(?:vector|array|span|basic_string|basic_string_view)I.*Eix",
         "std::vector::operator[]",
-        [("requires", "arg1 < size this")],
-        "範囲外の添字は未定義動作",
+        [("requires", "arg1 < size this"), ("derives", "this")],
+        "範囲外の添字は未定義動作。返した参照は、列が変更されると無効になる",
+    ),
+    _entry(
+        r"^_ZNK?St(?:3__1)?\d*(?:vector|basic_string)I.*E(?:5front|4back|4data|5begin|3end)",
+        "std::vector::front / back / data / begin / end",
+        [("derives", "this")],
+        "返した参照やイテレータは、列が変更されると無効になる",
+    ),
+    _entry(
+        r"^_ZNSt(?:3__1)?\d*(?:vector|basic_string)I.*E"
+        r"(?:9push_back|12emplace_back|6insert|5erase|5clear|6resize|7reserve|6assign)",
+        "std::vector::push_back など",
+        [("invalidates", "this")],
+        "列を変更するので、取り出してあった参照やイテレータが無効になる",
     ),
     _entry(
         r"^_ZNK?St(?:3__1)?\d*(?:vector|array|span|basic_string)I.*E5empty",

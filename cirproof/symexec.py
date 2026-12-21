@@ -46,10 +46,16 @@ NULL_CELL = -1
 
 @dataclass(frozen=True)
 class Place:
-    """ポインタ値。記憶域セルとその中のオフセットで表す。"""
+    """ポインタ値。記憶域セルとその中のオフセットで表す。
+
+    コンテナから得た参照やイテレータは、取り出した元と、そのときの世代を覚えて
+    おく。元が変更されると世代が進み、この参照は無効になる。
+    """
 
     cell: int
     offset: z3.ExprRef  # BitVec(64)
+    origin: int | None = None  # 取り出した元の記憶域
+    version: object | None = None  # 取り出したときの世代
 
     @property
     def is_null(self) -> bool:
@@ -395,6 +401,20 @@ class Verifier:
 
     def check_access(self, state: State, place: Place, op: Op, what: str) -> bool:
         """参照外しできる場所かを検査する。続行してよければ True。"""
+        if place.origin is not None and place.version is not None:
+            # 取り出したあとに元が変更されていないか。
+            current = self.object_counter(state, place.origin, "version")
+            origin_name = (
+                self.cells[place.origin].name if place.origin in self.cells else "元の列"
+            )
+            self.require(
+                state,
+                current == place.version,
+                "invalidated",
+                f"`{origin_name}` から取り出した参照だが、そのあと `{origin_name}` が"
+                f"変更されているため、この{what}は無効になっている",
+                op.header.strip(),
+            )
         if not place.is_null and place.cell in self.cells:
             cell = self.cells[place.cell]
             if cell.guarded_by is not None and cell.guarded_by not in state.held:
@@ -540,6 +560,7 @@ class Verifier:
         # ポインタ引数は、呼び出し元が null を渡しうる。有効な記憶域を指す場合と
         # null の場合に分けて、どちらでも問題が起きないことを確かめる。
         # 事前条件に `p != nullptr` と書けば、null のパスはそこで落ちる。
+        # 参照からできた引数には llvm.nonnull が付くので、その場合は分けない。
         states = [state]
         for ssa, ty, pname in pointer_params:
             branched: list[State] = []
@@ -549,6 +570,9 @@ class Verifier:
                 self.alloc_state_cell(valid, cell, initialized=True)
                 valid.vals[ssa] = Value(ty, Place(cell, _zero_offset()))
                 branched.append(valid)
+
+                if ssa in func.nonnull_params:
+                    continue
 
                 as_null = st.fork()
                 as_null.vals[ssa] = Value(ty, null_place())
@@ -1157,7 +1181,7 @@ class Verifier:
                 if idx.ty.signed
                 else z3.ZeroExt(64 - idx.ty.width, off)
             )
-        return base, Place(place.cell, place.offset + off)
+        return base, Place(place.cell, place.offset + off, place.origin, place.version)
 
     def op_cir_ptr_stride(self, op: Op, state: State):
         """ポインタ演算。
@@ -1347,6 +1371,29 @@ class Verifier:
                 )
                 continue
             del state.held[target]
+
+        # 列が変更され、取り出してあった参照やイテレータが無効になる。
+        for clause in callee_spec.of_kind("invalidates"):
+            if not (args and isinstance(args[0].expr, Place)):
+                continue
+            cell = args[0].expr.cell
+            current = self.object_counter(state, cell, "version")
+            state.counters[(cell, "version")] = current + 1
+            # 要素数も変わりうるので、分からなくなったことにする。
+            state.counters.pop((cell, "size"), None)
+
+        # 列から参照やイテレータを取り出す。いまの世代を覚えておく。
+        for clause in callee_spec.of_kind("derives"):
+            if result is None or not isinstance(result.expr, Place):
+                continue
+            if not (args and isinstance(args[0].expr, Place)):
+                continue
+            origin = args[0].expr.cell
+            version = self.object_counter(state, origin, "version")
+            tagged = Place(result.expr.cell, result.expr.offset, origin, version)
+            result = Value(result.ty, tagged)
+            if op.results:
+                state.vals[op.results[0]] = result
 
         # オブジェクトの状態を書き換える（std::optional が値を持つかなど）。
         for kind, value in (("sets", True), ("clears", False)):

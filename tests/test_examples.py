@@ -207,6 +207,21 @@ CASES = [
         1,
         ["`arg1 < size this` を呼び出し前に満たす", "v.size = 0"],
     ),
+    # 参照とイテレータの有効性。
+    (
+        "13-invalidation/reference.cpp",
+        "c++17",
+        {"only": ["safe_reference", "taken_again"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "13-invalidation/reference.cpp",
+        "c++17",
+        {"only": ["dangling_reference", "front_then_clear"]},
+        1,
+        ["無効になった参照・イテレータの使用", "そのあと `v` が変更されている"],
+    ),
     # 未定義動作のパターン集。
     (
         "12-undefined/patterns.cpp",
