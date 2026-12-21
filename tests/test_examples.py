@@ -459,6 +459,21 @@ CASES = [
         ["無効になった参照・イテレータの使用", "そのあと `v` が変更されている"],
     ),
     # 未定義動作のパターン集。
+    # 入口の値を指す old。
+    (
+        "21-oldvalue/relative.cpp",
+        "c++17",
+        {"only": ["increment", "swap_ok", "accumulate"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "21-oldvalue/relative.cpp",
+        "c++17",
+        {"only": ["swap_broken"]},
+        1,
+        ["事後条件"],
+    ),
     (
         "12-undefined/patterns.cpp",
         "c++17",
@@ -479,6 +494,21 @@ CASES = [
             "確保と解放の対応が違う",
             "値を返さずに関数の終わりに達する",
         ],
+    ),
+    # 入口の値を指す old。
+    (
+        "21-oldvalue/relative.cpp",
+        "c++17",
+        {"only": ["increment", "swap_ok", "accumulate"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "21-oldvalue/relative.cpp",
+        "c++17",
+        {"only": ["swap_broken"]},
+        1,
+        ["事後条件"],
     ),
     (
         "12-undefined/patterns.cpp",

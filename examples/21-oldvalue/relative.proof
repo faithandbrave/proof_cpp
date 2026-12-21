@@ -1,0 +1,33 @@
+-- 入口の値は old で指す。事後条件のなかでだけ使える。
+-- The value at entry is named by `old`, which may appear only in a postcondition.
+
+fn increment (p : int*) -> void {
+    requires { p ≢ nullptr }
+    requires { *p < intMax }
+    modifies { p }
+    ensures  { *p ≡ old (*p) + 1 }
+}
+
+-- a と b が別の場所を指していることを求める。同じ場所なら入れ替えに意味がない。
+-- We require a and b to point at different places; swapping one place with
+-- itself says nothing.
+fn swap_broken (a : int*) (b : int*) -> void {
+    requires { a ≢ nullptr × b ≢ nullptr × a ≢ b }
+    modifies { a }
+    modifies { b }
+    ensures  { *a ≡ old (*b) × *b ≡ old (*a) }
+}
+
+fn swap_ok (a : int*) (b : int*) -> void {
+    requires { a ≢ nullptr × b ≢ nullptr × a ≢ b }
+    modifies { a }
+    modifies { b }
+    ensures  { *a ≡ old (*b) × *b ≡ old (*a) }
+}
+
+fn accumulate (total : int*) (amount : int) -> void {
+    requires { total ≢ nullptr }
+    requires { intMin ≤ *total + amount × *total + amount ≤ intMax }
+    modifies { total }
+    ensures  { *total ≡ old (*total) + amount }
+}

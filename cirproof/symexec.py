@@ -162,8 +162,10 @@ class State:
     data: dict[int, z3.ExprRef] = field(default_factory=dict)  # cell -> Array(idx, bv)
     init: dict[int, z3.ExprRef] = field(default_factory=dict)  # cell -> Array(idx, bool)
     # 関数の入口での記憶域。`modifies` に挙げていないものが変わっていないかを
-    # 出口で確かめるために控えておく。
+    # 出口で確かめるため、また `old(...)` を評価するために控えておく。
     entry_data: dict[int, z3.ExprRef] = field(default_factory=dict)
+    entry_ptr_data: dict[int, dict[int, "Place"]] = field(default_factory=dict)
+    entry_counters: dict[tuple[int, str], z3.ExprRef] = field(default_factory=dict)
     # ポインタを格納する記憶域。ポインタは Z3 の値ではなく場所なので別に持つ。
     # cell -> {オフセット: 指している場所}
     ptr_data: dict[int, dict[int, Place]] = field(default_factory=dict)
@@ -191,6 +193,8 @@ class State:
             data=dict(self.data),
             init=dict(self.init),
             entry_data=dict(self.entry_data),
+            entry_ptr_data={k: dict(v) for k, v in self.entry_ptr_data.items()},
+            entry_counters=dict(self.entry_counters),
             ptr_data={k: dict(v) for k, v in self.ptr_data.items()},
             names=dict(self.names),
             dead=set(self.dead),
@@ -265,6 +269,8 @@ class Verifier:
         self.entry_ssa: dict[str, str] = {}
         self.fspec: spec_mod.FunctionSpec | None = None
         self._result_names: set[str] = {"result"}
+        # いま事後条件を評価しているか。`old(...)` はそこでだけ使える。
+        self._in_postcondition = False
 
     # -- 補助 --------------------------------------------------------------
 
@@ -538,15 +544,6 @@ class Verifier:
         self.reset_storage(state, Place(cell, _zero_offset()))
         state.counters = {k: v for k, v in state.counters.items() if k[0] != cell}
         state.flags = {k: v for k, v in state.flags.items() if k[0] != cell}
-
-    def _from_untracked(self, name: str) -> bool:
-        """その名前の記憶域が、メンバやグローバル経由で来たものか。"""
-        for ident, cell in self.cells.items():
-            if cell.name != name:
-                continue
-            if cell.external and ident not in self.global_cells.values():
-                return True
-        return False
 
     def _escapes_tracking(self, cell: int) -> bool:
         """そこへ入れた所有権が、この関数の外へ出ていくか。
@@ -872,6 +869,8 @@ class Verifier:
                 for cell in st.data
                 if self._externally_visible(cell)
             }
+            st.entry_ptr_data = {k: dict(v) for k, v in st.ptr_data.items()}
+            st.entry_counters = dict(st.counters)
 
         # 再帰の停止性のために、入口での測度を控えておく。ループ本体の変数を
         # 参照している測度は入口では評価できないので、ループ用とみなして飛ばす。
@@ -959,7 +958,11 @@ class Verifier:
                     self._result_names = {"result"}
                     if clause.result_name:
                         self._result_names.add(clause.result_name)
-                    cond = self.eval_spec(clause.expr, st, st.retval)
+                    self._in_postcondition = True
+                    try:
+                        cond = self.eval_spec(clause.expr, st, st.retval)
+                    finally:
+                        self._in_postcondition = False
                     self.obligations.append(
                         Obligation(
                             kind="ensures",
@@ -1097,7 +1100,12 @@ class Verifier:
                 )
                 state.vals[op.results[0]] = Value(ty, null_place())
                 return None
-            state.vals[op.results[0]] = Value(ty, table[key])
+            got = table[key]
+            if self._escapes_tracking(place.cell) and not got.is_null:
+                owner = self.cells.get(got.cell)
+                if owner is not None:
+                    self.untracked_resources.add(owner.name)
+            state.vals[op.results[0]] = Value(ty, got)
             return None
 
         # 不定値の読み出しを検出する。静的記憶域はゼロ初期化されるので対象外。
@@ -2161,9 +2169,7 @@ class Verifier:
                 continue
             target, place = self._resource_target(clause, args, bindings, result, with_place=True)
             kind = state.held.get(target)
-            if kind is None and (
-                target in self.untracked_resources or self._from_untracked(target)
-            ):
+            if kind is None and target in self.untracked_resources:
                 # 追跡の届かない場所から来た記憶域。解放してよいかは分からない。
                 self.gaps.append(
                     f"`{target}` は追跡の届かない場所から来ているため、"
@@ -2683,12 +2689,14 @@ class Verifier:
                 names.add(clause.result_name)
             saved = self._result_names
             self._result_names = names
+            self._in_postcondition = True
             try:
                 state.pc.append(
                     self.eval_spec(clause.expr, state, result, bindings=bindings, local_scope=False)
                 )
             finally:
                 self._result_names = saved
+                self._in_postcondition = False
 
         self.assumed_calls.append(callee_spec.name)
 
@@ -3202,6 +3210,21 @@ class Verifier:
             )
 
         if isinstance(node, spec_mod.Call):
+            if node.name == "old" and len(node.args) == 1:
+                # 関数に入ってきたときの値。事後条件で「1 増えた」のような
+                # 相対的な性質を書くために使う。
+                if not self._in_postcondition:
+                    raise UnsupportedConstruct(
+                        "`old` は事後条件でだけ使える（事前条件では、その値がいまの値である）"
+                    )
+                return self.eval_spec(
+                    node.args[0],
+                    self._at_entry(state),
+                    retval,
+                    bindings=bindings,
+                    local_scope=local_scope,
+                    env=env,
+                )
             args = [recur(a) for a in node.args]
             if node.name == "abs" and len(args) == 1:
                 x = self._to_bv(args[0])
@@ -3231,6 +3254,16 @@ class Verifier:
             raise UnsupportedConstruct(f"仕様で未対応の関数 `{node.name}`")
 
         raise UnsupportedConstruct(f"仕様で未対応の式 {node}")
+
+    @staticmethod
+    def _at_entry(state: State) -> State:
+        """入口の記憶域を持つ状態。`old(...)` の評価に使う。"""
+        snapshot = state.fork()
+        snapshot.data = dict(state.data)
+        snapshot.data.update(state.entry_data)
+        snapshot.ptr_data = {k: dict(v) for k, v in state.entry_ptr_data.items()}
+        snapshot.counters = dict(state.entry_counters)
+        return snapshot
 
     @staticmethod
     def _is_fp(value) -> bool:
@@ -3385,7 +3418,14 @@ class Verifier:
             cell = state.names[name]
             c = self.cells[cell]
             place = Place(cell, _zero_offset())
-            return self._value_to_bv(self.load_mem(state, place, c.elem_ty))
+            if isinstance(c.elem_ty, PtrType):
+                # ポインタを入れてある変数。指している場所を返す。
+                table = state.ptr_data.get(cell, {})
+                key = self._offset_key(place.offset)
+                if key is not None and key in table:
+                    return Value(c.elem_ty, table[key])
+            else:
+                return self._value_to_bv(self.load_mem(state, place, c.elem_ty))
 
         if local_scope and name in self.entry_ssa:
             ssa = self.entry_ssa[name]

@@ -678,6 +678,7 @@ There are seven kinds of clause.
 | `acquires { … }` | A lock this function acquires |
 | `releases { … }` | A lock this function releases |
 | `unroll N` | How many times to unroll a loop, instead of giving an invariant |
+| `old (…)` | The value as the function was entered. Only inside a postcondition, and it lets a change itself be stated, as in `*p ≡ old (*p) + 1` |
 
 Both the AnTT spelling and an ASCII spelling are accepted; ASCII is easier to type when the contract goes in the C++ source.
 
