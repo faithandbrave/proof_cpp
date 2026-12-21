@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 import z3
 
 from . import spec as spec_mod
+from . import stdlib
 from .cirtypes import (
     ArrayType,
     BoolType,
@@ -124,6 +125,8 @@ class State:
     dead: set[int] = field(default_factory=set)  # 寿命が尽きた記憶域
     # 保持している資源。名前 -> 種別（"lock" または "memory"）
     held: dict[str, str] = field(default_factory=dict)
+    # RAII の所有関係。ガードオブジェクトの記憶域 -> 握っている資源の名前
+    owns: dict[int, str] = field(default_factory=dict)
     status: str = "run"  # run / return / break / continue
     retval: Value | None = None
 
@@ -137,6 +140,7 @@ class State:
             names=dict(self.names),
             dead=set(self.dead),
             held=dict(self.held),
+            owns=dict(self.owns),
             status=self.status,
             retval=self.retval,
         )
@@ -169,6 +173,8 @@ class Verifier:
         # ロックの取得順序。(先に保持していたロック, 次に取ったロック)
         self.lock_edges: set[tuple[str, str]] = set()
         self.assumed_calls: list[str] = []
+        # 標準ライブラリとして既知の契約を使った呼び出し。
+        self.stdlib_used: list[str] = []
         # 契約が無いまま呼んだ関数。(シンボル, 本体が無いか)
         self.unchecked_calls: list[tuple[str, bool]] = []
 
@@ -377,6 +383,7 @@ class Verifier:
         self.warnings = []
         self.assumed_calls = []
         self.unchecked_calls = []
+        self.stdlib_used = []
         self.cells = {}
         self.global_cells = {}
         self.lock_edges = set()
@@ -539,6 +546,7 @@ class Verifier:
             obligations=list(self.obligations),
             warnings=list(self.warnings),
             assumed_calls=sorted(set(self.assumed_calls)),
+            stdlib_used=sorted(set(self.stdlib_used)),
             unchecked_calls=sorted(set(self.unchecked_calls)),
             lock_edges=set(self.lock_edges),
         )
@@ -998,6 +1006,23 @@ class Verifier:
             return None
 
         if kind in ("bitcast", "array_to_ptrdecay"):
+            if isinstance(value.expr, Place) and isinstance(dst_ty, PtrType):
+                # operator new は void* を返す。指す型が定まったところで、
+                # その記憶域に値を置けるようにする。
+                cell = self.cells[value.expr.cell]
+                if isinstance(cell.elem_ty, (VoidType, OpaqueType)) and not isinstance(
+                    dst_ty.pointee, (VoidType, OpaqueType)
+                ):
+                    cell.elem_ty = dst_ty.pointee
+                if value.expr.cell not in state.data:
+                    try:
+                        sort = self.bv_sort(cell.elem_ty)
+                    except UnsupportedConstruct:
+                        sort = None
+                    if sort is not None:
+                        state.data[value.expr.cell] = z3.Array(
+                            self.fresh(f"mem.{cell.name}"), IDX, sort
+                        )
             state.vals[op.results[0]] = Value(dst_ty, value.expr)
             return None
 
@@ -1125,6 +1150,18 @@ class Verifier:
             state.held[target] = "lock"
 
         for clause in callee_spec.of_kind("releases"):
+            if isinstance(clause.expr, spec_mod.Ref) and clause.expr.name == "owned":
+                # ガードが握っている資源を解放する（デストラクタ）。
+                if not args or not isinstance(args[0].expr, Place):
+                    continue
+                owned = state.owns.pop(args[0].expr.cell, None)
+                if owned is None:
+                    continue
+                if state.held.get(owned) == "lock":
+                    del state.held[owned]
+                elif state.held.get(owned) == "memory":
+                    del state.held[owned]
+                continue
             target = self._resource_target(clause, args, bindings, result)
             if state.held.get(target) != "lock":
                 self.require(
@@ -1137,11 +1174,27 @@ class Verifier:
                 continue
             del state.held[target]
 
+        # RAII のガードが資源を握る。デストラクタはここに記録した名前を解放する。
+        for clause in callee_spec.of_kind("owns"):
+            target = self._resource_target(clause, args, bindings, result)
+            if args and isinstance(args[0].expr, Place):
+                state.owns[args[0].expr.cell] = target
+
         for clause in callee_spec.of_kind("allocates"):
             target = self._resource_target(clause, args, bindings, result)
             state.held[target] = "memory"
 
         for clause in callee_spec.of_kind("frees"):
+            if isinstance(clause.expr, spec_mod.Ref) and clause.expr.name == "owned":
+                if not args or not isinstance(args[0].expr, Place):
+                    continue
+                owned = state.owns.pop(args[0].expr.cell, None)
+                if owned is not None and state.held.get(owned) == "memory":
+                    del state.held[owned]
+                    for ident, cell in self.cells.items():
+                        if cell.name == owned:
+                            state.dead.add(ident)
+                continue
             target, place = self._resource_target(clause, args, bindings, result, with_place=True)
             if state.held.get(target) != "memory":
                 self.require(
@@ -1180,6 +1233,31 @@ class Verifier:
             st.names.update(saved)
             st.dead |= expired
         return states
+
+    def op_cir_cleanup_scope(self, op: Op, state: State):
+        """デストラクタのためのスコープ。
+
+        本体を抜けるときに `cleanup` のリージョンが走る。`cir.return` で抜ける
+        場合も、戻る前にデストラクタが呼ばれるので、状態を保ってから cleanup を
+        実行し、元の終了状態に戻す。
+        """
+        body = op.region(0)
+        # `cleanup all` は常に走る。`cleanup eh` は例外が飛んだときだけなので、
+        # 例外を追跡していない現状では実行しない。
+        cleanup = op.region("all")
+
+        out: list[State] = []
+        for st in self.exec_ops(body, [state]):
+            if not cleanup:
+                out.append(st)
+                continue
+            status, retval = st.status, st.retval
+            st.status = "run"
+            for cst in self.exec_ops(cleanup, [st]):
+                cst.status = status
+                cst.retval = retval
+                out.append(cst)
+        return out
 
     def op_cir_if(self, op: Op, state: State):
         cond = self.as_bool(self.value_of(state, op.operands[0]))
@@ -1276,6 +1354,11 @@ class Verifier:
         args = [self.value_of(state, name) for name in op.operands]
         callee_spec = self.specs.get(symbol)
         callee = self.module.funcs.get(symbol)
+        if callee_spec is None:
+            # C++ 標準ライブラリは、あらかじめ契約が付いているものとして扱う。
+            callee_spec = stdlib.lookup(symbol)
+            if callee_spec is not None:
+                self.stdlib_used.append(symbol)
 
         lock_only = callee_spec is not None and any(
             callee_spec.of_kind(kind)
@@ -1297,7 +1380,7 @@ class Verifier:
             elif isinstance(ret_ty, PtrType):
                 # 返ってきたポインタの指す先を、新しい記憶域として用意する。
                 # 呼び出しごとに別の記憶域になる（確保関数は毎回別の領域を返す）。
-                label = f"{demangle(symbol)}() の戻り値"
+                label = stdlib.result_label(symbol) or f"{demangle(symbol)}() の戻り値"
                 if any(c.name == label for c in self.cells.values()):
                     label = f"{label}#{1 + sum(1 for c in self.cells.values() if c.name.startswith(label))}"
                 cell = self.new_cell(label, ret_ty.pointee, None, external=True)
@@ -1833,3 +1916,4 @@ class FunctionResult:
     assumed_calls: list[str] = field(default_factory=list)
     unchecked_calls: list[tuple[str, bool]] = field(default_factory=list)
     lock_edges: set[tuple[str, str]] = field(default_factory=set)
+    stdlib_used: list[str] = field(default_factory=list)

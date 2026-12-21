@@ -249,6 +249,53 @@ check catches any access after the release.
          read of `return value of allocate_int()`, already freed
 ```
 
+## How the C++ standard library is treated
+
+Standard library functions carry no annotations. Their bodies are not part of
+what gets verified, but the standard defines their behaviour, so the prover
+holds those definitions as contracts (`cirproof/stdlib.py`). Matching is done on
+the mangled name by substring, which absorbs the spelling differences between
+implementations (libc++'s `std::__1`, ABI tags).
+
+| Subject | Contract |
+|---------|----------|
+| `std::mutex::lock` / `unlock` (including `shared_mutex` and friends) | Acquire and release |
+| `std::lock_guard` / `std::unique_lock` / `std::scoped_lock` | Acquire on construction, release on destruction |
+| `operator new` / `operator delete` | Acquire and release |
+| `std::unique_ptr` | Takes the pointer it is given, releases it on destruction |
+
+This turns "RAII is safer than doing it by hand" into a proof. The two functions
+below, from `examples/08-stdlib/lock_guard.cpp`, have the same shape and
+different outcomes.
+
+```cpp
+void guarded_early_return(int x)        // → proved
+{
+    std::lock_guard<std::mutex> g(a);
+    if (x < 0) {
+        return;
+    }
+    counter = counter + 1;
+}
+
+void manual_early_return(int x)         // → counterexample: x = -1
+{
+    a.lock();
+    if (x < 0) {
+        return;
+    }
+    counter = counter + 1;
+    a.unlock();
+}
+```
+
+`new` and `delete` go through the same mechanism. In
+`examples/08-stdlib/new_delete.cpp`, a forgotten release, a double delete and an
+access after the release each come back as a counterexample.
+
+Destructor calls appear in ClangIR as `cir.cleanup.scope`, so symbolic execution
+can follow the fact that destruction happens along every path.
+
 ## Requirements
 
 - A Clang built with ClangIR enabled
@@ -515,6 +562,13 @@ written in both Japanese and English.
 | Example | Subject | Result |
 |---------|---------|--------|
 | `heap.cpp` | Storage | Detects forgotten releases, double frees and access after the release |
+
+### 08-stdlib
+
+| Example | Subject | Result |
+|---------|---------|--------|
+| `lock_guard.cpp` | `std::mutex` and RAII | Hand-written `lock` / `unlock` leaks on one path; `lock_guard` does not |
+| `new_delete.cpp` | `new` and `delete` | Detects forgotten releases, double deletes and access after the release |
 
 Regression tests:
 

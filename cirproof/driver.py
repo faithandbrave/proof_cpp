@@ -17,6 +17,7 @@ from pathlib import Path
 import z3
 
 from . import spec as spec_mod
+from . import stdlib
 from .parse import Func, Module, demangle, parse_module
 from .symexec import Obligation, UnsupportedConstruct, Verifier
 from .target import Environment, LanguageModel, TargetInfo
@@ -273,6 +274,8 @@ def verify_file(
         if symbol in used_symbols or not func.annotations:
             continue
         if not func.body:
+            if stdlib.find(symbol) is not None:
+                continue
             source_spec = spec_mod.parse_contract_annotations(func.annotations, demangle(symbol), [])
             if source_spec is not None:
                 specs_by_symbol[symbol] = source_spec
@@ -295,8 +298,11 @@ def verify_file(
         # 契約が無い関数も、未定義動作の検査だけは行う。
         covered = {f.symbol for f, _ in targets}
         for symbol, func in module.funcs.items():
-            if symbol not in covered and func.body:
-                targets.append((func, None))
+            if symbol in covered or not func.body:
+                continue
+            if stdlib.find(symbol) is not None or is_generated(symbol):
+                continue
+            targets.append((func, None))
 
     if only:
         targets = [(f, s) for f, s in targets if (s.name if s else demangle(f.symbol)) in only]
@@ -340,6 +346,15 @@ def verify_file(
         print()
 
     return 1 if failures else 0
+
+
+def is_generated(symbol: str) -> bool:
+    """コンパイラが生成した関数か（グローバル変数の初期化など）。"""
+    return (
+        symbol.startswith("__cxx_global_var_init")
+        or symbol.startswith("_GLOBAL__sub_I")
+        or symbol.startswith("__cxa_")
+    )
 
 
 def find_lock_cycle(edges: set[tuple[str, str]]) -> list[str] | None:
@@ -435,6 +450,11 @@ def verify_function(
         for kind, count in sorted(kinds.items()):
             print(f"    - {KIND_LABEL.get(kind, kind)}: {count} 件")
 
+    if result.stdlib_used:
+        print(
+            "  標準ライブラリとして既知の契約を使った呼び出し: "
+            + "、".join(sorted({stdlib.describe(sym) for sym in result.stdlib_used}))
+        )
     if result.assumed_calls:
         print("  契約を使って置き換えた呼び出し: " + "、".join(result.assumed_calls))
     externals = [demangle(sym) for sym, is_external in result.unchecked_calls if is_external]

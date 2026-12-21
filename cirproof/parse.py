@@ -85,7 +85,11 @@ _ALIAS_RE = re.compile(r"^(![A-Za-z_][\w.]*)\s*=\s*(.+)$")
 _SSA_RE = re.compile(r"%[\w.]+")
 _RESULT_RE = re.compile(r"^((?:%[\w.]+\s*,\s*)*%[\w.]+)\s*=\s*(.*)$")
 _OPNAME_RE = re.compile(r"^([a-z_][\w.]*)")
-_REGION_LABELS = {"cond", "body", "step", "else", "true", "false", "then", "do", "while"}
+_REGION_LABELS = {
+    "cond", "body", "step", "else", "true", "false", "then", "do", "while",
+    # cir.cleanup.scope の後始末リージョン。all は常に、eh は例外時だけ走る。
+    "all", "eh",
+}
 
 
 def demangle(symbol: str) -> str:

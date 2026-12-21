@@ -1,0 +1,152 @@
+"""C++ 標準ライブラリに、あらかじめ契約が付いているものとして扱う。
+
+標準ライブラリの関数は本体が検証対象に入らないため、注釈も契約ファイルも無い。
+しかし規格が動作を定めているので、その規定を契約として持っておけば、利用側の
+コードを検証できる。ここにはマングル名の照合表を置く。
+
+照合はマングル名の部分一致で行う。実体化された関数名には ABI タグ
+(`B11n240000qe17` など) や inline namespace (`St3__1` = `std::__1`) が入り、
+標準ライブラリの実装ごとに綴りが変わるためである。
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from . import spec as spec_mod
+
+
+@dataclass
+class StdEntry:
+    """標準ライブラリの1項目。"""
+
+    pattern: re.Pattern[str]
+    name: str  # 報告に出す名前
+    clauses: list[tuple[str, str]]  # (節の種別, 式のテキスト)
+    note: str = ""
+    result_label: str = ""  # 戻り値が指す記憶域の呼び名
+
+
+def _entry(
+    pattern: str,
+    name: str,
+    clauses: list[tuple[str, str]],
+    note: str = "",
+    result_label: str = "",
+) -> StdEntry:
+    return StdEntry(re.compile(pattern), name, clauses, note, result_label)
+
+
+# ロックを扱う型。`lock_guard` / `unique_lock` / `scoped_lock` は、構築で取得し
+# 破棄で解放する。CIR では構築が C1/C2、破棄が D0/D1/D2 として現れる。
+_LOCKABLE = r"(?:mutex|timed_mutex|recursive_mutex|recursive_timed_mutex|shared_mutex|shared_timed_mutex)"
+
+ENTRIES: list[StdEntry] = [
+    # --- std::mutex とその仲間 --------------------------------------------
+    _entry(
+        rf"^_ZNSt(?:3__1)?\d*{_LOCKABLE}4lockEv$",
+        "std::mutex::lock",
+        [("acquires", "this")],
+        "規格はこの呼び出しでロックを取得すると定めている",
+    ),
+    _entry(
+        rf"^_ZNSt(?:3__1)?\d*{_LOCKABLE}6unlockEv$",
+        "std::mutex::unlock",
+        [("releases", "this")],
+        "規格は、呼び出し元がロックを保持していることを事前条件としている",
+    ),
+    # --- RAII のロックガード ------------------------------------------------
+    _entry(
+        r"^_ZNSt(?:3__1)?\d*(?:lock_guard|scoped_lock)I.*C[12]",
+        "std::lock_guard",
+        [("acquires", "arg1"), ("owns", "arg1")],
+        "構築でロックを取得し、破棄で解放する",
+    ),
+    _entry(
+        r"^_ZNSt(?:3__1)?\d*(?:lock_guard|scoped_lock)I.*D[012]",
+        "std::lock_guard::~lock_guard",
+        [("releases", "owned")],
+        "",
+    ),
+    _entry(
+        r"^_ZNSt(?:3__1)?\d*unique_lockI.*C[12]",
+        "std::unique_lock",
+        [("acquires", "arg1"), ("owns", "arg1")],
+        "構築でロックを取得し、破棄で解放する（defer_lock を渡す形は未対応）",
+    ),
+    _entry(
+        r"^_ZNSt(?:3__1)?\d*unique_lockI.*D[012]",
+        "std::unique_lock::~unique_lock",
+        [("releases", "owned")],
+        "",
+    ),
+    # --- 記憶域の確保と解放 --------------------------------------------------
+    _entry(
+        r"^_Zn[wa][mj]$",
+        "operator new",
+        [("allocates", "result")],
+        "確保した記憶域は、対応する operator delete で解放する",
+        "new で確保した記憶域",
+    ),
+    _entry(
+        r"^_Zd[la]Pv(?:[mj]|St11align_val_t.*)?$",
+        "operator delete",
+        [("frees", "arg0")],
+        "",
+    ),
+    _entry(
+        r"^_ZNSt(?:3__1)?\d*unique_ptrI.*C[12]",
+        "std::unique_ptr",
+        [("owns", "arg1")],
+        "受け取ったポインタを握り、破棄で解放する",
+    ),
+    _entry(
+        r"^_ZNSt(?:3__1)?\d*unique_ptrI.*D[012]",
+        "std::unique_ptr::~unique_ptr",
+        [("frees", "owned")],
+        "",
+    ),
+]
+
+
+def result_label(symbol: str) -> str | None:
+    """その呼び出しの戻り値が指す記憶域の呼び名。"""
+    entry = find(symbol)
+    if entry is None or not entry.result_label:
+        return None
+    return entry.result_label
+
+
+def lookup(symbol: str) -> spec_mod.FunctionSpec | None:
+    """マングル名から、標準ライブラリの契約を引く。"""
+    entry = find(symbol)
+    if entry is None:
+        return None
+    clauses = [
+        spec_mod.Clause(
+            kind=kind,
+            expr=spec_mod.Parser(spec_mod.tokenize(text)).parse_expr(),
+            source=text,
+            origin="stdlib",
+        )
+        for kind, text in entry.clauses
+    ]
+    return spec_mod.FunctionSpec(name=entry.name, params=[], return_type=None, clauses=clauses)
+
+
+def find(symbol: str) -> StdEntry | None:
+    for entry in ENTRIES:
+        if entry.pattern.search(symbol):
+            return entry
+    return None
+
+
+def describe(symbol: str) -> str:
+    """報告に出す、その項目の説明。"""
+    entry = find(symbol)
+    if entry is None:
+        return symbol
+    if entry.note:
+        return f"{entry.name}（{entry.note}）"
+    return entry.name

@@ -120,6 +120,33 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # C++ 標準ライブラリを、契約が付いているものとして扱う。
+    (
+        "08-stdlib/lock_guard.cpp",
+        "c++17",
+        {"only": ["guarded", "guarded_early_return"], "check_all": True},
+        0,
+        ["std::lock_guard", "証明できた"],
+    ),
+    (
+        "08-stdlib/lock_guard.cpp",
+        "c++17",
+        {"check_all": True},
+        1,
+        ["std::mutex::lock", "ロックの解放忘れ", "a → b → a"],
+    ),
+    (
+        "08-stdlib/new_delete.cpp",
+        "c++17",
+        {"check_all": True},
+        1,
+        [
+            "確保した記憶域を解放しないまま関数を抜けている: new で確保した記憶域",
+            "二重解放のおそれ",
+            "解放済みの `new で確保した記憶域` への読み出し",
+        ],
+    ),
+    ("08-stdlib/new_delete.cpp", "c++17", {"only": ["balanced"], "check_all": True}, 0, ["証明できた"]),
     # 契約なしの未定義動作検査。
     (
         "01-integer/undefined_behavior.cpp",

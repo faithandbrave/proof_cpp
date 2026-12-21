@@ -233,6 +233,50 @@ void free_int(int* p) frees(p);
          解放済みの `allocate_int() の戻り値` への読み出し
 ```
 
+## C++ 標準ライブラリの扱い
+
+標準ライブラリの関数には注釈を書かない。本体が検証の対象に入らないかわりに、
+規格が動作を定めているので、その規定を契約として証明器が持っている
+（`cirproof/stdlib.py`）。マングル名で照合するため、実装ごとの綴りの違い
+（libc++ の `std::__1` や ABI タグ）は部分一致で吸収する。
+
+| 対象 | 契約 |
+|------|------|
+| `std::mutex::lock` / `unlock`（`shared_mutex` などを含む） | 取得と解放 |
+| `std::lock_guard` / `std::unique_lock` / `std::scoped_lock` | 構築で取得し、破棄で解放する |
+| `operator new` / `operator delete` | 確保と解放 |
+| `std::unique_ptr` | 受け取ったポインタを握り、破棄で解放する |
+
+これにより、RAII を使うと手書きより安全だということが証明の形で出る。
+`examples/08-stdlib/lock_guard.cpp` の次の2つは、同じ構造で結果が分かれる。
+
+```cpp
+void guarded_early_return(int x)        // → 証明できた
+{
+    std::lock_guard<std::mutex> g(a);
+    if (x < 0) {
+        return;
+    }
+    counter = counter + 1;
+}
+
+void manual_early_return(int x)         // → 反例: x = -1
+{
+    a.lock();
+    if (x < 0) {
+        return;
+    }
+    counter = counter + 1;
+    a.unlock();
+}
+```
+
+`new` と `delete` も同じ機構で扱う。`examples/08-stdlib/new_delete.cpp` では、
+解放忘れ・二重解放・解放後のアクセスがそれぞれ反例として出る。
+
+デストラクタの呼び出しは ClangIR に `cir.cleanup.scope` として現れるので、
+どの経路を通っても破棄が走ることを、記号実行がそのまま追える。
+
 ## 必要なもの
 
 - ClangIR を有効にした Clang
@@ -489,6 +533,13 @@ size_t の幅        : 64 bit
 | 例 | 内容 | 結果 |
 |----|------|------|
 | `heap.cpp` | 記憶域 | 解放忘れ・二重解放・解放後のアクセスを検出 |
+
+### 08-stdlib — C++ 標準ライブラリ
+
+| 例 | 内容 | 結果 |
+|----|------|------|
+| `lock_guard.cpp` | `std::mutex` と RAII | 手書きの `lock` / `unlock` は経路で漏れ、`lock_guard` は漏れない |
+| `new_delete.cpp` | `new` と `delete` | 解放忘れ・二重解放・解放後のアクセスを検出 |
 
 回帰テスト:
 

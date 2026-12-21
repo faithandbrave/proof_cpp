@@ -32,3 +32,11 @@
 #if !defined(guarded_by)
 #  define guarded_by(...) __attribute__((annotate("guarded_by:" #__VA_ARGS__)))
 #endif
+
+// RAII のガードが資源を握ることの宣言。デストラクタ側は releases(owned) や
+// frees(owned) と書く。
+// Declares that an RAII guard takes ownership of a resource. The destructor
+// side is written as releases(owned) or frees(owned).
+#if !defined(owns)
+#  define owns(...) __attribute__((annotate("owns:" #__VA_ARGS__)))
+#endif
