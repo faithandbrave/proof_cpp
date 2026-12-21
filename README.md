@@ -124,10 +124,37 @@ int keeps_tail()            // → result ≡ 42 is proved
 }
 ```
 
-When a function without a contract is called, the storage behind every pointer
-passed to it is reset. That is the conservative reading, and it states the fact
-that nothing is known about what the callee did. Writing a contract is what buys
-back the knowledge about the parts it does not touch.
+When a function without a contract is called, everything known about storage
+reachable from outside is dropped: global variables and whatever the pointers
+passed to it point at, along with counts and states such as whether a
+`std::optional` holds a value. That is the conservative reading, and it states
+the fact that nothing is known about what the callee did.
+
+A function that has a contract but lists no `modifies`, on the other hand, is
+declaring that it writes nothing. Global variables can be named in contracts.
+
+```
+fn bump_counter () -> void {
+    modifies { counter }
+    ensures  { counter ≡ 1 }
+}
+```
+
+```cpp
+int after_unknown()   // → counterexample: bump has no contract
+{
+    counter = 0;
+    bump();
+    return counter;
+}
+
+int after_bump()      // → result ≡ 1 is proved
+{
+    counter = 0;
+    bump_counter();
+    return counter;
+}
+```
 
 ## Handling external input
 
@@ -799,6 +826,7 @@ written in both Japanese and English.
 | `pipeline.cpp` | Verification across functions | The caller that fails to forward preconditions is refuted |
 | `frame.cpp` | Frame condition | Shows that knowledge about unmodified storage is preserved |
 | `frame_range.cpp` | A narrowed frame | Values outside the written range stay known across the call |
+| `side_effect.cpp` | Callee side effects | Global values are not relied on across a call without a contract |
 | `input_validation.cpp` | External input | Points out missing validation and makes the trust boundary explicit |
 
 ### 06-concurrency

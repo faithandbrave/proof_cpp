@@ -1,0 +1,25 @@
+fn touch_nothing () -> void {
+    -- modifies を書かないので、何も書き換えないという宣言になる。
+    -- With no modifies clause, this declares that nothing is written.
+    requires { true }
+}
+
+fn bump_counter () -> void {
+    modifies { counter }
+
+    ensures  { counter ≡ 1 }
+}
+
+fn after_unknown () -> int {
+    -- bump は契約が無いので、counter の値は分からなくなる。
+    -- bump has no contract, so the value of counter becomes unknown.
+    ensures { result ≡ 0 }
+}
+
+fn after_pure () -> int {
+    ensures { result ≡ 0 }
+}
+
+fn after_bump () -> int {
+    ensures { result ≡ 1 }
+}

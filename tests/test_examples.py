@@ -53,6 +53,15 @@ CASES = [
         1,
         ["事後条件 `result ≡ 42`"],
     ),
+    # 呼び出し先の副作用。
+    (
+        "05-contract/side_effect.cpp",
+        "c++17",
+        {"only": ["after_pure", "after_bump"]},
+        0,
+        ["証明できた"],
+    ),
+    ("05-contract/side_effect.cpp", "c++17", {"only": ["after_unknown"]}, 1, ["事後条件"]),
     # 外部入力の扱い。
     (
         "05-contract/input_validation.cpp",

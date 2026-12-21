@@ -420,6 +420,23 @@ class Verifier:
         state.data[place.cell] = new
         state.init[place.cell] = z3.K(IDX, z3.BoolVal(True))
 
+    def forget_reachable(self, state: State, args: list[Value]) -> None:
+        """外から触れる記憶域について、知っていることを捨てる。
+
+        契約の無い関数を呼んだあとに使う。呼び出し先はグローバル変数を書き換えて
+        いるかもしれないし、渡したポインタの指す先も書き換えているかもしれない。
+        要素数や状態（`std::optional` が値を持つか、など）も当てにできなくなる。
+        """
+        touched = {cell for cell in self.global_cells.values()}
+        for arg in args:
+            if isinstance(arg.expr, Place) and not arg.expr.is_null:
+                touched.add(arg.expr.cell)
+
+        for cell in touched:
+            self.reset_storage(state, Place(cell, _zero_offset()))
+            state.counters = {k: v for k, v in state.counters.items() if k[0] != cell}
+            state.flags = {k: v for k, v in state.flags.items() if k[0] != cell}
+
     def check_access(self, state: State, place: Place, op: Op, what: str) -> bool:
         """参照外しできる場所かを検査する。続行してよければ True。"""
         if place.origin is not None and place.version is not None:
@@ -1420,6 +1437,10 @@ class Verifier:
             raise UnsupportedConstruct("資源の指定は変数名か this、result で書くこと")
 
         index_match = re.fullmatch(r"arg(\d+)", expr.name)
+        if expr.name in self.global_cells:
+            cell = self.global_cells[expr.name]
+            place = Place(cell, _zero_offset())
+            return (expr.name, place) if with_place else expr.name
         if expr.name == "this":
             if not args:
                 raise UnsupportedConstruct("`this` を指定したが引数がない")
@@ -1831,12 +1852,11 @@ class Verifier:
             state.vals[op.results[0]] = result
 
         if callee_spec is None:
-            # 契約が無い関数。呼び出し先が書き換えたかもしれないので、渡した
-            # ポインタの指す先はすべて未知に戻す。戻り値も未知のままにしておけば
-            # 健全だが、呼び出し先で未定義動作が起きないことは何も言えない。
-            for arg in args:
-                if isinstance(arg.expr, Place):
-                    self.reset_storage(state, arg.expr)
+            # 契約が無い関数。呼び出し先が何を書き換えたか分からないので、外から
+            # 触れる記憶域はすべて未知に戻す。グローバル変数と、渡したポインタの
+            # 指す先がそれにあたる。戻り値も未知のままにしておけば健全だが、
+            # 呼び出し先で未定義動作が起きないことは何も言えない。
+            self.forget_reachable(state, args)
             self.unchecked_calls.append((symbol, callee is None or not callee.body))
             return None
 
@@ -2489,6 +2509,15 @@ class Verifier:
             return Value(PtrType(VoidType()), null_place())
         if name in consts:
             return z3.BitVecVal(consts[name], self.spec_width)
+
+        # グローバル変数は、どこからでも名前で参照できる。
+        if name in self.global_cells:
+            cell = self.global_cells[name]
+            info = self.cells[cell]
+            place = Place(cell, _zero_offset())
+            if isinstance(info.elem_ty, (ArrayType, OpaqueType)):
+                return Value(PtrType(info.elem_ty), place)
+            return self._value_to_bv(self.load_mem(state, place, info.elem_ty))
 
         # ループ不変条件などでは、現在見えている変数を参照できる。
         # 呼び出し先の契約を評価するときは、呼び出し元の変数は見えない。
