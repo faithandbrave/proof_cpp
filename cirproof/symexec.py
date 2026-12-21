@@ -1022,17 +1022,13 @@ class Verifier:
 
         # 型の不変条件を入口で仮定する。private メンバは外から壊せないので、
         # 公開メンバ関数を一通り検証すれば保たれる、という論証の前半にあたる。
-        tspec, record_text = self._this_type_spec(func)
         # メンバを守るロックは、`this` だけでなく引数で渡されたオブジェクトにも
         # 効く。`transfer(Account& to)` が `to.balance` を触るなら、`to.guard` を
         # 保持しているかが問われる。
         for st in states:
             self._apply_param_guards(st)
-        if tspec is not None:
-            for st in states:
-                place = self._this_place(st, func)
-                if place is None:
-                    continue
+        for st in states:
+            for place, tspec, record_text in self._invariant_targets(st, func):
                 binds = self._type_invariant_bindings(st, place, record_text)
                 for clause in tspec.of_kind("invariant"):
                     try:
@@ -1159,11 +1155,8 @@ class Verifier:
         # 型の不変条件を出口で確かめる。private メンバは外から壊せないので、
         # 公開メンバ関数を一通りこれで検証すれば、その型を使う側は不変条件を
         # 仮定できる。Rust の `unsafe` が担う「安全な抽象」の論証と同じ構造。
-        if tspec is not None:
-            for st in finals:
-                place = self._this_place(st, func)
-                if place is None:
-                    continue
+        for st in finals:
+            for place, tspec, record_text in self._invariant_targets(st, func):
                 binds = self._type_invariant_bindings(st, place, record_text)
                 for clause in tspec.of_kind("invariant"):
                     try:
@@ -1472,6 +1465,42 @@ class Verifier:
         if value is None or not isinstance(value.expr, Place) or value.expr.is_null:
             return None
         return value.expr
+
+    def _invariant_targets(
+        self, state: State, func: Func
+    ) -> list[tuple[Place, spec_mod.TypeSpec, str]]:
+        """不変条件を課すオブジェクトを、引数のなかから集める。
+
+        `this` だけでは足りない。`merge(Buffer& other)` が `other` を壊せば、
+        壊れた `Buffer` が外に残る。引数で渡された同じ型のオブジェクトにも、
+        入口で仮定し出口で確かめる。
+        """
+        if not self.type_specs:
+            return []
+        out: list[tuple[Place, spec_mod.TypeSpec, str]] = []
+        seen: set[int] = set()
+        for ssa, tytext in func.params:
+            value = state.vals.get(ssa)
+            if value is None or not isinstance(value.expr, Place) or value.expr.is_null:
+                continue
+            if value.expr.cell in seen:
+                continue
+            try:
+                ptr_ty = self.ty(tytext)
+            except Exception:
+                continue
+            if not isinstance(ptr_ty, PtrType):
+                continue
+            text = str(ptr_ty.pointee)
+            name = self._record_name(text)
+            if name is None:
+                continue
+            spec = self.type_specs.get(name) or self.type_specs.get(name.rsplit("::", 1)[-1])
+            if spec is None:
+                continue
+            seen.add(value.expr.cell)
+            out.append((value.expr, spec, text))
+        return out
 
     def _this_type_spec(self, func: Func) -> tuple[spec_mod.TypeSpec | None, str]:
         """メンバ関数なら、`this` が指す型の不変条件を引く。"""
@@ -4065,6 +4094,11 @@ class Verifier:
         wanted = f"{parent.name}.{name}"
         for (owner, _), ident in self.member_cells.items():
             if owner == place.cell and self.cells[ident].name == wanted:
+                # 別のパスで作った記憶域は、このパスではまだ中身を持たない。
+                # 引数が複数あると null の場合分けでパスが分かれるので、
+                # ここで用意しておかないと値が読めない。
+                if ident not in state.data and ident not in state.ptr_data:
+                    self.alloc_state_cell(state, ident, initialized=parent.external)
                 return ident
         # 本体を走る前でも参照できるよう、控えておいた並び順から作る。
         layout = self.member_layout.get((str(parent.elem_ty), name))

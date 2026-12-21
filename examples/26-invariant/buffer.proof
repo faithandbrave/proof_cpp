@@ -45,3 +45,22 @@ fn Buffer::shrink_broken (this : Buffer*) (n : int) -> void {
     requires { this ≢ nullptr × 0 ≤ n }
     modifies { this }
 }
+
+-- 引数で渡されたオブジェクトの不変条件も、入口で仮定できる。
+-- The invariant on an object passed in as an argument may be assumed on entry.
+fn Buffer::slack_of (this : Buffer*) (other : Buffer*) const -> int {
+    requires { this ≢ nullptr × other ≢ nullptr }
+    ensures  { 0 ≤ result }
+}
+
+-- 同じ型のポインタ引数が2つあるので、呼び出し側は同じオブジェクトを渡せる。
+-- `this ≢ other` を書かないと、別名のパスで this も書き換わることになり、
+-- `modifies { other }` だけでは足りなくなる。
+-- Two pointer parameters of the same type mean the caller can pass the same
+-- object. Without `this != other`, the aliasing path writes through this as
+-- well, and `modifies { other }` alone no longer covers it.
+fn Buffer::wreck (this : Buffer*) (other : Buffer*) const -> void {
+    requires { this ≢ nullptr × other ≢ nullptr × this ≢ other }
+    requires { other.cap < intMax }
+    modifies { other }
+}

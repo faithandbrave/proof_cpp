@@ -527,6 +527,21 @@ CASES = [
         1,
         ["型の不変条件"],
     ),
+    # 不変条件は引数で渡されたオブジェクトにも課される。
+    (
+        "26-invariant/buffer.cpp",
+        "c++17",
+        {"only": ["Buffer::slack_of"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "26-invariant/buffer.cpp",
+        "c++17",
+        {"only": ["Buffer::wreck"]},
+        1,
+        ["型の不変条件"],
+    ),
     # 切り離したスレッドへ渡したローカル。
     (
         "06-concurrency/thread_lifetime.cpp",

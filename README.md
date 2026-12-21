@@ -880,6 +880,10 @@ once keeps the invariant. The argument has the same shape as the one Rust's
 `unsafe` carries, and it lets code using `Buffer` skip the bounds check on
 `data`. See [`examples/26-invariant/`](examples/26-invariant/).
 
+The invariant binds more than `this`.
+If `wreck(Buffer& other)` breaks `other`, a broken `Buffer` is left behind just as surely as if it had broken `this`.
+Any object of the type passed in as an argument is assumed on entry and checked on exit.
+
 Only a member something in this translation unit touches can be named: a
 member's name appears in CIR's `get_member` and nowhere in the type's spelling.
 
