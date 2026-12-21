@@ -95,6 +95,9 @@ IDX = z3.BitVecSort(64)
 # 実際の幅は対象の型に合わせて Verifier が決める（広すぎると除算が重くなる）。
 DEFAULT_SPEC_WIDTH = 64
 
+# 個数として扱う状態の名前。これ以外は真偽値の状態として扱う。
+COUNTER_NAMES = {"size", "length", "capacity", "count"}
+
 
 def _zero_offset() -> z3.ExprRef:
     return z3.BitVecVal(0, 64)
@@ -134,6 +137,8 @@ class State:
     owns: dict[int, str] = field(default_factory=dict)
     # オブジェクトの状態。(記憶域, 状態名) -> その状態が成り立つか
     flags: dict[tuple[int, str], z3.BoolRef] = field(default_factory=dict)
+    # 個数で表す状態。(記憶域, 状態名) -> 要素数など
+    counters: dict[tuple[int, str], z3.ExprRef] = field(default_factory=dict)
     status: str = "run"  # run / return / break / continue
     retval: Value | None = None
 
@@ -149,6 +154,7 @@ class State:
             held=dict(self.held),
             owns=dict(self.owns),
             flags=dict(self.flags),
+            counters=dict(self.counters),
             status=self.status,
             retval=self.retval,
         )
@@ -320,6 +326,20 @@ class Verifier:
             raw = z3.If(raw, z3.BitVecVal(1, 8), z3.BitVecVal(0, 8))
         state.data[place.cell] = z3.Store(state.data[place.cell], place.offset, raw)
         state.init[place.cell] = z3.Store(state.init[place.cell], place.offset, z3.BoolVal(True))
+
+    def object_counter(self, state: State, cell: int, name: str):
+        """個数で表す状態（要素数など）。初めて参照したときは未知とする。
+
+        符号なしの個数なので、仕様の評価幅で 0 以上の値として扱う。
+        """
+        key = (cell, name)
+        if key not in state.counters:
+            label = self.cells[cell].name if cell in self.cells else str(cell)
+            value = z3.BitVec(f"count.{label}.{name}#{cell}", self.spec_width)
+            state.counters[key] = value
+            # 個数は負にならない。
+            state.pc.append(value >= 0)
+        return state.counters[key]
 
     def object_flag(self, state: State, cell: int, name: str) -> z3.BoolRef:
         """オブジェクトの状態を表す真偽値。初めて参照したときは未知とする。"""
@@ -1256,6 +1276,15 @@ class Verifier:
             flag = self.object_flag(state, args[0].expr.cell, clause.expr.name)
             state.pc.append(self.as_bool(result) == flag)
 
+        # 戻り値が、その個数そのものを表す（size など）。
+        for clause in callee_spec.of_kind("counts"):
+            if not isinstance(clause.expr, spec_mod.Ref) or result is None:
+                continue
+            if not (args and isinstance(args[0].expr, Place)):
+                continue
+            counter = self.object_counter(state, args[0].expr.cell, clause.expr.name)
+            state.pc.append(counter == self._value_to_bv(result))
+
         # RAII のガードが資源を握る。デストラクタはここに記録した名前を解放する。
         for clause in callee_spec.of_kind("owns"):
             target = self._resource_target(clause, args, bindings, result)
@@ -1536,11 +1565,10 @@ class Verifier:
         args: list[Value],
     ) -> dict[str, Value]:
         """呼び出し先の仮引数名と実引数を対応づける。"""
+        # メンバ関数の契約では `this` でレシーバを、`argN` で各実引数を指せる。
+        base = {f"arg{i}": value for i, value in enumerate(args)}
         if args:
-            # メンバ関数の契約では `this` でレシーバを指せる。
-            base = {"this": args[0]}
-        else:
-            base = {}
+            base["this"] = args[0]
         names = [n for n in callee_spec.param_names if n]
         if len(names) < len(args) and callee is not None:
             inferred = self._infer_param_names(callee)
@@ -1889,9 +1917,11 @@ class Verifier:
             if node.name == "cond" and len(args) == 3:
                 return z3.If(self._to_bool(args[0]), args[1], args[2])
             if len(node.args) == 1:
-                # `engaged this` のように、オブジェクトの状態を問う述語。
+                # `engaged this` や `size this` のように、オブジェクトの状態を問う。
                 target = recur(node.args[0])
                 if isinstance(target, Value) and isinstance(target.expr, Place):
+                    if node.name in COUNTER_NAMES:
+                        return self.object_counter(state, target.expr.cell, node.name)
                     return self.object_flag(state, target.expr.cell, node.name)
             raise UnsupportedConstruct(f"仕様で未対応の関数 `{node.name}`")
 

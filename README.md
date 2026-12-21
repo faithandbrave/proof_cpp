@@ -339,6 +339,7 @@ implementations (libc++'s `std::__1`, ABI tags).
 | `operator new` / `operator delete` | Acquire and release |
 | `std::unique_ptr` | Takes the pointer it is given, releases it on destruction |
 | `std::optional` / `std::expected` | Whether a value is held; `operator*` requires that it is |
+| `std::vector` / `array` / `span` / `string` | The element count; `operator[]` requires the subscript to be in range |
 
 This turns "RAII is safer than doing it by hand" into a proof. The two functions
 below, from `examples/08-stdlib/lock_guard.cpp`, have the same shape and
@@ -388,6 +389,19 @@ produces a counterexample.
 
 No precondition is placed on `value()`: throwing when no value is held is what
 the standard prescribes, not undefined behaviour.
+
+Contiguous sequences work the same way: what `size()` returned is remembered as
+the element count, and `operator[]` requires the subscript to fall within it.
+`at()` carries no precondition, since throwing out of range is prescribed.
+
+```
+── function off_by_one ──      // if (i <= v.size()) { return v[i]; }
+  [counterexample] precondition of the callee
+         `std::vector::operator[]` requires `arg1 < size this` to hold before the call
+         counterexample: v.size = 13211731719356416, i = 13211731719356416
+── function checked ──         // if (i < v.size()) { return v[i]; }
+  → proved: no undefined behaviour, postconditions hold (partial correctness)
+```
 
 ## Requirements
 
@@ -672,6 +686,12 @@ written in both Japanese and English.
 | Example | Subject | Result |
 |---------|---------|--------|
 | `optional.cpp` | Whether a value is held | Detects a missing check, and a check the wrong way round |
+
+### 10-container
+
+| Example | Subject | Result |
+|---------|---------|--------|
+| `vector.cpp` | Subscripting | Detects a missing check, an empty sequence, and an off-by-one boundary |
 
 Regression tests:
 

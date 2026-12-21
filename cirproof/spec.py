@@ -225,6 +225,7 @@ _CLAUSE_KINDS = (
     "sets",
     "clears",
     "returns",
+    "counts",
 )
 
 
@@ -481,6 +482,7 @@ _CONTRACT_KINDS = {
     "sets": "sets",
     "clears": "clears",
     "returns": "returns",
+    "counts": "counts",
 }
 
 

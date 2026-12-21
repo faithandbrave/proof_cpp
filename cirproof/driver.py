@@ -158,7 +158,9 @@ def format_model(model: z3.ModelRef) -> str:
     items = []
     for decl in sorted(model.decls(), key=lambda d: d.name()):
         name = decl.name()
-        if name.startswith("flag."):
+        if name.startswith("count."):
+            name = name[len("count.") :].split("#")[0]
+        elif name.startswith("flag."):
             body = name[len("flag.") :].split("#")[0]
             items.append(f"{body} = {'真' if z3.is_true(model[decl]) else '偽'}")
             continue

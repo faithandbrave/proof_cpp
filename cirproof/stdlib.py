@@ -135,7 +135,7 @@ ENTRIES: list[StdEntry] = [
         "値を持たない状態で構築する",
     ),
     _entry(
-        r"^_ZNSt(?:3__1)?\d*optionalI.*E5resetEv",
+        r"^_ZNSt(?:3__1)?\d*optionalI.*E5reset",
         "std::optional::reset",
         [("clears", "engaged")],
         "",
@@ -144,6 +144,26 @@ ENTRIES: list[StdEntry] = [
         r"^_ZNSt(?:3__1)?\d*optionalI.*E7emplace",
         "std::optional::emplace",
         [("sets", "engaged")],
+        "",
+    ),
+    # --- 連続した列の添字アクセス -------------------------------------------
+    # operator[] は範囲外のとき未定義動作。at() は例外を投げるので対象外。
+    _entry(
+        r"^_ZNK?St(?:3__1)?\d*(?:vector|array|span|basic_string|basic_string_view)I.*E4size",
+        "std::vector::size",
+        [("counts", "size")],
+        "要素数を返す",
+    ),
+    _entry(
+        r"^_ZNK?St(?:3__1)?\d*(?:vector|array|span|basic_string|basic_string_view)I.*Eix",
+        "std::vector::operator[]",
+        [("requires", "arg1 < size this")],
+        "範囲外の添字は未定義動作",
+    ),
+    _entry(
+        r"^_ZNK?St(?:3__1)?\d*(?:vector|array|span|basic_string)I.*E5empty",
+        "std::vector::empty",
+        [("returns", "is_empty")],
         "",
     ),
 ]
