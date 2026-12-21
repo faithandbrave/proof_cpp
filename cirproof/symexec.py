@@ -1189,15 +1189,10 @@ class Verifier:
         if not (isinstance(src.expr, Place) and isinstance(dst.expr, Place)):
             raise UnsupportedConstruct("memcpy の引数が記憶域を指していない")
 
+        # ClangIR は memcpy / memmove を呼び出しではなく専用の演算として出すので、
+        # マングル名の照合には現れない。報告では契約表と同じ扱いにする。
         name = "memmove" if overlap_allowed else "memcpy"
-        self.stdlib_used.append(
-            (
-                name,
-                "領域が重なっていてもよい"
-                if overlap_allowed
-                else "コピー元とコピー先が重なっていると未定義動作",
-            )
-        )
+        self.stdlib_used.append(name)
         # null・寿命・範囲は、ふつうのアクセスと同じ検査にかける。
         for place, role in ((dst.expr, "コピー先"), (src.expr, "コピー元")):
             if not self.check_access(state, place, op, f"{name} の{role}"):

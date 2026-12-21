@@ -535,6 +535,8 @@ void free_int(int* p) frees(p);
 | `std::future::wait` / `get` | 結果が出るまで待つ |
 | `std::thread` | 構築で手に入れ、`join` / `detach` で手放す。どちらもせずに破棄すると `std::terminate` が呼ばれる |
 | `fopen` / `fclose` | 開いたファイルを閉じたか。`fopen` は失敗すると null を返す |
+| `memcpy` / `memmove` / `memset` | 書き換える範囲。`memcpy` はコピー元とコピー先が重なると未定義動作で、重なってよいのは `memmove` だけ |
+| `strcpy` / `strlen` など | NUL 終端までの長さに結果が左右され、終端の位置を表せないため、未対応として打ち切る |
 | `malloc` / `calloc` / `free` | 確保と解放。失敗すると null を返す。`new` とは種別を分けてあるので取り違えも検出する |
 | `operator new (nothrow)` | 失敗すると null を返す（例外は投げない） |
 
@@ -731,6 +733,8 @@ fn Counter::value (this : Counter*) const -> int {
 | `releases { … }` | その関数が解放するロック |
 | `unroll N` | 不変条件を与える代わりにループを展開する回数 |
 | `s.member` | 構造体のメンバ。`this.n` のように書く |
+| `separated (…) (…)` | 領域がどの2つを取っても重ならないこと。`memcpy` の重なり禁止がこれにあたる |
+| `bytes p n` | `p` から `n` バイトの範囲。要素の大きさで割って添字に直す |
 | `old (…)` | 関数に入ってきたときの値。事後条件のなかでだけ使える。`*p ≡ old (*p) + 1` のように、変化そのものを書ける |
 
 記号は AnTT の綴りと ASCII の綴りの両方を受け付ける。
@@ -948,6 +952,7 @@ size_t の幅        : 64 bit
 
 | 例 | 内容 | 結果 |
 |----|------|------|
+| [`memcpy.cpp`](examples/18-cmemory/memcpy.cpp) / [`memcpy.proof`](examples/18-cmemory/memcpy.proof) | 領域の重なり | `memcpy` に重なる範囲を渡すと反例。`memmove` と、離れた範囲は証明できる |
 | [`malloc.cpp`](examples/18-cmemory/malloc.cpp) / [`malloc.proof`](examples/18-cmemory/malloc.proof) | null の返却 | 確かめずに使う誤り・経路ごとの解放漏れ・`delete` との取り違えを検出 |
 
 ### 17-buffer — ポインタで渡された領域

@@ -458,6 +458,21 @@ CASES = [
         ["無効になった参照・イテレータの使用", "そのあと `v` が変更されている"],
     ),
     # 未定義動作のパターン集。
+    # memcpy の領域の重なり。
+    (
+        "18-cmemory/memcpy.cpp",
+        "c++17",
+        {"only": ["copy_apart", "shift_left_ok", "copy_halves"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "18-cmemory/memcpy.cpp",
+        "c++17",
+        {"only": ["shift_left_broken"]},
+        1,
+        ["領域の重なり"],
+    ),
     # 名前空間・クラス・const 修飾・オーバーロードの指し方。
     (
         "22-names/overloads.cpp",
@@ -501,6 +516,21 @@ CASES = [
             "確保と解放の対応が違う",
             "値を返さずに関数の終わりに達する",
         ],
+    ),
+    # memcpy の領域の重なり。
+    (
+        "18-cmemory/memcpy.cpp",
+        "c++17",
+        {"only": ["copy_apart", "shift_left_ok", "copy_halves"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "18-cmemory/memcpy.cpp",
+        "c++17",
+        {"only": ["shift_left_broken"]},
+        1,
+        ["領域の重なり"],
     ),
     # 名前空間・クラス・const 修飾・オーバーロードの指し方。
     (

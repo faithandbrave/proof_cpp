@@ -1,0 +1,25 @@
+-- `bytes p n` は p から n バイトの範囲。memcpy は大きさをバイトで受け取るので、
+-- 要素の大きさで割って添字に直す。
+-- `bytes p n` is n bytes from p. memcpy takes a size in bytes, which is divided
+-- by the element size to become an index.
+
+fn copy_apart (dst : int*) (src : int*) (n : int) -> void {
+    requires { dst ≢ nullptr × src ≢ nullptr × 0 ≤ n }
+    requires { separated (bytes dst (n * 4)) (bytes src (n * 4)) }
+    modifies { dst }
+}
+
+fn shift_left_broken (a : int*) (n : int) -> void {
+    requires { a ≢ nullptr × 0 < n }
+    modifies { a }
+}
+
+fn shift_left_ok (a : int*) (n : int) -> void {
+    requires { a ≢ nullptr × 0 < n }
+    modifies { a }
+}
+
+fn copy_halves (a : int*) -> void {
+    requires { a ≢ nullptr × size a ≡ 16 }
+    modifies { a }
+}

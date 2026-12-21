@@ -516,6 +516,8 @@ Matching is done on the mangled name by substring, which absorbs the spelling di
 | `std::vector` / `array` / `span` / `string` | The element count; `operator[]` requires the subscript in range, and `front` / `back` / `pop_back` require a non-empty sequence |
 | `std::thread` | Acquired on construction, released by `join` / `detach`; destroying it without either calls `std::terminate` |
 | `fopen` / `fclose` | Whether an opened file was closed; `fopen` returns null on failure |
+| `memcpy` / `memmove` / `memset` | The range written. memcpy leaves overlapping regions undefined; only memmove allows them |
+| `strcpy` / `strlen` and such | The result turns on the distance to the NUL terminator, whose position cannot be stated, so verification stops |
 | `malloc` / `calloc` / `free` | Acquisition and release; returns null on failure, and kept apart from `new` so mismatches are caught |
 | `operator new (nothrow)` | Returns null on failure rather than throwing |
 
@@ -709,6 +711,8 @@ Where none of these settles it, the mangled name can be written directly
 | `releases { … }` | A lock this function releases |
 | `unroll N` | How many times to unroll a loop, instead of giving an invariant |
 | `s.member` | A member of a struct, written as `this.n` |
+| `separated (…) (…)` | No two of these regions overlap, as memcpy requires |
+| `bytes p n` | n bytes from p, divided by the element size to become an index |
 | `old (…)` | The value as the function was entered. Only inside a postcondition, and it lets a change itself be stated, as in `*p ≡ old (*p) + 1` |
 
 Both the AnTT spelling and an ASCII spelling are accepted; ASCII is easier to type when the contract goes in the C++ source.
@@ -924,6 +928,7 @@ Their comments are written in both Japanese and English.
 
 | Example | Subject | Result |
 |---------|---------|--------|
+| [`memcpy.cpp`](examples/18-cmemory/memcpy.cpp) / [`memcpy.proof`](examples/18-cmemory/memcpy.proof) | Overlapping regions | Overlapping ranges given to memcpy are refuted; memmove and ranges far enough apart are proved |
 | [`malloc.cpp`](examples/18-cmemory/malloc.cpp) / [`malloc.proof`](examples/18-cmemory/malloc.proof) | Returning null | Catches unchecked use, a leak on one path, and release with `delete` |
 
 ### 17-buffer
