@@ -128,6 +128,15 @@ def demangle(symbol: str) -> str:
         rest = rest[start + length :]
         if not nested:
             break
+    if nested and parts:
+        # 構築子と破棄子は名前の代わりに C1/C2/C3、D0/D1/D2 が並ぶ。読める名前が
+        # ないと `.proof` から指せないので、クラス名から組み立てる。同じ関数が
+        # 複数の実体として出るので、契約はそのすべてに当てる（match_function）。
+        m = re.match(r"(C[123]|D[012])", rest)
+        if m is not None:
+            parts.append(
+                parts[-1] if m.group(1).startswith("C") else f"~{parts[-1]}"
+            )
     return "::".join(parts) if parts else symbol
 
 

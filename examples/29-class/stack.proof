@@ -1,0 +1,61 @@
+-- 型の不変条件。公開メンバ関数の入口で仮定し、出口で証明義務になる。
+-- The type invariant: assumed at the entry of a public member function, and an
+-- obligation at its exit.
+type Stack {
+    -- メンバの名前は ClangIR の `cir.get_member` にしか現れない。そのメンバに
+    -- 触るコードが同じ翻訳単位にないと契約から指せないので、並びを宣言しておく。
+    -- A member's name appears only in ClangIR's `cir.get_member`, so a contract
+    -- cannot name one unless code in this translation unit touches it. The
+    -- layout is declared here instead.
+    member data_ : int* at 0
+    member cap_ : int at 1
+    member len_ : int at 2
+
+    invariant { 0 ≤ len_ × len_ ≤ cap_ }
+    invariant { 0 < cap_ × cap_ ≤ 1000 }
+    invariant { data_ ≢ nullptr × size data_ ≡ cap_ }
+}
+
+-- 構築子。マングル名では C1/C2 と 2 つに分かれるが、この 1 つの契約が両方に
+-- 当たる。事後条件があるので、構築した直後のメンバの値が呼び出し側にも伝わる。
+-- The constructor appears as both C1 and C2, and this one contract covers both.
+-- Its postcondition carries the members' values to the caller.
+fn Stack::Stack (this : Stack*) (storage : int*) (capacity : int) -> void {
+    requires { storage ≢ nullptr × size storage ≡ capacity }
+    requires { 0 < capacity × capacity ≤ 1000 }
+    modifies { this }
+    ensures  { this.len_ ≡ 0 × this.cap_ ≡ capacity }
+}
+
+fn Stack::size (this : Stack*) const -> int {
+    ensures { result ≡ this.len_ }
+}
+
+fn Stack::full (this : Stack*) const -> bool {
+    ensures { result ≡ (this.len_ ≡ this.cap_) }
+}
+
+fn Stack::push (this : Stack*) (value : int) -> void {
+    requires { this.len_ < this.cap_ }
+    modifies { this }
+    modifies { *this.data_ }
+    ensures  { this.len_ ≡ old (this.len_) + 1 }
+}
+
+fn Stack::pop (this : Stack*) -> int {
+    requires { 0 < this.len_ }
+    modifies { this }
+    ensures  { this.len_ ≡ old (this.len_) - 1 }
+}
+
+fn push_then_pop (storage : int*) (capacity : int) -> int {
+    requires { storage ≢ nullptr × size storage ≡ capacity }
+    requires { 0 < capacity × capacity ≤ 1000 }
+    modifies { storage }
+}
+
+fn push_twice_unchecked (storage : int*) (capacity : int) -> int {
+    requires { storage ≢ nullptr × size storage ≡ capacity }
+    requires { 0 < capacity × capacity ≤ 1000 }
+    modifies { storage }
+}

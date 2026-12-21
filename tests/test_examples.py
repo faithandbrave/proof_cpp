@@ -1013,6 +1013,21 @@ CASES = [
         1,
         ["`std::vector::operator[]` の事前条件"],
     ),
+    # クラスをヘッダとソースに分けた構成。構築子の契約と、宣言したメンバの並び。
+    (
+        "29-class/stack.cpp",
+        "c++17",
+        {"only": ["Stack::Stack", "Stack::push", "push_then_pop"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "29-class/stack.cpp",
+        "c++17",
+        {"only": ["push_twice_unchecked"], "check_all": True},
+        1,
+        ["`Stack::push` の事前条件"],
+    ),
 ]
 
 

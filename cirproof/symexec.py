@@ -139,6 +139,43 @@ def _zero_offset() -> z3.ExprRef:
     return z3.BitVecVal(0, 64)
 
 
+# 契約に書く型の綴りを、ClangIR の型の綴りへ直す。`member` の宣言で使う。
+_CONTRACT_TYPES: dict[str, str] = {
+    "bool": "!cir.bool",
+    "char": "!s8i",
+    "signed char": "!s8i",
+    "unsigned char": "!u8i",
+    "short": "!s16i",
+    "unsigned short": "!u16i",
+    "int": "!s32i",
+    "unsigned": "!u32i",
+    "unsigned int": "!u32i",
+    "long": "!s64i",
+    "unsigned long": "!u64i",
+    "long long": "!s64i",
+    "unsigned long long": "!u64i",
+    "size_t": "!u64i",
+    "ptrdiff_t": "!s64i",
+    "float": "!cir.float",
+    "double": "!cir.double",
+}
+
+
+def _contract_ptr_type(text: str) -> str:
+    """契約に書いた型から、そのメンバを指すポインタの CIR 綴りを作る。
+
+    `member_cell_for` が要るのは「そのメンバを指すポインタ」の型なので、
+    `int` なら `!cir.ptr<!s32i>`、`int*` なら `!cir.ptr<!cir.ptr<!s32i>>` になる。
+    """
+    words = [w for w in text.replace("*", " * ").replace("&", " * ").split() if w]
+    stars = sum(1 for w in words if w == "*")
+    plain = " ".join(w for w in words if w != "*" and w != "const")
+    inner = _CONTRACT_TYPES.get(plain, "!u8i")
+    for _ in range(stars):
+        inner = f"!cir.ptr<{inner}>"
+    return f"!cir.ptr<{inner}>"
+
+
 def op_text(value: Value) -> str:
     """値を報告に出すための短い書き方。"""
     if isinstance(value.expr, FunctionRef):
@@ -326,6 +363,17 @@ class Verifier:
         # いないメンバも、同じ型を扱う別の関数が触れていれば分かる。
         for other in module.funcs.values():
             self.collect_member_layout(other.body)
+        # `.proof` の型の節に `member 名 : 型 at 添字` と書いた並びも使う。
+        # クラスをヘッダで宣言し、そのメンバに触るコードが別の翻訳単位にある
+        # ときは、この翻訳単位のどこにも名前が現れないので、ここが唯一の
+        # 手掛かりになる。
+        self.declared_members: dict[tuple[str, str], tuple[int, str]] = {}
+        for tname, tspec in (type_specs or {}).items():
+            for name, ty_text, index in tspec.members:
+                self.declared_members[(tname.split("::")[-1], name)] = (
+                    index,
+                    _contract_ptr_type(ty_text),
+                )
         self._module_member_layout = dict(self.member_layout)
         # クラス型のメンバは get_member にならずバイトオフセットの計算として
         # 出るので、名前はパーサが `loc` から読んだものを使う。型の別名を展開
@@ -346,6 +394,9 @@ class Verifier:
         # `old(...)` を使ってよい文脈か。事後条件とループ不変条件では、入口から
         # どう変わったかを述べるために要る。事前条件では、その値がいまの値である。
         self._old_allowed = False
+        # `old(...)` をどの状態で読むか。呼び出し先の事後条件を仮定するときは、
+        # 「その呼び出しの直前」でなければならない。None なら関数の入口。
+        self._old_state: State | None = None
         # 入れ子の量化子で、束縛変数の名前がぶつからないようにする。
         self._quant_depth = 0
 
@@ -1671,9 +1722,18 @@ class Verifier:
         書けるほうが読みやすい。Rattle の ghost フィールドと同じ書き味。
         """
         bindings: dict[str, Value] = {}
-        for (owner_text, member), _ in self.member_layout.items():
-            if owner_text != record_text:
-                continue
+        members = {
+            member for (owner_text, member) in self.member_layout if owner_text == record_text
+        }
+        # 契約に並びを書いたメンバも名前で参照できるようにする。ClangIR に名前が
+        # 現れないメンバは、こちらにしか出てこない。
+        record = self._record_name(record_text)
+        if record is not None:
+            short = record.split("::")[-1]
+            members |= {
+                member for (owner, member) in self.declared_members if owner == short
+            }
+        for member in sorted(members):
             ident = self.member_cell_for(state, place, member)
             if ident is None:
                 continue
@@ -2409,6 +2469,11 @@ class Verifier:
         if not isinstance(target.expr, Place) or target.expr.is_null:
             raise UnsupportedConstruct("コピー先がオブジェクトを指していない")
 
+        members = self._constant_record(source)
+        if members is not None:
+            self._write_constant_members(state, target.expr, members)
+            return None
+
         values = self._constant_initialiser(source)
         cell = self.cell_of(target.expr)
         if values is not None and cell is not None and target.expr.cell in state.data:
@@ -2472,6 +2537,49 @@ class Verifier:
                 )
         return None
 
+    def _write_constant_members(
+        self, state: State, place: Place, values: list[int]
+    ) -> None:
+        """集成体の定数初期値を、メンバの記憶域へ順に書き込む。
+
+        メンバは親とは別の記憶域として持っているので、親の配列へ並べても読めない。
+        並び順は控えてある並び（`member_layout`）から引く。
+        """
+        parent = self.cells.get(place.cell)
+        names: dict[int, str] = {}
+        if parent is not None:
+            for (record, name), (index, _) in self.member_layout.items():
+                if record == str(parent.declared_ty or parent.elem_ty):
+                    names[index] = name
+        wrote_all = len(names) >= len(values)
+        for index, number in enumerate(values):
+            name = names.get(index)
+            if name is None:
+                wrote_all = False
+                continue
+            cell = self.member_cell_for(state, place, name)
+            if cell is None:
+                wrote_all = False
+                continue
+            info = self.cells[cell]
+            try:
+                sort = self.bv_sort(info.elem_ty)
+            except UnsupportedConstruct:
+                wrote_all = False
+                continue
+            if cell in state.data:
+                state.data[cell] = z3.Store(
+                    state.data[cell],
+                    z3.BitVecVal(0, 64),
+                    z3.BitVecVal(number, sort.size()),
+                )
+            state.init[cell] = z3.K(IDX, z3.BoolVal(True))
+        if not wrote_all:
+            # 読み切れなかったメンバは未知のまま。初期化済みだとだけ記録する。
+            for member in self.with_members({place.cell}):
+                state.init[member] = z3.K(IDX, z3.BoolVal(True))
+        state.init[place.cell] = z3.K(IDX, z3.BoolVal(True))
+
     def _constant_initialiser(self, source: Value) -> list[int] | None:
         """コピー元がグローバル定数なら、その初期値を並べて返す。"""
         if not isinstance(source.expr, Place):
@@ -2483,6 +2591,25 @@ class Verifier:
         if declared is None or "const_array" not in declared.init_text:
             return None
         return [int(number) for number in re.findall(r"#cir\.int<(-?\d+)>", declared.init_text)]
+
+    def _constant_record(self, source: Value) -> list[int] | None:
+        """コピー元が集成体の定数なら、メンバごとの初期値を並べて返す。
+
+        `P p{1, 2}` のような集成体の初期化は、定数をグローバルに置いて
+        `cir.copy` で写す形で現れる。読まないと、初期化したばかりのメンバの値が
+        呼び出し側で未知になり、`p.x + p.y` に偽の桁あふれが出る。
+        """
+        if not isinstance(source.expr, Place):
+            return None
+        info = self.cell_of(source.expr)
+        if info is None:
+            return None
+        declared = self.module.globals.get(info.name)
+        if declared is None or "const_record" not in declared.init_text:
+            return None
+        return [
+            int(number) for number in re.findall(r"#cir\.int<(-?\d+)>", declared.init_text)
+        ]
 
     def op_cir_select(self, op: Op, state: State):
         """`cir.select if %c then %a else %b`。分岐せずに値を選ぶ。"""
@@ -3527,6 +3654,8 @@ class Verifier:
 
         args = [self.value_of(state, name) for name in operands]
         self._record_call_site(state, symbol, args)
+        # 呼び出しの直前の状態。事後条件の `old(...)` はここで読む。
+        before_call = state.fork()
 
         # 参照外しできる場所を渡しているか。非 static メンバ関数の `this` と
         # 参照引数には、ClangIR が `llvm.nonnull` を付ける。これを見ないと、
@@ -3765,7 +3894,40 @@ class Verifier:
                     )
                 self.reset_range(state, target, target.offset + low, target.offset + high)
                 continue
-            _, place = self._resource_target(clause, args, bindings, result, with_place=True)
+            # `modifies { *this.data_ }` のように、資源の指定では書けない形も
+            # 書き換え先として指せる。まず式の指す場所として読み、だめなら
+            # 資源の指定として読む。
+            place = None
+            # `*p` は「p の指す先」なので、場所としては `p` の値を読む。
+            inner = clause.expr
+            if isinstance(inner, spec_mod.Unary) and inner.op == "*":
+                inner = inner.operand
+            try:
+                place = self._spec_place(inner, state, bindings)
+            except UnsupportedConstruct:
+                place = None
+            if place is None:
+                # 指す先まで辿れないときは、その式の根にあるオブジェクトを
+                # まるごと未知にする。狭く当てられないなら広く当てるほうが
+                # 安全側になる。
+                base = clause.expr
+                while True:
+                    if isinstance(base, spec_mod.Unary):
+                        base = base.operand
+                    elif isinstance(base, spec_mod.Member):
+                        base = base.base
+                    elif isinstance(base, (spec_mod.Index, spec_mod.Range)):
+                        base = base.base
+                    else:
+                        break
+                try:
+                    place = self._spec_place(base, state, bindings)
+                except UnsupportedConstruct:
+                    place = None
+            if place is None:
+                _, place = self._resource_target(
+                    clause, args, bindings, result, with_place=True
+                )
             if not place.is_null:
                 for cell in self.with_members({place.cell}):
                     self.forget_cell(state, cell)
@@ -3822,7 +3984,9 @@ class Verifier:
                     )
                 )
 
-        # 呼び出し側の仮定: 呼び出し先の事後条件。
+        # 呼び出し側の仮定: 呼び出し先の事後条件。`old(...)` は、この呼び出しの
+        # 直前の状態で読む。
+        self._old_state = before_call
         for clause in callee_spec.of_kind("ensures"):
             names = {"result"}
             if clause.result_name:
@@ -3837,6 +4001,29 @@ class Verifier:
             finally:
                 self._result_names = saved
                 self._old_allowed = False
+        self._old_state = None
+
+        # 呼び出し先がメンバ関数なら、戻ってきた時点でそのオブジェクトの型の
+        # 不変条件が成り立っている。公開メンバ関数の出口で証明義務にしているので
+        # 仮定してよい。これがないと、局所で構築したオブジェクトについて呼び出し
+        # 側が不変条件を使えず、`full()` で確かめた直後の `push()` すら通らない。
+        if args and isinstance(args[0].expr, Place) and not args[0].expr.is_null:
+            place = args[0].expr
+            info = self.cells.get(place.cell)
+            record = self._record_name(info.declared_ty) if info is not None else None
+            tspec = self.type_specs.get(record) if record else None
+            if tspec is not None:
+                record_text = info.declared_ty if info is not None else ""
+                binds = self._type_invariant_bindings(state, place, record_text)
+                for clause in tspec.of_kind("invariant"):
+                    try:
+                        state.pc.append(
+                            self.eval_spec(
+                                clause.expr, state, None, bindings=binds, local_scope=False
+                            )
+                        )
+                    except UnsupportedConstruct:
+                        continue
 
         self.assumed_calls.append(callee_spec.name)
 
@@ -4569,6 +4756,13 @@ class Verifier:
         # 本体を走る前でも参照できるよう、控えておいた並び順から作る。
         layout = self.member_layout.get((str(parent.elem_ty), name))
         if layout is None:
+            # ClangIR に名前が現れないメンバは、契約に書いた並びから引く。
+            record = self._record_name(parent.declared_ty) or self._record_name(
+                str(parent.elem_ty)
+            )
+            if record is not None:
+                layout = self.declared_members.get((record.split("::")[-1], name))
+        if layout is None:
             return None
         index, ptr_text = layout
         ptr_ty = self.ty(ptr_text)
@@ -4673,9 +4867,16 @@ class Verifier:
             return z3.SignExt(width - bv.size(), bv)
         return bv
 
-    @staticmethod
-    def _at_entry(state: State) -> State:
-        """入口の記憶域を持つ状態。`old(...)` の評価に使う。"""
+    def _at_entry(self, state: State) -> State:
+        """`old(...)` を読む状態。
+
+        呼び出し先の事後条件を仮定しているあいだは、その呼び出しの直前の状態。
+        そうでなければ、検証している関数の入口の状態。呼び出しの直前を使わないと、
+        `ensures { n ≡ old (n) + 1 }` が「いまの値 ≡ いまの値 + 1」になり、
+        呼び出し側のパス条件が矛盾して、以降が何でも証明できてしまう。
+        """
+        if self._old_state is not None:
+            return self._old_state
         snapshot = state.fork()
         snapshot.data = dict(state.data)
         snapshot.data.update(state.entry_data)

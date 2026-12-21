@@ -162,6 +162,11 @@ class TypeSpec:
     name: str
     clauses: list[Clause] = field(default_factory=list)
     line: int = 0
+    # `member data_ : int* at 0` と宣言したメンバの並び。(名前, 型表記, 添字)。
+    # メンバの名前は ClangIR の `cir.get_member` にしか現れないため、その
+    # メンバに触るコードが同じ翻訳単位にないと契約から指せない。ヘッダだけを
+    # 見る翻訳単位でもクラスの契約を使えるよう、並びを書けるようにする。
+    members: list[tuple[str, str, int]] = field(default_factory=list)
 
     def of_kind(self, kind: str) -> list[Clause]:
         return [c for c in self.clauses if c.kind == kind]
@@ -366,13 +371,21 @@ class Parser:
         self.expect("{")
         while not self.at("}"):
             kind_tok = self.current
-            if kind_tok.kind != "ident" or kind_tok.text not in ("invariant", "guarded_by"):
+            if kind_tok.kind != "ident" or kind_tok.text not in (
+                "invariant",
+                "guarded_by",
+                "member",
+            ):
                 raise SpecError(
-                    f"{kind_tok.line} 行目: 型には `invariant` と `guarded_by` が書ける"
+                    f"{kind_tok.line} 行目: 型には `invariant`、`guarded_by`、"
+                    "`member` が書ける"
                 )
             self.pos += 1
             if kind_tok.text == "guarded_by":
                 spec.clauses.extend(self.parse_guarded_by(kind_tok.line))
+                continue
+            if kind_tok.text == "member":
+                spec.members.append(self.parse_member_layout(kind_tok.line))
                 continue
             self.expect("{")
             start = self.pos
@@ -383,6 +396,38 @@ class Parser:
             spec.clauses.append(Clause(kind="invariant", expr=expr, source=source))
         self.expect("}")
         return spec
+
+    def parse_member_layout(self, line: int) -> tuple[str, str, int]:
+        """`member data_ : int* at 0` を読む。
+
+        メンバの名前と型と並び順を宣言する。クラスをヘッダで宣言し、そのメンバに
+        触るコードが別の翻訳単位にあるとき、呼び出し側では名前が ClangIR に
+        現れない。そこでも契約を使えるようにするための宣言である。
+        """
+        name_tok = self.current
+        if name_tok.kind != "ident":
+            raise SpecError(f"{line} 行目: `member` のあとにメンバの名前が必要")
+        self.pos += 1
+        self.expect(":")
+        words: list[str] = []
+        while (
+            self.current.kind == "ident" and self.current.text != "at"
+        ) or self.current.text in ("*", "&"):
+            words.append(self.current.text)
+            self.pos += 1
+        if not words:
+            raise SpecError(f"{line} 行目: `member` に型が必要")
+        if not (self.current.kind == "ident" and self.current.text == "at"):
+            raise SpecError(
+                f"{self.current.line} 行目: `member 名 : 型 at 添字` の形で書くこと"
+            )
+        self.pos += 1
+        index_tok = self.current
+        if index_tok.kind != "number":
+            raise SpecError(f"{index_tok.line} 行目: `at` のあとに添字が必要")
+        self.pos += 1
+        self.accept(";")
+        return (name_tok.text, " ".join(words), int(index_tok.text, 0))
 
     def parse_guarded_by(self, line: int) -> list[Clause]:
         """`guarded_by m { n, tail }` を、メンバごとの条項にほどく。

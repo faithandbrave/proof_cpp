@@ -24,7 +24,7 @@ import z3
 from . import spec as spec_mod
 from . import stdlib
 from .cirtypes import BoolType, FloatType, IntType, parse_type
-from .parse import Func, Module, demangle, parse_module
+from .parse import Func, Module, Op, demangle, parse_module
 from .symexec import Obligation, UnsupportedConstruct, Verifier
 from .target import Environment, LanguageModel, TargetInfo
 
@@ -205,6 +205,40 @@ def emit_llvm_ir(source: Path, std: str, clang: str, out: Path, extra_args: list
 # --- 名前の対応 ------------------------------------------------------------
 
 
+_CTOR_VARIANT_RE = re.compile(r"(?P<head>_ZN.*?)(?P<tag>C[123]|D[012])(?P<tail>E.*)$")
+
+
+def delegates_to_sibling(module: Module, func: Func) -> bool:
+    """構築子・破棄子の、ほかの実体へ丸投げするだけの変種か。
+
+    Itanium ABI は、同じ構築子を完全オブジェクト用 (C1) と基底オブジェクト用
+    (C2) の 2 つの実体として出す。C1 は C2 を呼ぶだけであることが多い。両方を
+    検証しても得るものはなく、丸投げする側では「C2 が何を書いたか」が契約に
+    書かれた範囲でしか分からないので、型の不変条件が出口で示せないことがある。
+    検証は中身のある側で行い、契約は呼び出し側のために両方へ当てる。
+    """
+    m = _CTOR_VARIANT_RE.match(func.symbol)
+    if m is None or not func.body:
+        return False
+    siblings = {
+        f"{m.group('head')}{tag}{m.group('tail')}"
+        for tag in ("C1", "C2", "C3", "D0", "D1", "D2")
+    } - {func.symbol}
+    called: set[str] = set()
+
+    def walk(ops: list[Op]) -> None:
+        for op in ops:
+            if op.name == "cir.call":
+                found = re.search(r'cir\.call\s+@("[^"]*"|[\w.$]+)\(', op.header)
+                if found is not None:
+                    called.add(found.group(1).strip('"'))
+            for region in op.regions:
+                walk(region.ops)
+
+    walk(func.body)
+    return bool(called & siblings & set(module.funcs))
+
+
 def match_function(
     module: Module,
     name: str,
@@ -212,7 +246,23 @@ def match_function(
     param_types: list[str] | None = None,
     is_const: bool | None = None,
 ) -> Func | None:
-    """契約に書かれた名前から、検証する関数を選ぶ。
+    """契約に書かれた名前から、検証する関数を 1 つ選ぶ。"""
+    found = match_functions(module, name, arity, param_types, is_const)
+    return found[0] if found else None
+
+
+def match_functions(
+    module: Module,
+    name: str,
+    arity: int | None,
+    param_types: list[str] | None = None,
+    is_const: bool | None = None,
+) -> list[Func]:
+    """契約に書かれた名前に当たる関数をすべて返す。
+
+    構築子と破棄子は、同じ本体が C1/C2/C3、D0/D1/D2 と複数の実体として現れる。
+    どれか 1 つに当てると、残りには契約が無いことになり、呼び出し側がどちらを
+    呼ぶかで結果が変わってしまう。
 
     名前は `geo::clamp_to` のように名前空間やクラスを含められ、マングル名を
     そのまま書くこともできる。同じ名前が複数あるとき（オーバーロード）は、
@@ -220,7 +270,7 @@ def match_function(
     """
     candidates = [f for sym, f in module.funcs.items() if demangle(sym) == name or sym == name]
     if not candidates:
-        return None
+        return []
     if len(candidates) > 1 and is_const is not None:
         narrowed = [f for f in candidates if _is_const_member(f.symbol) == is_const]
         if narrowed:
@@ -228,7 +278,7 @@ def match_function(
     # 本体の無い宣言は、ClangIR に引数の一覧を持たない。署名では絞れないので
     # そのまま返す。契約は呼び出し側の仮定として使う。
     if not any(f.body for f in candidates):
-        return candidates[0]
+        return candidates
     candidates = [f for f in candidates if f.body]
 
     # 引数の個数と型は、候補が1つでも照合する。合う候補が無いのに「たまたま
@@ -246,7 +296,7 @@ def match_function(
                 name, candidates, f"引数の型が ({', '.join(param_types)}) と合わない"
             )
         candidates = narrowed
-    return candidates[0]
+    return candidates
 
 
 class SignatureMismatch(Exception):
@@ -585,7 +635,7 @@ def verify_file(
     unmatched: list[str] = []
     for fspec in file_specs:
         try:
-            func = match_function(
+            matched = match_functions(
                 module,
                 fspec.name,
                 len(fspec.params),
@@ -596,7 +646,7 @@ def verify_file(
             print(f"[警告] {exc}", file=sys.stderr)
             unmatched.append(fspec.name)
             continue
-        if func is None:
+        if not matched:
             close = difflib.get_close_matches(
                 fspec.name, sorted({demangle(sym) for sym in module.funcs}), n = 3
             )
@@ -608,19 +658,26 @@ def verify_file(
                 file=sys.stderr,
             )
             continue
-        if not func.body:
-            # 本体がない（外部宣言）。検証はできないので、契約は仮定として使う。
-            specs_by_symbol[func.symbol] = fspec
+        # 構築子と破棄子は、同じ本体が複数の実体として現れる。契約はそのすべてに
+        # 当てる。
+        for func in matched:
+            if not func.body:
+                # 本体がない（外部宣言）。検証はできないので、契約は仮定として
+                # 使う。
+                specs_by_symbol[func.symbol] = fspec
+                used_symbols.add(func.symbol)
+                if fspec.clauses:
+                    assumed_externals.append(fspec.name)
+                continue
+            source_spec = spec_mod.parse_contract_annotations(
+                func.annotations, fspec.name, fspec.params
+            )
+            merged = spec_mod.merge_specs(fspec, source_spec)
+            if not delegates_to_sibling(module, func):
+                targets.append((func, merged))
             used_symbols.add(func.symbol)
-            if fspec.clauses:
-                assumed_externals.append(fspec.name)
-            continue
-        source_spec = spec_mod.parse_contract_annotations(func.annotations, fspec.name, fspec.params)
-        merged = spec_mod.merge_specs(fspec, source_spec)
-        targets.append((func, merged))
-        used_symbols.add(func.symbol)
-        if merged is not None:
-            specs_by_symbol[func.symbol] = merged
+            if merged is not None:
+                specs_by_symbol[func.symbol] = merged
 
     for symbol, func in module.funcs.items():
         if symbol in used_symbols or not func.annotations:
@@ -643,7 +700,7 @@ def verify_file(
     # 本体を持たない関数（外部宣言）の契約も、呼び出し側の検証に使えるようにする。
     for fspec in file_specs:
         try:
-            func = match_function(
+            matched = match_functions(
                 module,
                 fspec.name,
                 len(fspec.params),
@@ -652,8 +709,9 @@ def verify_file(
             )
         except SignatureMismatch:
             continue
-        if func is not None and func.symbol not in specs_by_symbol:
-            specs_by_symbol[func.symbol] = fspec
+        for func in matched:
+            if func.symbol not in specs_by_symbol:
+                specs_by_symbol[func.symbol] = fspec
 
     if check_all:
         # 契約が無い関数も、未定義動作の検査だけは行う。
@@ -663,10 +721,26 @@ def verify_file(
                 continue
             if stdlib.find(symbol) is not None or is_generated(symbol):
                 continue
+            if delegates_to_sibling(module, func):
+                # 構築子・破棄子の、ほかの実体へ丸投げするだけの変種。
+                continue
             targets.append((func, None))
 
     if only:
-        targets = [(f, s) for f, s in targets if (s.name if s else demangle(f.symbol)) in only]
+        targets = [
+            (f, s)
+            for f, s in targets
+            if (s.name if s else demangle(f.symbol)) in only or f.symbol in only
+        ]
+        if not targets:
+            available = sorted({demangle(f.symbol) for f in module.funcs.values() if f.body})
+            print(
+                "`--only` に当たる関数がない。この翻訳単位にあるのは: "
+                + "、".join(available[:20])
+                + ("、…" if len(available) > 20 else ""),
+                file=sys.stderr,
+            )
+            return 2
 
     if assumed_externals:
         print(
