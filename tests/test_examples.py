@@ -151,6 +151,21 @@ CASES = [
         ],
     ),
     ("06-concurrency/mutex.cpp", "c++17", {"only": ["good", "order_ab"], "check_all": True}, 0, ["証明できた"]),
+    # std::unique_lock のタグ付き構築。
+    (
+        "06-concurrency/unique_lock.cpp",
+        "c++17",
+        {"only": ["deferred_then_locked", "locked_at_construction"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "06-concurrency/unique_lock.cpp",
+        "c++17",
+        {"only": ["deferred"], "check_all": True},
+        1,
+        ["ロックを持たない共有データへのアクセス"],
+    ),
     # ロックで守るべき共有データ。
     (
         "06-concurrency/data_race.cpp",

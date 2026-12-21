@@ -78,12 +78,38 @@ class TargetInfo:
             pointer_width=pointer_width,
         )
 
+    @property
+    def long_width(self) -> int:
+        """`long` の幅。データモデルは target triple から決める。
+
+        `dl_spec` が持っているのは LLVM 型のアラインメントであって C++ の型の幅
+        ではないので、そちらからは導出できない。Windows は LLP64 で `long` が
+        32 ビット、ほかの 64 ビット環境は LP64 である。
+        """
+        triple = self.triple.lower()
+        if "windows" in triple or "win32" in triple:
+            return 32
+        return self.pointer_width
+
+    @property
+    def char_is_signed(self) -> bool:
+        """素の `char` が符号付きか。処理系定義で、ABI ごとに決まる。"""
+        triple = self.triple.lower()
+        if any(arch in triple for arch in ("aarch64", "arm")) and "apple" not in triple:
+            # ARM の Linux ABI では char は符号なし。
+            return False
+        if "powerpc" in triple or "s390" in triple:
+            return False
+        return True
+
     def describe(self) -> list[str]:
         return [
             f"target triple      : {self.triple}",
             f"int の幅           : {self.int_width} bit",
+            f"long の幅          : {self.long_width} bit",
             f"size_t の幅        : {self.size_width} bit",
             f"ポインタの幅       : {self.pointer_width} bit",
+            f"char の符号        : {'符号付き' if self.char_is_signed else '符号なし'}",
             f"エンディアン       : {self.endianness}",
         ]
 
@@ -172,12 +198,11 @@ class Environment:
 
     def constants(self) -> dict[str, int]:
         """仕様記述で使える定数。ターゲット環境から導出する。"""
-        w = self.target.type_widths
         char_bit = 8
         int_w = self.target.int_width
-        long_w = w.get("i64", 64)
+        long_w = self.target.long_width
         llong_w = 64
-        short_w = w.get("i16", 16)
+        short_w = 16
         size_w = self.target.size_width
 
         def smax(bits: int) -> int:
@@ -191,6 +216,8 @@ class Environment:
 
         table = {
             "CHAR_BIT": char_bit,
+            "CHAR_MIN": smin(char_bit) if self.target.char_is_signed else 0,
+            "CHAR_MAX": smax(char_bit) if self.target.char_is_signed else umax(char_bit),
             "SCHAR_MIN": smin(char_bit),
             "SCHAR_MAX": smax(char_bit),
             "UCHAR_MAX": umax(char_bit),
@@ -214,6 +241,8 @@ class Environment:
         # AnTT や Haskell の流儀に合わせた綴りでも引けるようにする。
         camel = {
             "CHAR_BIT": "charBit",
+            "CHAR_MIN": "charMin",
+            "CHAR_MAX": "charMax",
             "SCHAR_MIN": "scharMin",
             "SCHAR_MAX": "scharMax",
             "UCHAR_MAX": "ucharMax",

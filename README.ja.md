@@ -525,7 +525,7 @@ void free_int(int* p) frees(p);
 | 対象 | 契約 |
 |------|------|
 | `std::mutex::lock` / `unlock`（`shared_mutex` などを含む） | 取得と解放 |
-| `std::lock_guard` / `std::unique_lock` / `std::scoped_lock` | 構築で取得し、破棄で解放する |
+| `std::lock_guard` / `std::unique_lock` / `std::scoped_lock` | 構築で取得し、破棄で解放する。`defer_lock` は取らず、`adopt_lock` は引き継ぎ、`try_to_lock` は未対応として打ち切る |
 | `operator new` / `operator delete` | 確保と解放 |
 | `std::unique_ptr` | 受け取ったポインタを握り、破棄で解放する |
 | `std::optional` / `std::expected` | 値を持つかどうか。`operator*` は値があることが事前条件 |
@@ -857,6 +857,7 @@ size_t の幅        : 64 bit
 |----|------|------|
 | `mutex.cpp` | ロック | 解放忘れ・二重取得・不正な解放・取得順序の循環 |
 | `data_race.cpp` | 共有データ | `guarded_by` の変数に、ロックを持たずに触っていないか |
+| `unique_lock.cpp` | タグ付き構築 | `defer_lock` で構築しただけの状態を、取得済みと取り違えない |
 
 ### 07-resource — 資源管理
 

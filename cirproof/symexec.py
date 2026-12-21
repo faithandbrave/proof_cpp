@@ -990,7 +990,7 @@ class Verifier:
                 self.require(
                     state,
                     z3.BoolVal(False),
-                    self._uninitialized_kind(),
+                    self._uninitialized_kind(cell),
                     f"未初期化のポインタ `{cell.name}` を読み出している",
                     op.header.strip(),
                 )
@@ -999,12 +999,15 @@ class Verifier:
             state.vals[op.results[0]] = Value(ty, table[key])
             return None
 
-        # 不定値の読み出しを検出する。
-        if not cell.external:
+        # 不定値の読み出しを検出する。静的記憶域はゼロ初期化されるので対象外。
+        # レコード型を丸ごと読む場合は、メンバごとに追っているので親は見ない。
+        if isinstance(ty, (OpaqueType, ArrayType)):
+            pass
+        elif not cell.external or cell.heap:
             self.require(
                 state,
                 z3.Select(state.init[place.cell], place.offset),
-                self._uninitialized_kind(),
+                self._uninitialized_kind(cell),
                 f"未初期化の `{cell.name}` を読み出している",
                 op.header.strip(),
             )
@@ -1012,7 +1015,14 @@ class Verifier:
         state.vals[op.results[0]] = self.load_mem(state, place, ty)
         return None
 
-    def _uninitialized_kind(self) -> str:
+    def _uninitialized_kind(self, cell: Cell | None = None) -> str:
+        """不定値の読み出しをどう呼ぶか。
+
+        C++26 がエラー性動作に格下げしたのは自動記憶域のオブジェクトだけで、
+        動的記憶域のものは不定値のままである（[basic.indet]/1、P2795R5）。
+        """
+        if cell is not None and cell.heap:
+            return "uninitialized-read"
         return (
             "uninitialized-read"
             if self.env.language.uninitialized_read_is_ub
@@ -1738,6 +1748,15 @@ class Verifier:
     ) -> None:
         """`acquires` / `releases` / `allocates` / `frees` を状態に反映する。"""
         for clause in callee_spec.of_kind("acquires"):
+            if isinstance(clause.expr, spec_mod.Ref) and clause.expr.name == "owned":
+                # ガードが握っている資源を、いま取得する（unique_lock::lock など）。
+                if not args or not isinstance(args[0].expr, Place):
+                    continue
+                owned = state.owns.get(args[0].expr.cell)
+                if owned is None:
+                    continue
+                state.held[owned] = f"lock{clause.qualifier}"
+                continue
             target = self._resource_target(clause, args, bindings, result)
             if target in state.held:
                 self.require(
@@ -2108,6 +2127,9 @@ class Verifier:
         callee = self.module.funcs.get(symbol)
         if callee_spec is None:
             # C++ 標準ライブラリは、あらかじめ契約が付いているものとして扱う。
+            reason = stdlib.unsupported_reason(symbol)
+            if reason is not None:
+                raise UnsupportedConstruct(reason)
             callee_spec = stdlib.lookup(symbol)
             if callee_spec is not None:
                 self.stdlib_used.append(symbol)
@@ -2127,9 +2149,13 @@ class Verifier:
                 label = stdlib.result_label(symbol) or f"{demangle(symbol)}() の戻り値"
                 if any(c.name == label for c in self.cells.values()):
                     label = f"{label}#{1 + sum(1 for c in self.cells.values() if c.name.startswith(label))}"
+                allocating = callee_spec is not None and bool(
+                    callee_spec.of_kind("allocates")
+                )
                 cell = self.new_cell(label, ret_ty.pointee, None, external=True)
-                self.alloc_state_cell(state, cell, initialized=True)
-                if callee_spec is not None and callee_spec.of_kind("allocates"):
+                # 確保したばかりの記憶域は不定値を持つ（[basic.indet]）。
+                self.alloc_state_cell(state, cell, initialized=not allocating)
+                if allocating:
                     self.cells[cell].heap = True
                 result = Value(ret_ty, Place(cell, _zero_offset()))
             else:

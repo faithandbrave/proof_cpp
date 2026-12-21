@@ -548,7 +548,7 @@ implementations (libc++'s `std::__1`, ABI tags).
 | Subject | Contract |
 |---------|----------|
 | `std::mutex::lock` / `unlock` (including `shared_mutex` and friends) | Acquire and release |
-| `std::lock_guard` / `std::unique_lock` / `std::scoped_lock` | Acquire on construction, release on destruction |
+| `std::lock_guard` / `std::unique_lock` / `std::scoped_lock` | Acquire on construction, release on destruction; `defer_lock` takes nothing, `adopt_lock` inherits, `try_to_lock` is refused as unsupported |
 | `operator new` / `operator delete` | Acquire and release |
 | `std::unique_ptr` | Takes the pointer it is given, releases it on destruction |
 | `std::optional` / `std::expected` | Whether a value is held; `operator*` requires that it is |
@@ -893,6 +893,7 @@ written in both Japanese and English.
 |---------|---------|--------|
 | `mutex.cpp` | Locks | Forgotten release, double acquisition, stray release, cycle in the order |
 | `data_race.cpp` | Shared data | Whether a `guarded_by` variable is touched without its lock |
+| `unique_lock.cpp` | Tagged construction | A lock merely constructed with `defer_lock` is not mistaken for one held |
 
 ### 07-resource
 

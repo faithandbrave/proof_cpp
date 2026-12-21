@@ -27,6 +27,7 @@ class StdEntry:
     qualifier: str = ""  # 資源の種別（[単体] / [配列]）
     note: str = ""
     result_label: str = ""  # 戻り値が指す記憶域の呼び名
+    unsupported: str = ""  # 空でなければ、検証を打ち切る理由
 
 
 def _entry(
@@ -36,8 +37,11 @@ def _entry(
     note: str = "",
     result_label: str = "",
     qualifier: str = "",
+    unsupported: str = "",
 ) -> StdEntry:
-    return StdEntry(re.compile(pattern), name, clauses, qualifier, note, result_label)
+    return StdEntry(
+        re.compile(pattern), name, clauses, qualifier, note, result_label, unsupported
+    )
 
 
 # ロックを扱う型。`lock_guard` / `unique_lock` / `scoped_lock` は、構築で取得し
@@ -59,6 +63,30 @@ ENTRIES: list[StdEntry] = [
         "規格は、呼び出し元がロックを保持していることを事前条件としている",
     ),
     # --- RAII のロックガード ------------------------------------------------
+    # タグ付きの構築は意味が違うので、ふつうの構築より先に照合する。
+    # defer_lock はロックを取らず、adopt_lock は既に保持している前提、
+    # try_to_lock は取れたかどうかが分からない。
+    _entry(
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*(?:lock_guard|unique_lock|scoped_lock)I.*C[12].*defer_lock",
+        "std::unique_lock（defer_lock）",
+        [("owns", "arg1")],
+        "構築ではロックを取らない。lock() を呼んだときに取得する",
+    ),
+    _entry(
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*(?:lock_guard|unique_lock|scoped_lock)I.*C[12].*adopt_lock",
+        "std::lock_guard（adopt_lock）",
+        [("requires", "held this"), ("owns", "arg1")],
+        "すでに保持しているロックを引き継ぐ",
+    ),
+    _entry(
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*(?:lock_guard|unique_lock|scoped_lock)I.*C[12].*try_to_lock",
+        "std::unique_lock（try_to_lock）",
+        [],
+        "",
+        "",
+        "",
+        "try_to_lock では取れたかどうかが分からないため、検証できない",
+    ),
     _entry(
         r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*(?:lock_guard|scoped_lock)I.*C[12]",
         "std::lock_guard",
@@ -80,6 +108,18 @@ ENTRIES: list[StdEntry] = [
     _entry(
         r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*unique_lockI.*D[012]",
         "std::unique_lock::~unique_lock",
+        [("releases", "owned")],
+        "保持しているときだけ解放する",
+    ),
+    _entry(
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*unique_lockI.*E4lock",
+        "std::unique_lock::lock",
+        [("acquires", "owned")],
+        "握っているミューテックスを取得する",
+    ),
+    _entry(
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*unique_lockI.*E6unlock",
+        "std::unique_lock::unlock",
         [("releases", "owned")],
         "",
     ),
@@ -274,6 +314,14 @@ def result_label(symbol: str) -> str | None:
     if entry is None or not entry.result_label:
         return None
     return entry.result_label
+
+
+def unsupported_reason(symbol: str) -> str | None:
+    """その呼び出しが、契約として扱えない理由。扱えるなら None。"""
+    entry = find(symbol)
+    if entry is None or not entry.unsupported:
+        return None
+    return f"`{entry.name}`: {entry.unsupported}"
 
 
 def lookup(symbol: str) -> spec_mod.FunctionSpec | None:
