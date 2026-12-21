@@ -1,0 +1,47 @@
+-- 型の不変条件。メンバは `this.` を前置せずに名前で書ける。
+-- A type invariant. A member is named directly, without a `this.` prefix.
+--
+-- ここに書けるのは、この翻訳単位のどこかが触れているメンバに限る。メンバの名前は
+-- CIR の get_member にしか現れず、型の表記からは得られないためである。
+-- Only members something in this translation unit touches can be named: a
+-- member's name appears in CIR's get_member and nowhere in the type's spelling.
+type Buffer {
+    invariant { 0 ≤ len × len ≤ cap }
+    invariant { 0 < cap → data ≢ nullptr }
+    invariant { size data ≡ cap }
+}
+
+fn Buffer::size (this : Buffer*) const -> int {
+    requires { this ≢ nullptr }
+    ensures  { 0 ≤ result }
+}
+
+fn Buffer::capacity (this : Buffer*) const -> int {
+    requires { this ≢ nullptr }
+    ensures  { 0 ≤ result }
+}
+
+-- 添字が範囲内であることは、呼び出し側の義務。メンバは `this.len` のように指す
+-- （`size this` は `this` が指すオブジェクトの個数であって、要素数ではない）。
+-- 不変条件から data の大きさが分かるので、範囲外アクセスが起きないことを証明できる。
+-- The index being in range is the caller's obligation. A member is named as
+-- `this.len`; `size this` is how many objects `this` points at, not the element
+-- count. The invariant gives the size of data, so the absence of an
+-- out-of-range access is proved.
+fn Buffer::at (this : Buffer*) (i : int) const -> int {
+    requires { this ≢ nullptr × 0 ≤ i × i < this.len }
+}
+
+-- len だけでなく、data が指す先も書き換える。両方を modifies に挙げる。
+-- It writes through data as well as to len; both are listed in modifies.
+fn Buffer::push (this : Buffer*) (v : int) -> void {
+    requires { this ≢ nullptr × this.len < this.cap }
+    requires { this.len < intMax }
+    modifies { this }
+    modifies { *this.data }
+}
+
+fn Buffer::shrink_broken (this : Buffer*) (n : int) -> void {
+    requires { this ≢ nullptr × 0 ≤ n }
+    modifies { this }
+}

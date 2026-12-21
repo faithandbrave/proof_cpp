@@ -458,6 +458,21 @@ CASES = [
         ["無効になった参照・イテレータの使用", "そのあと `v` が変更されている"],
     ),
     # 未定義動作のパターン集。
+    # 型の不変条件。
+    (
+        "26-invariant/buffer.cpp",
+        "c++17",
+        {"only": ["Buffer::size", "Buffer::capacity", "Buffer::at", "Buffer::push"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "26-invariant/buffer.cpp",
+        "c++17",
+        {"only": ["Buffer::shrink_broken"]},
+        1,
+        ["型の不変条件"],
+    ),
     # 切り離したスレッドへ渡したローカル。
     (
         "06-concurrency/thread_lifetime.cpp",
@@ -611,6 +626,21 @@ CASES = [
             "確保と解放の対応が違う",
             "値を返さずに関数の終わりに達する",
         ],
+    ),
+    # 型の不変条件。
+    (
+        "26-invariant/buffer.cpp",
+        "c++17",
+        {"only": ["Buffer::size", "Buffer::capacity", "Buffer::at", "Buffer::push"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "26-invariant/buffer.cpp",
+        "c++17",
+        {"only": ["Buffer::shrink_broken"]},
+        1,
+        ["型の不変条件"],
     ),
     # 切り離したスレッドへ渡したローカル。
     (
@@ -773,7 +803,10 @@ CASES = [
 
 def run_case(name: str, std: str, options: dict) -> tuple[int, str]:
     source = EXAMPLES / name
-    spec_path = source.with_suffix(".proof")
+    spec_path = next(
+        (p for p in (source.with_suffix(".proof"), source.with_suffix(".antt")) if p.exists()),
+        source.with_suffix(".proof"),
+    )
     buffer = io.StringIO()
     with contextlib.redirect_stdout(buffer):
         code = verify_file(

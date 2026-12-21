@@ -312,6 +312,7 @@ KIND_LABEL = {
     "blocking-while-locked": "待ち合わせ: ロックを保持したまま待つ操作を呼んでいる",
     "memory-leak": "資源の解放忘れ",
     "assert": "本体の表明",
+    "type-invariant": "型の不変条件",
     "escaped-local": "スレッドへ渡したローカル",
     "overlapping-copy": "領域の重なり",
     "double-free": "二重解放",
@@ -358,12 +359,18 @@ def verify_file(
     )
 
     file_specs: list[spec_mod.FunctionSpec] = []
+    type_specs: dict[str, spec_mod.TypeSpec] = {}
     if spec_path is not None:
         try:
-            file_specs = spec_mod.parse_spec_file(spec_path.read_text(encoding="utf-8"))
+            parsed = spec_mod.parse_spec_file(spec_path.read_text(encoding="utf-8"))
         except spec_mod.SpecError as exc:
             print(f"仕様ファイル {spec_path} の誤り: {exc}", file=sys.stderr)
             return 2
+        for item in parsed:
+            if isinstance(item, spec_mod.TypeSpec):
+                type_specs[item.name] = item
+            else:
+                file_specs.append(item)
 
     if show_env:
         print("== 証明器が前提とする環境 ==")
@@ -468,6 +475,7 @@ def verify_file(
             unroll=unroll,
             timeout_ms=timeout_ms,
             specs=specs_by_symbol,
+            type_specs=type_specs,
             check_nan=check_nan,
         )
         failures += bad
@@ -554,6 +562,7 @@ def verify_function(
     unroll: int,
     timeout_ms: int,
     specs: dict[str, spec_mod.FunctionSpec] | None = None,
+    type_specs: dict[str, spec_mod.TypeSpec] | None = None,
     check_nan: bool = False,
 ) -> tuple[int, set[tuple[str, str]]]:
     label = fspec.name if fspec else demangle(func.symbol)
@@ -564,6 +573,7 @@ def verify_function(
         env,
         default_unroll=unroll,
         specs=specs,
+        type_specs=type_specs,
         check_nan=check_nan,
         timeout_ms=timeout_ms,
     )
@@ -727,9 +737,12 @@ def main(argv: list[str] | None = None) -> int:
 
     spec_path = args.spec
     if spec_path is None:
-        candidate = args.source.with_suffix(".proof")
-        if candidate.exists():
-            spec_path = candidate
+        # `.proof` を既定とし、Rattle の証明支援系にならった `.antt` も探す。
+        for suffix in (".proof", ".antt"):
+            candidate = args.source.with_suffix(suffix)
+            if candidate.exists():
+                spec_path = candidate
+                break
 
     status = verify_file(
         args.source,

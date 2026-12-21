@@ -676,6 +676,8 @@ void free_int(int* p) frees(p);
 | `std::weak_ptr::lock` | 元が消えていれば空の `shared_ptr` を返す。確かめずに使えば報告する |
 | `std::optional` / `std::expected` | 値を持つかどうか。`operator*` は値があることが事前条件 |
 | `std::vector` / `array` / `span` / `string` | 要素数。`operator[]` は添字が範囲内、`front` / `back` / `pop_back` は空でないことが事前条件 |
+| `std::map` / `unordered_map` の `at` / `operator[]` / `find` | `at` は要素が無ければ `out_of_range` を投げる（未定義動作ではない）。`operator[]` は挿入する。`find` は見つからなければ `end()` を返す |
+| `std::deque` / `list` / `forward_list` | 要素数。`front` / `back` / `pop_back` は空でないことが事前条件 |
 | `std::atomic` の操作 | `load` / `store` / `fetch_add` など。アトミックな操作どうしはデータ競合を起こさないので（[intro.races]/17）、ロックは要らない |
 | `std::thread::detach` | 切り離したスレッドは関数を抜けたあとも動き続ける。関数ローカルを渡していれば報告する |
 | `std::condition_variable::wait` | 渡したロックは待つあいだ手放される。別のロックを保持したまま待っていれば報告する |
@@ -749,6 +751,7 @@ void manual_early_return(int x)         // → 反例: x = -1
 ### 別ファイルに書く (.proof)
 
 C++ ソースには手を入れず、`foo.cpp` の隣に `foo.proof` を置く。
+拡張子は `.antt` でもよい（Rattle の証明支援系 AnTT のファイルがこの拡張子を使う）。
 記法は Rattle と、その契約を書く証明支援系 [AnTT](https://github.com/anthropics/rattle) に寄せてある。
 節は `requires { ... }` のようにカッコで囲み、式は AnTT と同じく関数適用を並置で書く。
 
@@ -788,6 +791,27 @@ fn Counter::value (this : Counter*) const -> int {
 
 どれでも決まらないときは、マングル名をそのまま書ける（`fn _ZN3geo8clamp_toEii … { … }`）。
 例は [`examples/22-names/`](examples/22-names/) にある。
+
+#### 型の不変条件
+
+メンバどうしが食い違う形は、関数ごとの契約では捉えられない。
+`len` を切り詰め忘れた `shrink` も、その関数だけを見れば整合しているからである。
+`type` の宣言に不変条件を書くと、公開メンバ関数の入口で仮定し、出口で証明義務になる。
+
+```
+type Buffer {
+    invariant { 0 ≤ len × len ≤ cap }
+    invariant { 0 < cap → data ≢ nullptr }
+    invariant { size data ≡ cap }
+}
+```
+
+private メンバは外から壊せないので、公開メンバ関数を一通り検証すれば不変条件は保たれる。
+この論証は Rust の `unsafe` が担っているものと同じ構造で、`Buffer` を使う側は `data` の境界検査を省ける。
+例は [`examples/26-invariant/`](examples/26-invariant/) にある。
+
+不変条件に書けるのは、この翻訳単位のどこかが触れているメンバに限る。
+メンバの名前は CIR の `get_member` にしか現れず、型の表記からは得られないためである。
 
 #### 節の一覧
 
@@ -1029,6 +1053,12 @@ size_t の幅        : 64 bit
 | 例 | 内容 | 結果 |
 |----|------|------|
 | [`holding.cpp`](examples/20-starvation/holding.cpp) / [`holding.proof`](examples/20-starvation/holding.proof) | ロック保持中の待機 | 眠る・入出力・有界でないループを検出し、ロックの外へ出した形は証明する |
+
+### 26-invariant — 型の不変条件
+
+| 例 | 内容 | 結果 |
+|----|------|------|
+| [`buffer.cpp`](examples/26-invariant/buffer.cpp) / [`buffer.proof`](examples/26-invariant/buffer.proof) | 型の不変条件 | 不変条件から `data` の大きさが分かるので、`at` の範囲外アクセスが起きないことを証明する。`len` を切り詰め忘れた `shrink` は出口で反例 |
 
 ### 25-move — move したあとの使用
 

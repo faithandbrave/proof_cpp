@@ -224,6 +224,7 @@ class Verifier:
         *,
         default_unroll: int = 8,
         specs: dict[str, spec_mod.FunctionSpec] | None = None,
+        type_specs: dict[str, spec_mod.TypeSpec] | None = None,
         check_nan: bool = False,
         timeout_ms: int = 10000,
     ):
@@ -239,6 +240,10 @@ class Verifier:
         # 呼び出し先の契約。呼び出し側では、事前条件を証明義務に、事後条件を
         # 仮定に変える（モジュラ検証）。
         self.specs: dict[str, spec_mod.FunctionSpec] = specs or {}
+        # 型の不変条件。公開メンバ関数の入口で仮定し、出口で義務にする。
+        self.type_specs: dict[str, spec_mod.TypeSpec] = type_specs or {}
+        # (構造体の型表記, メンバ名) -> (番号, メンバのポインタ型表記)。
+        self.member_layout: dict[tuple[str, str], tuple[int, str]] = {}
         self.global_cells: dict[str, int] = {}
         # 所有権が追跡の届かない場所へ移った資源。
         self.untracked_resources: set[str] = set()
@@ -247,8 +252,6 @@ class Verifier:
         self.thread_args: dict[int, list[Place]] = {}
         # 構造体のメンバごとの記憶域。(親の記憶域, メンバの番号) -> 記憶域
         self.member_cells: dict[tuple[int, int], int] = {}
-        # (構造体の型表記, メンバ名) -> (番号, メンバのポインタ型表記)。
-        self.member_layout: dict[tuple[str, str], tuple[int, str]] = {}
         # ロックの取得順序。(先に保持していたロック, 次に取ったロック)
         self.lock_edges: set[tuple[str, str]] = set()
         self.assumed_calls: list[str] = []
@@ -271,6 +274,12 @@ class Verifier:
         self._loop_counter = 0
         self.scope_depth = 0
         self.spec_width = self._choose_spec_width()
+        # メンバの名前は get_member の属性にしかない。契約から名前で参照できる
+        # よう、翻訳単位の全関数から並び順を集めておく。検証する関数が触れて
+        # いないメンバも、同じ型を扱う別の関数が触れていれば分かる。
+        for other in module.funcs.values():
+            self.collect_member_layout(other.body)
+        self._module_member_layout = dict(self.member_layout)
         self.entry_ssa: dict[str, str] = {}
         self.fspec: spec_mod.FunctionSpec | None = None
         self._result_names: set[str] = {"result"}
@@ -731,9 +740,7 @@ class Verifier:
         self.untracked_resources = set()
         self.thread_args = {}
         self.member_cells = {}
-        self.member_layout = {}
-        # 契約がメンバを名前で参照できるよう、本体を走る前に並び順を控える。
-        self.collect_member_layout(func.body)
+        self.member_layout = dict(self._module_member_layout)
         self.lock_edges = set()
         self._counter = 0
         self._loop_counter = 0
@@ -855,6 +862,24 @@ class Verifier:
                 extra.append(aliased)
             states.extend(extra)
 
+        # 型の不変条件を入口で仮定する。private メンバは外から壊せないので、
+        # 公開メンバ関数を一通り検証すれば保たれる、という論証の前半にあたる。
+        tspec, record_text = self._this_type_spec(func)
+        if tspec is not None:
+            for st in states:
+                place = self._this_place(st, func)
+                if place is None:
+                    continue
+                binds = self._type_invariant_bindings(st, place, record_text)
+                for clause in tspec.of_kind("invariant"):
+                    try:
+                        cond = self.eval_spec(
+                            clause.expr, st, None, bindings=binds, local_scope=False
+                        )
+                    except UnsupportedConstruct:
+                        continue
+                    st.pc.append(self._to_bool(cond))
+
         # 事前条件を仮定する。
         if fspec:
             kept: list[State] = []
@@ -962,6 +987,36 @@ class Verifier:
                     )
                     kind_name = "memory-leak"
                 self.require(st, z3.BoolVal(False), kind_name, message, "")
+
+        # 型の不変条件を出口で確かめる。private メンバは外から壊せないので、
+        # 公開メンバ関数を一通りこれで検証すれば、その型を使う側は不変条件を
+        # 仮定できる。Rust の `unsafe` が担う「安全な抽象」の論証と同じ構造。
+        if tspec is not None:
+            for st in finals:
+                place = self._this_place(st, func)
+                if place is None:
+                    continue
+                binds = self._type_invariant_bindings(st, place, record_text)
+                for clause in tspec.of_kind("invariant"):
+                    try:
+                        cond = self.eval_spec(
+                            clause.expr, st, None, bindings=binds, local_scope=False
+                        )
+                    except UnsupportedConstruct as exc:
+                        self.gaps.append(
+                            f"型 `{tspec.name}` の不変条件 `{clause.source}` を"
+                            f"出口で確かめられなかった: {exc}"
+                        )
+                        continue
+                    self.obligations.append(
+                        Obligation(
+                            kind="type-invariant",
+                            message=f"型 `{tspec.name}` の不変条件 `{clause.source}`"
+                            "が関数を抜けるときにも成り立つ",
+                            condition=self._to_bool(cond),
+                            path=st.path,
+                        )
+                    )
 
         # 事後条件を各パスで確かめる。
         if fspec:
@@ -1232,6 +1287,62 @@ class Verifier:
         if key is not None and key in table and not table[key].is_null:
             return table[key]
         return place
+
+    def _this_place(self, state: State, func: Func) -> Place | None:
+        """メンバ関数の `this` が指している記憶域。"""
+        if not func.params:
+            return None
+        value = state.vals.get(func.params[0][0])
+        if value is None or not isinstance(value.expr, Place) or value.expr.is_null:
+            return None
+        return value.expr
+
+    def _this_type_spec(self, func: Func) -> tuple[spec_mod.TypeSpec | None, str]:
+        """メンバ関数なら、`this` が指す型の不変条件を引く。"""
+        if not self.type_specs or not func.params:
+            return None, ""
+        try:
+            ptr_ty = self.ty(func.params[0][1])
+        except Exception:
+            return None, ""
+        if not isinstance(ptr_ty, PtrType):
+            return None, ""
+        text = str(ptr_ty.pointee)
+        # `!cir.struct<class "Buffer" {...}>` のように、種別が名前の前に入る。
+        m = re.search(r'(?:struct|record)<(?:class|struct|union)?\s*"([^"]+)"', text)
+        if m is None:
+            return None, ""
+        name = m.group(1)
+        spec = self.type_specs.get(name)
+        if spec is None and "::" in name:
+            spec = self.type_specs.get(name.rsplit("::", 1)[-1])
+        return spec, text
+
+    def _type_invariant_bindings(
+        self, state: State, place: Place, record_text: str
+    ) -> dict[str, Value]:
+        """型の不変条件のなかで、メンバを名前で参照できるようにする。
+
+        `type Buffer { invariant { len ≤ cap } }` のように、`this.` を前置せずに
+        書けるほうが読みやすい。Rattle の ghost フィールドと同じ書き味。
+        """
+        bindings: dict[str, Value] = {}
+        for (owner_text, member), _ in self.member_layout.items():
+            if owner_text != record_text:
+                continue
+            ident = self.member_cell_for(state, place, member)
+            if ident is None:
+                continue
+            cell = self.cells[ident]
+            spot = Place(ident, _zero_offset())
+            if isinstance(cell.elem_ty, PtrType):
+                table = state.ptr_data.get(ident, {})
+                key = self._offset_key(spot.offset)
+                if key is not None and key in table:
+                    bindings[member] = Value(cell.elem_ty, table[key])
+                continue
+            bindings[member] = self.load_mem(state, spot, cell.elem_ty)
+        return bindings
 
     def _mark_moved(self, state: State, callee: Func | None, args: list[Value]) -> None:
         """move コンストラクタと move 代入のあと、移動元に印をつける。
@@ -3102,6 +3213,22 @@ class Verifier:
         同名の局所変数ではなく引数のほうを見る。`modifies { p }` の `p` は、
         関数に入ってきたときのポインタを指す。
         """
+        # `modifies { *this.data }` のように、メンバが指す先も挙げられる。
+        if isinstance(expr, spec_mod.Member):
+            base = self._entry_place(expr.base, state)
+            if base is None:
+                return None
+            ident = self.member_cell_for(state, base, expr.name)
+            return None if ident is None else Place(ident, _zero_offset())
+        if isinstance(expr, spec_mod.Unary) and expr.op == "*":
+            inner = self._entry_place(expr.operand, state)
+            if inner is None or inner.is_null:
+                return None
+            table = state.ptr_data.get(inner.cell, {})
+            key = self._offset_key(inner.offset)
+            if key is not None and key in table and not table[key].is_null:
+                return table[key]
+            return None
         if not isinstance(expr, spec_mod.Ref):
             return None
         if expr.name in self.entry_ssa:

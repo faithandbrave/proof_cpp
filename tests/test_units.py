@@ -158,6 +158,31 @@ class DemangleTest(unittest.TestCase):
         self.assertEqual(demangle("_ZN3Buf3setEi"), "Buf::set")
 
 
+class TypeInvariantTest(unittest.TestCase):
+    """型の不変条件の構文。"""
+
+    def test_parse(self) -> None:
+        from cirproof.spec import TypeSpec
+
+        out = parse_spec_file(
+            "type Buffer {\n"
+            "    invariant { 0 <= len && len <= cap }\n"
+            "    invariant { 0 < cap -> data != nullptr }\n"
+            "}\n"
+            "fn f (x : int) -> int { ensures { result == x } }"
+        )
+        types = [o for o in out if isinstance(o, TypeSpec)]
+        funcs = [o for o in out if not isinstance(o, TypeSpec)]
+        self.assertEqual(len(types), 1)
+        self.assertEqual(types[0].name, "Buffer")
+        self.assertEqual(len(types[0].of_kind("invariant")), 2)
+        self.assertEqual([f.name for f in funcs], ["f"])
+
+    def test_only_invariant_is_allowed(self) -> None:
+        with self.assertRaises(SpecError):
+            parse_spec_file("type Buffer { requires { 0 <= len } }")
+
+
 class SpecialMemberTest(unittest.TestCase):
     """CIR の func_info から、move と copy を区別できること。"""
 

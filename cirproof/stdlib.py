@@ -397,6 +397,34 @@ ENTRIES: list[StdEntry] = [
         "malloc で確保した記憶域",
         "[C の記憶域]",
     ),
+    # --- 連想コンテナ -------------------------------------------------------
+    # map::at は要素が無ければ out_of_range を投げる（[map.access]）。未定義動作
+    # ではないので、事前条件にしてはいけない。
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*(?:map|unordered_map)I.*E2at",
+        "std::map::at",
+        [("derives", "this")],
+        "要素が無ければ out_of_range を投げる。未定義動作ではない",
+        "map の要素",
+    ),
+    # map::operator[] は要素を挿入する（try_emplace(x).first->second と等価）。
+    # 事前条件は無く、要素数が変わる。
+    _entry(
+        rf"^_ZN{_NS}\d*(?:map|unordered_map)I.*Eix",
+        "std::map::operator[]",
+        [("derives", "this")],
+        "要素が無ければ挿入する。事前条件は無い",
+        "map の要素",
+    ),
+    # find は見つからなければ end() を返す。参照外しの前に end() と比べること。
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*(?:map|set|multimap|multiset|unordered_map|unordered_set)I.*E"
+        rf"(?:4find|11lower_bound|11upper_bound|8contains|5count){_TAG}",
+        "std::map::find",
+        [("derives", "this")],
+        "見つからなければ end() を返す。参照外しの前に end() と比べること",
+        "map の要素",
+    ),
     # --- std::atomic --------------------------------------------------------
     # [intro.races]/17 はデータ競合を「少なくとも一方がアトミックでない」2 つの
     # 操作としている。アトミックな操作どうしは競合しないので、guarded_by を

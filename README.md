@@ -654,6 +654,8 @@ Matching is done on the mangled name by substring, which absorbs the spelling di
 | `std::mutex::lock` / `unlock` (including `shared_mutex` and friends) | Acquire and release; acquiring twice is self-deadlock |
 | `std::shared_mutex::lock_shared` / `unlock_shared` | A read lock, taken and released |
 | `std::mutex::try_lock` / `std::unique_lock::release` | Whether the lock was taken is decided by the return value, and release drops ownership without unlocking, so verification stops there |
+| `at` / `operator[]` / `find` on `std::map` and `unordered_map` | at throws out_of_range when the element is absent, which is defined behaviour; operator[] inserts; find returns end() when nothing matches |
+| `std::deque` / `list` / `forward_list` | Element count. front, back and pop_back require a non-empty container |
 | `std::atomic` operations | load, store, fetch_add and the rest. Atomic operations do not race with one another ([intro.races]/17), so no lock is needed |
 | `std::thread::detach` | A detached thread keeps running after the function returns; a local handed to it is reported |
 | `std::condition_variable::wait` | The lock passed in is released while waiting. Holding a different lock meanwhile is reported |
@@ -731,7 +733,9 @@ Contiguous sequences work the same way: what `size()` returned is remembered as 
 
 ### In a separate file (.proof)
 
-Leave the C++ source untouched and put `foo.proof` next to `foo.cpp`.
+Leave the C++ source untouched and put `foo.proof` next to `foo.cpp`. The
+extension may also be `.antt`, which is what files of Rattle's proof assistant
+AnTT use.
 The notation follows Rattle and [AnTT](https://github.com/anthropics/rattle), the proof assistant its contracts are written in: clauses are braced, as in `requires { ... }`, and expressions apply functions by juxtaposition, as AnTT does.
 
 ```
@@ -770,6 +774,29 @@ Where a name has several overloads, they are told apart in this order.
 
 Where none of these settles it, the mangled name can be written directly
 (`fn _ZN3geo8clamp_toEii … { … }`). See [`examples/22-names/`](examples/22-names/).
+
+#### Type invariants
+
+Members that contradict each other escape a per-function contract: a `shrink`
+that forgets to trim `len` is self-consistent when read on its own. An invariant
+written in a `type` declaration is assumed at the entry of each public member
+function and becomes an obligation at its exit.
+
+```
+type Buffer {
+    invariant { 0 ≤ len × len ≤ cap }
+    invariant { 0 < cap → data ≢ nullptr }
+    invariant { size data ≡ cap }
+}
+```
+
+Private members cannot be broken from outside, so verifying the public members
+once keeps the invariant. The argument has the same shape as the one Rust's
+`unsafe` carries, and it lets code using `Buffer` skip the bounds check on
+`data`. See [`examples/26-invariant/`](examples/26-invariant/).
+
+Only a member something in this translation unit touches can be named: a
+member's name appears in CIR's `get_member` and nowhere in the type's spelling.
 
 #### The clauses
 
@@ -1011,6 +1038,12 @@ Their comments are written in both Japanese and English.
 | Example | Subject | Result |
 |---------|---------|--------|
 | [`holding.cpp`](examples/20-starvation/holding.cpp) / [`holding.proof`](examples/20-starvation/holding.proof) | Waiting under a lock | Catches sleeping, I/O and unbounded loops; the form that moves them outside is proved |
+
+### 26-invariant
+
+| Example | What it is | Result |
+|---------|-----------|--------|
+| [`buffer.cpp`](examples/26-invariant/buffer.cpp) / [`buffer.proof`](examples/26-invariant/buffer.proof) | A type invariant | The invariant gives the size of data, so `at` is proved free of an out-of-range access. A shrink that forgets to trim len is refuted at the exit |
 
 ### 25-move
 

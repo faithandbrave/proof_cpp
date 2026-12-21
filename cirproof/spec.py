@@ -152,6 +152,22 @@ class Clause:
 
 
 @dataclass
+class TypeSpec:
+    """型の不変条件。`type Buffer { invariant { … } }` の形で書く。
+
+    公開メンバ関数の入口で仮定し、出口で証明義務にする。private メンバと公開
+    メンバ関数の組は、Rust の `unsafe` が担う「安全な抽象」と同じ構造を持つ。
+    """
+
+    name: str
+    clauses: list[Clause] = field(default_factory=list)
+    line: int = 0
+
+    def of_kind(self, kind: str) -> list[Clause]:
+        return [c for c in self.clauses if c.kind == kind]
+
+
+@dataclass
 class FunctionSpec:
     name: str
     params: list[tuple[str, str]]  # (型表記, 引数名)
@@ -321,11 +337,49 @@ class Parser:
 
     # 仕様全体 -------------------------------------------------------------
 
-    def parse_file(self) -> list[FunctionSpec]:
-        specs: list[FunctionSpec] = []
+    def parse_file(self) -> list[FunctionSpec | TypeSpec]:
+        specs: list[FunctionSpec | TypeSpec] = []
         while self.current.kind != "eof":
-            specs.append(self.parse_function())
+            if self.at("type"):
+                specs.append(self.parse_type())
+            else:
+                specs.append(self.parse_function())
         return specs
+
+    def parse_type(self) -> TypeSpec:
+        line = self.current.line
+        self.expect("type")
+        name_tok = self.current
+        if name_tok.kind != "ident":
+            raise SpecError(f"{line} 行目: 型の名前が必要")
+        self.pos += 1
+        parts = [name_tok.text]
+        while self.at("::"):
+            self.pos += 1
+            part = self.current
+            if part.kind != "ident":
+                raise SpecError(f"{part.line} 行目: `::` のあとに名前が必要")
+            self.pos += 1
+            parts.append(part.text)
+        spec = TypeSpec(name="::".join(parts), line=line)
+
+        self.expect("{")
+        while not self.at("}"):
+            kind_tok = self.current
+            if kind_tok.kind != "ident" or kind_tok.text != "invariant":
+                raise SpecError(
+                    f"{kind_tok.line} 行目: 型には `invariant` だけが書ける"
+                )
+            self.pos += 1
+            self.expect("{")
+            start = self.pos
+            expr = self.parse_expr()
+            source = " ".join(t.text for t in self.tokens[start : self.pos])
+            self.expect("}")
+            self.accept(";")
+            spec.clauses.append(Clause(kind="invariant", expr=expr, source=source))
+        self.expect("}")
+        return spec
 
     def parse_function(self) -> FunctionSpec:
         line = self.current.line
