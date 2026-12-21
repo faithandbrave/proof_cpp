@@ -477,7 +477,9 @@ void free_int(int* p) frees(p);
 | `operator new` / `operator delete` | 確保と解放 |
 | `std::unique_ptr` | 受け取ったポインタを握り、破棄で解放する |
 | `std::optional` / `std::expected` | 値を持つかどうか。`operator*` は値があることが事前条件 |
-| `std::vector` / `array` / `span` / `string` | 要素数。`operator[]` は添字が範囲内であることが事前条件 |
+| `std::vector` / `array` / `span` / `string` | 要素数。`operator[]` は添字が範囲内、`front` / `back` / `pop_back` は空でないことが事前条件 |
+| `std::thread` | 構築で手に入れ、`join` / `detach` で手放す。どちらもせずに破棄すると `std::terminate` が呼ばれる |
+| `fopen` / `fclose` | 開いたファイルを閉じたか |
 
 これにより、RAII を使うと手書きより安全だということが証明の形で出る。
 `examples/08-stdlib/lock_guard.cpp` の次の2つは、同じ構造で結果が分かれる。
@@ -808,6 +810,7 @@ size_t の幅        : 64 bit
 | 例 | 内容 | 結果 |
 |----|------|------|
 | `heap.cpp` | 記憶域 | 解放忘れ・二重解放・解放後のアクセスを検出 |
+| `thread_and_file.cpp` | スレッドとファイル | `join` 忘れと `fclose` 忘れを、記憶域と同じ機構で検出 |
 
 ### 08-stdlib — C++ 標準ライブラリ
 

@@ -67,6 +67,13 @@ def null_place() -> Place:
 
 
 @dataclass(frozen=True)
+class FunctionRef:
+    """関数を指す値。間接呼び出しの行き先を解決するために持つ。"""
+
+    symbol: str
+
+
+@dataclass(frozen=True)
 class Opaque:
     """中身を追わない値。クラスや構造体を、場所としてだけ扱うときに使う。"""
 
@@ -104,9 +111,29 @@ DEFAULT_SPEC_WIDTH = 64
 # 個数として扱う状態の名前。これ以外は真偽値の状態として扱う。
 COUNTER_NAMES = {"size", "length", "capacity", "count"}
 
+# 資源の種別から、報告に使う呼び名へ。`[単体]` と `[配列]` は new と delete の
+# 対応を見るための印なので、呼び名としてはどちらも記憶域である。
+RESOURCE_LABELS = {
+    "[単体]": "記憶域",
+    "[配列]": "記憶域",
+}
+
 
 def _zero_offset() -> z3.ExprRef:
     return z3.BitVecVal(0, 64)
+
+
+def _normalise_symbol(name: str) -> str:
+    """asm ラベル付きの名前を、ふつうのシンボル名に直す。
+
+    macOS では libc の関数が `"\01_fopen"` のような綴りで現れる。
+    """
+    name = name.strip('"')
+    if name.startswith("\\01_"):
+        return name[4:]
+    if name.startswith("\\01"):
+        return name[3:]
+    return name
 
 
 # --- 未定義動作の記録 ------------------------------------------------------
@@ -681,32 +708,30 @@ class Verifier:
                 if not st.retval.expr.is_null:
                     returned.add(self.cells[st.retval.expr.cell].name)
 
-            leaked_locks = [
-                n for n, k in st.held.items() if k == "lock" and n not in declared
-            ]
-            leaked_memory = [
-                n
-                for n, k in st.held.items()
-                if k.startswith("memory") and n not in declared and n not in returned
-            ]
-            if leaked_locks:
-                self.require(
-                    st,
-                    z3.BoolVal(False),
-                    "lock-leak",
-                    "関数を抜けるときにロックを保持したままになっている: "
-                    + "、".join(sorted(leaked_locks)),
-                    "",
-                )
-            if leaked_memory:
-                self.require(
-                    st,
-                    z3.BoolVal(False),
-                    "memory-leak",
-                    "確保した記憶域を解放しないまま関数を抜けている: "
-                    + "、".join(sorted(leaked_memory)),
-                    "",
-                )
+            # 残っている資源を、呼び名ごとにまとめて報告する。
+            leftover: dict[tuple[str, str], list[str]] = {}
+            for name, kind in st.held.items():
+                if name in declared:
+                    continue
+                family = "lock" if kind.startswith("lock") else "memory"
+                if family == "memory" and name in returned:
+                    continue
+                label = kind[len(family) :]
+                leftover.setdefault((family, label), []).append(name)
+
+            for (family, label), names in sorted(leftover.items()):
+                what = RESOURCE_LABELS.get(
+                    label, label.strip("[]") if label else ""
+                ) or ("ロック" if family == "lock" else "記憶域")
+                if family == "lock":
+                    message = f"関数を抜けるときに{what}を手放していない: " + "、".join(sorted(names))
+                    kind_name = "lock-leak"
+                else:
+                    message = f"確保した{what}を解放しないまま関数を抜けている: " + "、".join(
+                        sorted(names)
+                    )
+                    kind_name = "memory-leak"
+                self.require(st, z3.BoolVal(False), kind_name, message, "")
 
         # 事後条件を各パスで確かめる。
         if fspec:
@@ -1295,7 +1320,12 @@ class Verifier:
             return None
 
         if kind in ("bitcast", "array_to_ptrdecay"):
-            if isinstance(value.expr, Place) and isinstance(dst_ty, PtrType):
+            if (
+                isinstance(value.expr, Place)
+                and not value.expr.is_null
+                and value.expr.cell in self.cells
+                and isinstance(dst_ty, PtrType)
+            ):
                 # operator new は void* を返す。指す型が定まったところで、
                 # その記憶域に値を置けるようにする。
                 cell = self.cells[value.expr.cell]
@@ -1439,17 +1469,17 @@ class Verifier:
     # ---- グローバル変数 --------------------------------------------------
 
     def _collect_globals(self, ops: list[Op]) -> list[tuple[str, str]]:
-        """本体に現れる `cir.get_global` を集める。"""
+        """本体に現れる `cir.get_global` を集める。関数を指すものは除く。"""
         found: list[tuple[str, str]] = []
         seen: set[str] = set()
 
         def walk(op_list: list[Op]) -> None:
             for op in op_list:
                 if op.name == "cir.get_global":
-                    m = re.search(r"cir\.get_global\s+@([\w.$]+)\s*:\s*(.+?)\s*$", op.header)
-                    if m and m.group(1) not in seen:
+                    m = re.search(r'cir\.get_global\s+@("[^"]*"|[\w.$]+)\s*:\s*(.+?)\s*$', op.header)
+                    if m and m.group(1) not in seen and "cir.func<" not in m.group(2):
                         seen.add(m.group(1))
-                        found.append((m.group(1), m.group(2)))
+                        found.append((m.group(1).strip('"'), m.group(2)))
                 for region in op.regions:
                     walk(region.ops)
 
@@ -1457,11 +1487,19 @@ class Verifier:
         return found
 
     def op_cir_get_global(self, op: Op, state: State):
-        m = re.search(r"cir\.get_global\s+@([\w.$]+)\s*:\s*(.+?)\s*$", op.header)
+        m = re.search(r'cir\.get_global\s+@("[^"]*"|[\w.$]+)\s*:\s*(.+?)\s*$', op.header)
         if m is None:
             raise UnsupportedConstruct(f"読み取れない get_global: {op.header.strip()}")
-        name = m.group(1)
-        ptr_ty = self.ty(m.group(2))
+        name = m.group(1).strip('"')
+        text = m.group(2)
+        if "cir.func<" in text:
+            # 関数を指している。macOS では libc の関数が asm ラベル (`\01_fopen`)
+            # 付きのグローバルとして現れ、間接呼び出しになる。
+            state.vals[op.results[0]] = Value(
+                OpaqueType(text), FunctionRef(_normalise_symbol(name))
+            )
+            return None
+        ptr_ty = self.ty(text)
         assert isinstance(ptr_ty, PtrType)
         cell = self.global_cells[name]
         state.vals[op.results[0]] = Value(ptr_ty, Place(cell, _zero_offset()))
@@ -1559,10 +1597,12 @@ class Verifier:
                 )
                 continue
             # いま保持しているロックより後に取る、という順序を記録する。
-            for already, kind in state.held.items():
-                if kind == "lock":
-                    self.lock_edges.add((already, target))
-            state.held[target] = "lock"
+            # 順序を見るのはロックどうしだけで、スレッドなどは対象外。
+            if not clause.qualifier:
+                for already, kind in state.held.items():
+                    if kind == "lock":
+                        self.lock_edges.add((already, target))
+            state.held[target] = f"lock{clause.qualifier}"
 
         for clause in callee_spec.of_kind("releases"):
             if isinstance(clause.expr, spec_mod.Ref) and clause.expr.name == "owned":
@@ -1576,7 +1616,8 @@ class Verifier:
                     del state.held[owned]
                 continue
             target = self._resource_target(clause, args, bindings, result)
-            if state.held.get(target) != "lock":
+            kind = state.held.get(target)
+            if kind is None or not kind.startswith("lock"):
                 self.require(
                     state,
                     z3.BoolVal(False),
@@ -1877,10 +1918,20 @@ class Verifier:
     # ---- 関数呼び出し ----------------------------------------------------
 
     def op_cir_call(self, op: Op, state: State):
-        m = re.search(r"cir\.call\s+@([\w.$]+)\(", op.header)
-        if m is None:
-            raise UnsupportedConstruct(f"読み取れない呼び出し: {op.header.strip()}")
-        symbol = m.group(1)
+        m = re.search(r'cir\.call\s+@("[^"]*"|[\w.$]+)\(', op.header)
+        if m is not None:
+            symbol = _normalise_symbol(m.group(1))
+            operands = op.operands
+        else:
+            # 関数ポインタ経由の呼び出し。行き先を値から引く。
+            indirect = re.search(r"cir\.call\s+(%[\w.]+)\(", op.header)
+            target = (
+                state.vals.get(indirect.group(1)) if indirect is not None else None
+            )
+            if target is None or not isinstance(target.expr, FunctionRef):
+                raise UnsupportedConstruct(f"読み取れない呼び出し: {op.header.strip()}")
+            symbol = target.expr.symbol
+            operands = [name for name in op.operands if name != indirect.group(1)]
 
         # 戻り値の型を呼び出しの型注釈から取る。
         ret_ty: Type | None = None
@@ -1890,7 +1941,7 @@ class Verifier:
         if rm:
             ret_ty = self.ty(rm.group(1))
 
-        args = [self.value_of(state, name) for name in op.operands]
+        args = [self.value_of(state, name) for name in operands]
         callee_spec = self.specs.get(symbol)
         callee = self.module.funcs.get(symbol)
         if callee_spec is None:

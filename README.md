@@ -497,7 +497,9 @@ implementations (libc++'s `std::__1`, ABI tags).
 | `operator new` / `operator delete` | Acquire and release |
 | `std::unique_ptr` | Takes the pointer it is given, releases it on destruction |
 | `std::optional` / `std::expected` | Whether a value is held; `operator*` requires that it is |
-| `std::vector` / `array` / `span` / `string` | The element count; `operator[]` requires the subscript to be in range |
+| `std::vector` / `array` / `span` / `string` | The element count; `operator[]` requires the subscript in range, and `front` / `back` / `pop_back` require a non-empty sequence |
+| `std::thread` | Acquired on construction, released by `join` / `detach`; destroying it without either calls `std::terminate` |
+| `fopen` / `fclose` | Whether an opened file was closed |
 
 This turns "RAII is safer than doing it by hand" into a proof. The two functions
 below, from `examples/08-stdlib/lock_guard.cpp`, have the same shape and
@@ -841,6 +843,7 @@ written in both Japanese and English.
 | Example | Subject | Result |
 |---------|---------|--------|
 | `heap.cpp` | Storage | Detects forgotten releases, double frees and access after the release |
+| `thread_and_file.cpp` | Threads and files | A missing join and a missing fclose, through the same mechanism as storage |
 
 ### 08-stdlib
 

@@ -165,6 +165,21 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # ロック以外の資源。
+    (
+        "07-resource/thread_and_file.cpp",
+        "c++17",
+        {"only": ["joined", "closed"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "07-resource/thread_and_file.cpp",
+        "c++17",
+        {"only": ["forgot_join", "forgot_close"], "check_all": True},
+        1,
+        ["スレッドを手放していない", "確保したファイルを解放しないまま"],
+    ),
     # C++ 標準ライブラリを、契約が付いているものとして扱う。
     (
         "08-stdlib/lock_guard.cpp",

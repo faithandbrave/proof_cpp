@@ -233,11 +233,11 @@ KIND_LABEL = {
     "missing-return": "未定義動作: 値を返さずに関数の終わりに達する",
     "call-precondition": "呼び出し先の事前条件",
     "frame": "フレーム条件",
-    "lock-leak": "ロックの解放忘れ",
+    "lock-leak": "資源の手放し忘れ",
     "double-lock": "ロックの二重取得",
     "bad-unlock": "保持していないロックの解放",
     "unguarded-access": "データ競合: ロックを持たない共有データへのアクセス",
-    "memory-leak": "記憶域の解放忘れ",
+    "memory-leak": "資源の解放忘れ",
     "double-free": "二重解放",
     "mismatched-free": "未定義動作: 確保と解放の対応が違う",
     "pointer-range": "未定義動作: 配列の範囲を越えたポインタの作成",
@@ -402,11 +402,19 @@ def verify_file(
 
 
 def is_generated(symbol: str) -> bool:
-    """コンパイラが生成した関数か（グローバル変数の初期化など）。"""
+    """検証の対象にしない関数か。
+
+    コンパイラが生成したもの（グローバル変数の初期化など）と、標準ライブラリの
+    内部実装がこれにあたる。後者は実体化されて CIR に現れることがあるが、利用側の
+    コードを検証するうえでは契約として扱うほうが筋が良い。
+    """
     return (
         symbol.startswith("__cxx_global_var_init")
         or symbol.startswith("_GLOBAL__sub_I")
         or symbol.startswith("__cxa_")
+        or symbol.startswith("_ZNSt")
+        or symbol.startswith("_ZSt")
+        or symbol.startswith("_ZNKSt")
     )
 
 

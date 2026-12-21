@@ -128,6 +128,41 @@ ENTRIES: list[StdEntry] = [
         [("frees", "owned")],
         "",
     ),
+    # --- スレッド -----------------------------------------------------------
+    # join も detach もしないまま破棄すると std::terminate が呼ばれる。
+    _entry(
+        r"^_ZNSt(?:3__1)?\d*6threadC[12]",
+        "std::thread の構築",
+        [("acquires", "this")],
+        "join か detach をしないまま破棄すると std::terminate が呼ばれる",
+        "",
+        "[スレッド]",
+    ),
+    _entry(
+        r"^_ZNSt(?:3__1)?\d*6thread(?:4join|6detach)",
+        "std::thread::join / detach",
+        [("releases", "this")],
+        "",
+        "",
+        "[スレッド]",
+    ),
+    # --- C のファイル操作 ---------------------------------------------------
+    _entry(
+        r"^fopen$|^freopen$|^tmpfile$",
+        "fopen",
+        [("allocates", "result")],
+        "開いたファイルは fclose で閉じる",
+        "fopen で開いたファイル",
+        "[ファイル]",
+    ),
+    _entry(
+        r"^fclose$",
+        "fclose",
+        [("frees", "arg0")],
+        "",
+        "",
+        "[ファイル]",
+    ),
     # --- std::optional / std::expected の有効性 -----------------------------
     # 値を持つかどうかを `engaged` という状態で表す。`operator*` は値を持たない
     # ときの動作が未定義で、`value()` は例外を投げる（こちらは定義された動作）。
@@ -188,8 +223,20 @@ ENTRIES: list[StdEntry] = [
         "範囲外の添字は未定義動作。返した参照は、列が変更されると無効になる",
     ),
     _entry(
-        r"^_ZNK?St(?:3__1)?\d*(?:vector|basic_string)I.*E(?:5front|4back|4data|5begin|3end)",
-        "std::vector::front / back / data / begin / end",
+        r"^_ZNK?St(?:3__1)?\d*(?:vector|array|basic_string)I.*E(?:5front|4back)",
+        "std::vector::front / back",
+        [("requires", "0 < size this"), ("derives", "this")],
+        "空の列に対しては未定義動作。返した参照は、列が変更されると無効になる",
+    ),
+    _entry(
+        r"^_ZNSt(?:3__1)?\d*(?:vector|basic_string)I.*E8pop_back",
+        "std::vector::pop_back",
+        [("requires", "0 < size this"), ("invalidates", "this")],
+        "空の列に対しては未定義動作",
+    ),
+    _entry(
+        r"^_ZNK?St(?:3__1)?\d*(?:vector|array|basic_string|span)I.*E(?:4data|5begin|3end|6cbegin|4cend)",
+        "std::vector::data / begin / end",
         [("derives", "this")],
         "返した参照やイテレータは、列が変更されると無効になる",
     ),
