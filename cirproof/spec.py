@@ -737,6 +737,8 @@ _CONTRACT_KINDS = {
     "modifies": "modifies",
     "sets": "sets",
     "clears": "clears",
+    "sets_result": "sets_result",
+    "clears_result": "clears_result",
     "returns": "returns",
     "counts": "counts",
     "returns_pred": "returns_pred",

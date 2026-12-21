@@ -176,6 +176,26 @@ def _contract_ptr_type(text: str) -> str:
     return f"!cir.ptr<{inner}>"
 
 
+# 戻らない関数。呼ばれた時点でそのパスは続かない。`assert` の失敗側、
+# `abort`、`std::terminate`、`std::unreachable` がこれにあたる。
+_NORETURN_SYMBOLS = frozenset(
+    {
+        "__assert_rtn",
+        "__assert_fail",
+        "__assert",
+        "_assert",
+        "abort",
+        "_Exit",
+        "quick_exit",
+        "exit",
+        "_ZSt9terminatev",
+        "_ZSt10unreachablev",
+        "_ZNSt3__19terminateEv",
+        "_ZNSt3__111unreachableEv",
+    }
+)
+
+
 def op_text(value: Value) -> str:
     """値を報告に出すための短い書き方。"""
     if isinstance(value.expr, FunctionRef):
@@ -251,6 +271,10 @@ class State:
     # 書き込まれる先に移すまでの控えで、パスごとに別でなければならない。
     # 検証器側に持つと、同じ演算を各パスが順に通るあいだに上書きし合う。
     pending_derive: dict[str, tuple[int, z3.ExprRef]] = field(default_factory=dict)
+    # 値で返ってきたオブジェクトに立てる旗。SSA 名 -> [(旗の名前, 真偽)]。
+    # `make_unique` のようにオブジェクトを値で返す関数は、戻り値に場所がない。
+    # 書き込まれる先に移すまで控えておく。
+    pending_flags: dict[str, list[tuple[str, bool]]] = field(default_factory=dict)
     # try の中にいる深さ。0 なら、ここで飛んだ例外は関数の外へ出ていく。
     in_try: int = 0
     status: str = "run"  # run / return / break / continue
@@ -275,6 +299,7 @@ class State:
             counters=dict(self.counters),
             derived=dict(self.derived),
             pending_derive=dict(self.pending_derive),
+            pending_flags={k: list(v) for k, v in self.pending_flags.items()},
             inferred=set(self.inferred),
             in_try=self.in_try,
             status=self.status,
@@ -387,6 +412,8 @@ class Verifier:
             self.member_names[(key, offset)] = name
         self.entry_ssa: dict[str, str] = {}
         self.current_op: Op | None = None
+        # オブジェクトごとの vptr の置き場所。
+        self._vptr_cells: dict[int, int] = {}
         # 記号の名前と、それが符号なしの型かどうか。反例の表示に使う。
         self.unsigned_symbols: set[str] = set()
         self.fspec: spec_mod.FunctionSpec | None = None
@@ -629,6 +656,12 @@ class Verifier:
 
         符号なしの個数なので、仕様の評価幅で 0 以上の値として扱う。
         """
+        if name in COUNTER_NAMES and name != "capacity":
+            fixed = self._declared_extent(cell)
+            if fixed is not None:
+                # `std::array<T, N>` のように、要素数が型に書いてある。記号に
+                # すると、添字が範囲に収まることを呼び出し側が示せなくなる。
+                return z3.BitVecVal(fixed, self.spec_width)
         key = (cell, name)
         if key not in state.counters:
             label = self.cells[cell].name if cell in self.cells else str(cell)
@@ -645,6 +678,22 @@ class Verifier:
             if limit < (1 << (self.spec_width - 1)):
                 state.pc.append(value < z3.BitVecVal(limit, self.spec_width))
         return state.counters[key]
+
+    def _declared_extent(self, cell: int) -> int | None:
+        """型に要素数が書いてある容器なら、その数。
+
+        `std::array<int, 3>` は `!cir.struct<"std::__1::array<int, 3UL>"
+        {data !cir.array<!s32i x 3>}>` として現れる。要素数は型の一部なので、
+        記号ではなくその値を使う。
+        """
+        info = self.cells.get(cell)
+        if info is None:
+            return None
+        text = info.declared_ty or str(info.elem_ty)
+        if "array<" not in text:
+            return None
+        m = re.search(r"!cir\.array<.* x (\d+)>", text)
+        return int(m.group(1)) if m is not None else None
 
     def object_flag(self, state: State, cell: int, name: str) -> z3.BoolRef:
         """オブジェクトの状態を表す真偽値。初めて参照したときは未知とする。"""
@@ -1449,6 +1498,11 @@ class Verifier:
         tag = state.pending_derive.pop(op.operands[0], None)
         if tag is not None and not place.is_null:
             state.derived[place.cell] = tag
+
+        # 値で返ってきたオブジェクトの旗も、入れ物に移す。
+        for flag, truth in state.pending_flags.pop(op.operands[0], []):
+            if not place.is_null:
+                state.flags[(place.cell, flag)] = z3.BoolVal(truth)
 
         if isinstance(value.expr, Place):
             # ポインタを書き込む。
@@ -3212,6 +3266,17 @@ class Verifier:
                 # 無いので印を付けられない。書き込まれる先に移すまで控える。
                 state.pending_derive[op.results[0]] = (origin, version)
 
+        # 戻り値のオブジェクトに立てる旗。`make_unique` のように、オブジェクトを
+        # 値で返す関数に使う。戻り値には場所がないので、書き込まれる先に移すまで
+        # 控えておく。
+        for kind, value in (("sets_result", True), ("clears_result", False)):
+            for clause in callee_spec.of_kind(kind):
+                if not isinstance(clause.expr, spec_mod.Ref) or not op.results:
+                    continue
+                state.pending_flags.setdefault(op.results[0], []).append(
+                    (clause.expr.name, value)
+                )
+
         # オブジェクトの状態を書き換える（std::optional が値を持つかなど）。
         for kind, value in (("sets", True), ("clears", False)):
             for clause in callee_spec.of_kind(kind):
@@ -3589,6 +3654,96 @@ class Verifier:
         state.status = "return"
         return None
 
+    def op_cir_vtable_address_point(self, op: Op, state: State):
+        """仮想関数表の位置。構築子が vptr に書き込む値。
+
+        中身は追わない。場所としてだけ置いておけば、多相クラスの構築子を
+        最後まで読める。仮想呼び出しそのものは、行き先が分からないので別途
+        打ち切られる。
+        The address of a vtable, which a constructor writes into the vptr. Its
+        contents are not followed; holding it as an opaque value is enough to
+        read a polymorphic class's constructor to the end. A virtual call
+        itself stops elsewhere, since its target is not known.
+        """
+        if op.results:
+            state.vals[op.results[0]] = Value(OpaqueType("!cir.vptr"), Opaque())
+        return None
+
+    def op_cir_vtable_get_vptr(self, op: Op, state: State):
+        """オブジェクトの vptr を指す場所。
+
+        構築子はここへ仮想関数表の位置を書き込む。中身は追わないが、書き込み先
+        として場所が要るので、オブジェクトごとに記憶域を1つ用意する。
+        """
+        base = self.value_of(state, op.operands[0]) if op.operands else None
+        if base is None or not isinstance(base.expr, Place) or base.expr.is_null:
+            raise UnsupportedConstruct(f"読み取れない get_vptr: {op.header.strip()}")
+        parent = self.cells[base.expr.cell]
+        cell = self._vptr_cells.get(base.expr.cell)
+        if cell is None:
+            cell = self.new_cell(f"{parent.name}.vptr", PtrType(OpaqueType("!void")), 1)
+            self._vptr_cells[base.expr.cell] = cell
+        if cell not in state.data and cell not in state.ptr_data:
+            self.alloc_state_cell(state, cell, initialized=True)
+        if op.results:
+            state.vals[op.results[0]] = Value(
+                PtrType(OpaqueType("!cir.vptr")), Place(cell, _zero_offset())
+            )
+        return None
+
+    def op_cir_vtable_get_virtual_fn_addr(self, op: Op, state: State):
+        """仮想関数の実体の番地。どの実装になるかは分からない。"""
+        raise UnsupportedConstruct(
+            "仮想呼び出しの行き先は決められない"
+            "（基底の契約を派生が引き継ぐ扱いは、まだ入れていない）"
+        )
+
+    def op_cir_alloc_exception(self, op: Op, state: State):
+        """投げる例外オブジェクトの置き場所。
+
+        中身は追わない。`cir.throw` までのあいだに構築子が走るので、場所として
+        だけ用意しておく。
+        """
+        tym = re.search(r"->\s*(!cir\.ptr<.*?)\s*$", op.header.strip())
+        ty = self.ty(tym.group(1)) if tym else PtrType(OpaqueType("!void"))
+        pointee = ty.pointee if isinstance(ty, PtrType) else OpaqueType("!void")
+        cell = self.new_cell("例外オブジェクト", pointee, 1)
+        self.alloc_state_cell(state, cell, initialized=True)
+        if op.results:
+            state.vals[op.results[0]] = Value(ty, Place(cell, _zero_offset()))
+        return None
+
+    def op_cir_throw(self, op: Op, state: State):
+        """例外を投げる。このパスは正常には戻らない。
+
+        投げた先を追わないので、`throws { false }` と宣言した関数からの送出は
+        捕まえられない。ここで止めるのは「投げる関数の正常系は検証できる」ように
+        するためで、`throw` が本体にあるだけで関数まるごと検証できないのを避ける。
+        An exception leaves on this path. Where it lands is not followed, so a
+        throw out of a function declared `throws { false }` is not caught here.
+        Stopping the path lets the normal paths of a throwing function be
+        verified instead of giving up on the whole function.
+        """
+        if self.no_throw and state.in_try == 0:
+            self.require(
+                state,
+                z3.BoolVal(False),
+                "throws",
+                "投げないと宣言した関数が `throw` に達している",
+                op.header.strip(),
+            )
+        self.gaps.append(
+            "`throw` から先（例外が飛んだあと）は検証していない"
+        )
+        state.status = "return"
+        return [state]
+
+    def op_cir_eh_typeid(self, op: Op, state: State):
+        """例外の型 id。捕まえる側の照合に使うだけなので、値は追わない。"""
+        if op.results:
+            state.vals[op.results[0]] = Value(OpaqueType("!u32i"), Opaque())
+        return None
+
     def op_cir_unreachable(self, op: Op, state: State):
         return self.op_cir_trap(op, state)
 
@@ -3695,6 +3850,19 @@ class Verifier:
                     f"`{demangle(symbol)}` がその値を使っている。"
                     "規格違反ではないが、値は未規定である"
                 )
+
+        # 戻らない関数。`assert(cond)` は「cond が偽なら __assert_rtn を呼ぶ」
+        # という形で現れるので、ここでパスを打ち切ると、残るパスには cond が
+        # 成り立っていることになる。既存のコードが `<cassert>` で守っている
+        # 箇所を、書き換えずに検証できる。
+        # A function that does not return. `assert(cond)` appears as "call
+        # __assert_rtn if cond is false", so cutting the path here leaves cond
+        # holding on the paths that remain, and existing code guarded with
+        # `<cassert>` can be verified as written.
+        if symbol in _NORETURN_SYMBOLS:
+            state.status = "return"
+            self.assumed_calls.append(f"{demangle(symbol)}（戻らない関数）")
+            return [state]
 
         # 本体の途中に置かれた表明と仮定。C++26 の contract_assert は文なので
         # 属性では表せず、本体の無い関数の呼び出しとして残してある。

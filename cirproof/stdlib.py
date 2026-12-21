@@ -286,6 +286,60 @@ ENTRIES: list[StdEntry] = [
         "",
         "release() は所有を手放すだけで解放しないため、まだ扱えない",
     ),
+    # make_unique / make_shared は、必ず値を持つスマートポインタを返す。戻り値は
+    # 隠れた第1引数（sret）に構築されるので、そこに旗を立てる。これがないと、
+    # 作った直後の参照外しが必ず事前条件違反になる。
+    # make_unique and make_shared always return an engaged smart pointer. The
+    # return value is built into the hidden first parameter, so the flag goes
+    # there. Without this, dereferencing one right after making it always breaks
+    # the precondition.
+    _entry(
+        rf"^_ZN{_NS}\d*11make_unique{_TAG}I(?!.*4typeELi1)",
+        "std::make_unique",
+        [("sets_result", "engaged")],
+        "必ず値を持つ unique_ptr を返す（確保に失敗すれば例外）",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*11make_shared{_TAG}I",
+        "std::make_shared",
+        [("sets_result", "engaged")],
+        "必ず値を持つ shared_ptr を返す（確保に失敗すれば例外）",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*20allocate_shared{_TAG}I",
+        "std::allocate_shared",
+        [("sets_result", "engaged")],
+        "必ず値を持つ shared_ptr を返す（確保に失敗すれば例外）",
+    ),
+    # --- std::future ---------------------------------------------------------
+    # `get()` は共有状態を1度しか取り出せない（[futures.unique.future]/15）。
+    # 2 度目は未定義動作である。
+    # `get()` may be called once ([futures.unique.future]/15); a second call is
+    # undefined behaviour.
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*(?:future|shared_future|__basic_future)I.*E3get{_TAG}",
+        "std::future::get",
+        [("requires", "valid this"), ("clears", "valid"), ("blocking", "true")],
+        "共有状態は 1 度しか取り出せない。2 度目の get は未定義動作",
+    ),
+    _entry(
+        rf"^_ZNK?{_NS}\d*(?:future|shared_future)I.*E5valid{_TAG}Ev$",
+        "std::future::valid",
+        [("returns", "valid")],
+        "共有状態を持っているかを返す",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*7promiseI.*E10get_future{_TAG}Ev$",
+        "std::promise::get_future",
+        [("sets_result", "valid")],
+        "共有状態を持つ future を返す",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*5asyncB?{_TAG}I",
+        "std::async",
+        [("sets_result", "valid")],
+        "共有状態を持つ future を返す",
+    ),
     # --- shared_ptr / weak_ptr ---------------------------------------------
     # libstdc++ では shared_ptr 自身ではなく基底クラスに実体が出る。
     _entry(
@@ -375,8 +429,8 @@ ENTRIES: list[StdEntry] = [
     ),
     _entry(
         rf"^_ZN{_CV}{_NS}\d*(?:future|shared_future|__basic_future)I.*E"
-        rf"(?:4wait|3get|8wait_for|10wait_until){_TAG}",
-        "std::future::wait / get",
+        rf"(?:4wait|8wait_for|10wait_until){_TAG}",
+        "std::future::wait",
         [("blocking", "true")],
         "結果が用意されるまで待つ",
     ),

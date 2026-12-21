@@ -271,9 +271,9 @@ class StdlibTest(unittest.TestCase):
                 "std::shared_mutex::lock_shared",
             "_ZNSt3__112shared_mutex13unlock_sharedB11n240000qe23Ev":
                 "std::shared_mutex::unlock_shared",
-            "_ZNKSt3__16futureIiE4waitB11n240000qe23Ev": "std::future::wait / get",
-            "_ZNSt3__16futureIiE3getEv": "std::future::wait / get",
-            "_ZNKSt14__basic_futureIiE4waitEv": "std::future::wait / get",
+            "_ZNKSt3__16futureIiE4waitB11n240000qe23Ev": "std::future::wait",
+            "_ZNSt3__16futureIiE3getEv": "std::future::get",
+            "_ZNKSt14__basic_futureIiE4waitEv": "std::future::wait",
             "_ZNSt3__111unique_lockINS_5mutexEE7releaseB11n240000qe23Ev":
                 "std::unique_lock::release",
             "_ZNSt3__15mutex8try_lockB11n240000qe23Ev": "std::mutex::try_lock",
