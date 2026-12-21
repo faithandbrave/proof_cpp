@@ -960,6 +960,8 @@ size_t の幅        : 64 bit
 例はカテゴリごとにディレクトリへ分けてある。
 コメントは日本語と英語を併記している。
 
+ビルドに組み込む例は [`examples/cmake-project/`](examples/cmake-project/) にある。
+
 ### 01-integer — 整数演算
 
 | 例 | 内容 | 結果 |

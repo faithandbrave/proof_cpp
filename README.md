@@ -945,6 +945,8 @@ Differences between language versions do show up in the results.
 The examples are split into one directory per category.
 Their comments are written in both Japanese and English.
 
+[`examples/cmake-project/`](examples/cmake-project/) wires the proofs into a build.
+
 ### 01-integer
 
 | Example | Subject | Result |
