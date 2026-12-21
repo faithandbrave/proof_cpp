@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 
 
 @dataclass
@@ -84,6 +85,10 @@ class Module:
     attributes: str
     funcs: dict[str, Func]
     globals: dict[str, Global] = field(default_factory=dict)
+    # (レコードの型表記, バイトオフセット) -> メンバの名前。クラス型のメンバへの
+    # アクセスは `get_member` にならずバイトオフセットの計算として出るため、
+    # 名前は `loc` が指すメンバの宣言位置から読む。
+    member_names: dict[tuple[str, int], str] = field(default_factory=dict)
 
 
 _LOC_RE = re.compile(r"\s+loc\((?:[^()\[\]]|\[[^\]]*\])*\)")
@@ -138,7 +143,128 @@ def strip_locations(text: str) -> str:
     return "\n".join(lines)
 
 
+_LOC_DEF_RE = re.compile(r"^(#loc\d*)\s*=\s*loc\((.*)\)\s*$")
+_LOC_SITE_RE = re.compile(r'^"((?:[^"\\]|\\.)*)":(\d+):(\d+)$')
+_LOC_REF_RE = re.compile(r"#loc\d*")
+_IDENT_RE = re.compile(r"[A-Za-z_]\w*")
+
+# クラス型のメンバを指すポインタを作る4つの演算。
+_U8_VIEW_RE = re.compile(
+    r"^(%[\w.]+)\s*=\s*cir\.cast\s+bitcast\s+%[\w.]+\s*:\s*"
+    r"!cir\.ptr<(![\w.]+)>\s*->\s*!cir\.ptr<!u8i>"
+)
+_BYTE_CONST_RE = re.compile(
+    r"^(%[\w.]+)\s*=\s*cir\.const\s+#cir\.int<(\d+)>\s*:\s*!u\d+i"
+)
+_STRIDE_RE = re.compile(
+    r"^(%[\w.]+)\s*=\s*cir\.ptr_stride\s+(%[\w.]+)\s*,\s*(%[\w.]+)\b"
+)
+
+
+def collect_locations(text: str) -> dict[str, tuple[str, int, int]]:
+    """`#locN = loc("file":行:列)` の対応表を作る。
+
+    `loc(fused[#loc3, #loc4])` のように別の名前を指すものは、辿った先の位置を
+    採る。定義は前方参照もするので、変化が止まるまで繰り返し解決する。
+    """
+    direct: dict[str, tuple[str, int, int]] = {}
+    indirect: dict[str, str] = {}
+    for line in text.splitlines():
+        m = _LOC_DEF_RE.match(line.strip())
+        if m is None:
+            continue
+        name, body = m.group(1), m.group(2).strip()
+        site = _LOC_SITE_RE.match(body)
+        if site is not None:
+            direct[name] = (site.group(1), int(site.group(2)), int(site.group(3)))
+            continue
+        ref = _LOC_REF_RE.search(body)
+        if ref is not None:
+            indirect[name] = ref.group(0)
+
+    for _ in range(len(indirect) + 1):
+        changed = False
+        for name, target in indirect.items():
+            if name not in direct and target in direct:
+                direct[name] = direct[target]
+                changed = True
+        if not changed:
+            break
+    return direct
+
+
+def _identifier_at(site: tuple[str, int, int], cache: dict[str, list[str]]) -> str | None:
+    """ソースの位置にある識別子を読む。読めなければ None。"""
+    path, line_no, column = site
+    lines = cache.get(path)
+    if lines is None:
+        try:
+            lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            lines = []
+        cache[path] = lines
+    if not 1 <= line_no <= len(lines):
+        return None
+    m = _IDENT_RE.match(lines[line_no - 1][column - 1 :])
+    return m.group(0) if m is not None else None
+
+
+def collect_member_names(text: str) -> dict[tuple[str, int], str]:
+    """クラス型のメンバの名前を、バイトオフセットごとに集める。
+
+    `s.m` が `m` の型に応じて別の形に落ちるのが CIR の素直でないところで、
+    クラス型のメンバは `cir.get_member` ではなく次の4つの演算になる。
+
+        %2 = cir.cast bitcast %1 : !cir.ptr<!rec_Pair> -> !cir.ptr<!u8i>
+        %3 = cir.const #cir.int<4> : !u64i
+        %4 = cir.ptr_stride %2, %3 : (!cir.ptr<!u8i>, !u64i) -> !cir.ptr<!u8i>
+        %5 = cir.cast bitcast %4 : !cir.ptr<!u8i> -> !cir.ptr<!rec_Mutex>
+
+    名前はどの演算にも入っていないが、`cir.ptr_stride` に付いた `loc` が
+    メンバの宣言位置を指しているので、そこから読める。ミューテックスは必ず
+    クラス型なので、ロックのメンバはすべてこの形になる。
+    """
+    locations = collect_locations(text)
+    names: dict[tuple[str, int], str] = {}
+    sources: dict[str, list[str]] = {}
+    views: dict[str, str] = {}
+    offsets: dict[str, int] = {}
+
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.startswith("cir.func"):
+            # SSA 名は関数ごとに振り直されるので、持ち越さない。
+            views.clear()
+            offsets.clear()
+        m = _U8_VIEW_RE.match(line)
+        if m is not None:
+            views[m.group(1)] = m.group(2)
+            continue
+        m = _BYTE_CONST_RE.match(line)
+        if m is not None:
+            offsets[m.group(1)] = int(m.group(2))
+            continue
+        m = _STRIDE_RE.match(line)
+        if m is None:
+            continue
+        record = views.get(m.group(2))
+        offset = offsets.get(m.group(3))
+        if record is None or offset is None:
+            continue
+        ref = re.search(r"loc\((#loc\d*)\)\s*$", line)
+        if ref is None:
+            continue
+        site = locations.get(ref.group(1))
+        if site is None:
+            continue
+        name = _identifier_at(site, sources)
+        if name is not None:
+            names.setdefault((record, offset), name)
+    return names
+
+
 def parse_module(text: str) -> Module:
+    member_names = collect_member_names(text)
     text = strip_locations(text)
     lines = text.splitlines()
 
@@ -181,7 +307,13 @@ def parse_module(text: str) -> Module:
 
         i += 1
 
-    return Module(aliases=aliases, attributes=attributes, funcs=funcs, globals=globals_)
+    return Module(
+        aliases=aliases,
+        attributes=attributes,
+        funcs=funcs,
+        globals=globals_,
+        member_names=member_names,
+    )
 
 
 _GLOBAL_NAME_RE = re.compile(

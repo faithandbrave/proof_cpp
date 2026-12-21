@@ -99,6 +99,13 @@ class Cell:
     guarded_by: str | None = None
     # 確保関数が返した記憶域か。解放後のアクセスの報告を分けるために使う。
     heap: bool = False
+    # 何番目の引数が指す記憶域か。関数をまたいでロックを同定するときに、
+    # 呼び出し側の実引数へ置き換えるために使う。
+    param_index: int | None = None
+    # 作られたときの要素型の綴り。`elem_ty` は `void*` の指す型が定まったときに
+    # 書き換わるうえ、`u8*` への bitcast でも書き換わるので、メンバの位置を
+    # 引くにはこちらを使う。
+    declared_ty: str = ""
 
 
 IDX = z3.BitVecSort(64)
@@ -252,8 +259,16 @@ class Verifier:
         self.thread_args: dict[int, list[Place]] = {}
         # 構造体のメンバごとの記憶域。(親の記憶域, メンバの番号) -> 記憶域
         self.member_cells: dict[tuple[int, int], int] = {}
-        # ロックの取得順序。(先に保持していたロック, 次に取ったロック)
+        # ロックの取得順序。(先に保持していたロック, 次に取ったロック)。
+        # 関数をまたいで同じロックを指せるよう、宣言の呼び名で記録する。
         self.lock_edges: set[tuple[str, str]] = set()
+        # インスタンスの呼び名 -> 宣言の呼び名。
+        self.lock_decls: dict[str, str] = {}
+        # この関数が取得するロックの宣言の呼び名。
+        self.lock_summary: set[str] = set()
+        # 呼び出しの記録。(呼び出し時点で保持しているロック, 呼び先, 実引数の宣言)。
+        # 契約の無い呼び先の中で取られるロックを、あとから順序に算入するために使う。
+        self.call_sites: list[tuple[frozenset[str], str, tuple[str | None, ...]]] = []
         self.assumed_calls: list[str] = []
         # 標準ライブラリとして既知の契約を使った呼び出し。
         self.stdlib_used: list[str] = []
@@ -280,6 +295,16 @@ class Verifier:
         for other in module.funcs.values():
             self.collect_member_layout(other.body)
         self._module_member_layout = dict(self.member_layout)
+        # クラス型のメンバは get_member にならずバイトオフセットの計算として
+        # 出るので、名前はパーサが `loc` から読んだものを使う。型の別名を展開
+        # した綴りに揃えて引けるようにしておく。
+        self.member_names: dict[tuple[str, int], str] = {}
+        for (alias, offset), name in module.member_names.items():
+            try:
+                key = str(self.ty(alias))
+            except Exception:
+                key = alias
+            self.member_names[(key, offset)] = name
         self.entry_ssa: dict[str, str] = {}
         self.fspec: spec_mod.FunctionSpec | None = None
         self._result_names: set[str] = {"result"}
@@ -310,7 +335,13 @@ class Verifier:
     def new_cell(self, name: str, elem_ty: Type, count: int | None, *, external: bool = False) -> int:
         ident = len(self.cells)
         self.cells[ident] = Cell(
-            ident, name, elem_ty, count, external, scope_depth=self.scope_depth
+            ident,
+            name,
+            elem_ty,
+            count,
+            external,
+            scope_depth=self.scope_depth,
+            declared_ty=str(elem_ty),
         )
         return ident
 
@@ -582,6 +613,80 @@ class Verifier:
             return None
         return self.cells.get(place.cell)
 
+    # -- 資源の呼び名 ------------------------------------------------------
+    #
+    # ロックには2通りの呼び名が要る。関数の中で「どのオブジェクトのロックか」を
+    # 区別するインスタンスの呼び名（`q.left`、`this.left`）と、関数をまたいで
+    # 「どの宣言のロックか」を同定する宣言の呼び名（`Pair::left`）である。
+    #
+    # 手放し忘れや二重取得はインスタンスで見る。`a.m` と `b.m` を順に取るのは
+    # 二重取得ではないからである。取得順序は宣言で見る。別々のスレッドが別々の
+    # オブジェクトに対して同じ関数を呼ぶ場合を捉えたいので、`Pair::left` →
+    # `Pair::left` のような自己ループこそが見たい形になる。
+
+    @staticmethod
+    def _record_name(text: str) -> str | None:
+        """型表記からクラスの名前を取り出す。"""
+        m = re.search(r'(?:struct|record)<(?:class|struct|union)?\s*"([^"]+)"', text)
+        return m.group(1) if m is not None else None
+
+    def _member_at(
+        self, place: Place, viewed: Type | None = None
+    ) -> tuple[str | None, str | None, int | None]:
+        """場所が指しているメンバを (クラス名, メンバ名, オフセット) で返す。
+
+        メンバでなければ (None, None, オフセット)。先頭のメンバはオフセットの
+        計算が出ないので、そこを指していることは「見えている型が記憶域の型と
+        違う」ことから分かる。`m.lock()` の実引数は `!cir.ptr<!rec_Mutex>` だが、
+        記憶域は `!rec_Queue` のまま、という食い違いになる。
+        """
+        cell = self.cell_of(place)
+        if cell is None:
+            return None, None, None
+        offset = self._offset_key(place.offset)
+        if offset is None:
+            return None, None, None
+        record = self._record_name(cell.declared_ty)
+        if record is None:
+            return None, None, offset
+        if offset == 0 and (viewed is None or str(viewed) == cell.declared_ty):
+            # オブジェクトそのものを指している。
+            return None, None, offset
+        return record, self.member_names.get((cell.declared_ty, offset)), offset
+
+    def resource_label(self, place: Place, viewed: Type | None = None) -> str:
+        """インスタンスとしての呼び名。同じ関数の中で区別が付く綴り。"""
+        cell = self.cell_of(place)
+        if cell is None:
+            return "（不明な記憶域）"
+        record, member, offset = self._member_at(place, viewed)
+        if member is not None:
+            return f"{cell.name}.{member}"
+        if record is not None:
+            # クラス型のメンバだが名前が読めなかった。オフセットで指す。
+            return f"{cell.name}+{offset}"
+        return cell.name
+
+    def lock_declaration(self, place: Place, viewed: Type | None = None) -> str | None:
+        """宣言としての呼び名。関数をまたいで同じロックを指す綴り。
+
+        静的に同定できないものは None。呼び出し側で実引数に置き換わるまで、
+        どの宣言のロックかは決まらない。
+        """
+        cell = self.cell_of(place)
+        if cell is None:
+            return None
+        if place.cell in self.global_cells.values():
+            return cell.name
+        record, member, offset = self._member_at(place, viewed)
+        if record is not None:
+            # 名前が読めなければオフセットで指す。先頭のメンバがこれにあたる。
+            return f"{record}::{member}" if member is not None else f"{record}::@{offset}"
+        if cell.param_index is not None and not offset:
+            # 引数として渡されたロック。どの宣言のものかは呼び出し側で決まる。
+            return f"@arg{cell.param_index}"
+        return None
+
     def forget_reachable(self, state: State, args: list[Value]) -> None:
         """外から触れる記憶域について、知っていることを捨てる。
 
@@ -742,6 +847,9 @@ class Verifier:
         self.member_cells = {}
         self.member_layout = dict(self._module_member_layout)
         self.lock_edges = set()
+        self.lock_decls = {}
+        self.lock_summary = set()
+        self.call_sites = []
         self._counter = 0
         self._loop_counter = 0
         self.scope_depth = 0
@@ -757,6 +865,7 @@ class Verifier:
         param_names = [n for n in (fspec.param_names if fspec else []) if n]
         inferred = self._infer_param_names(func)
         pointer_params: list[tuple[str, PtrType, str]] = []
+        param_order: dict[str, int] = {}
         for index, (ssa, tytext) in enumerate(func.params):
             ty = self.ty(tytext)
             if index < len(param_names):
@@ -772,6 +881,7 @@ class Verifier:
                 state.vals[ssa] = Value(ty, z3.Bool(f"{pname}"))
             elif isinstance(ty, PtrType):
                 pointer_params.append((ssa, ty, pname))
+                param_order[ssa] = index
             elif isinstance(ty, (OpaqueType, ArrayType)):
                 # クラスや構造体。中身は追わず、場所としてだけ扱う。
                 state.vals[ssa] = Value(ty, Opaque())
@@ -804,6 +914,7 @@ class Verifier:
         param_cells: dict[str, int] = {}
         for ssa, ty, pname in pointer_params:
             param_cells[ssa] = self.new_cell(pname, ty.pointee, None, external=True)
+            self.cells[param_cells[ssa]].param_index = param_order[ssa]
 
         # ポインタ引数は、呼び出し元が null を渡しうる。有効な記憶域を指す場合と
         # null の場合に分けて、どちらでも問題が起きないことを確かめる。
@@ -1053,6 +1164,8 @@ class Verifier:
             gaps=sorted(set(self.gaps)),
             unchecked_calls=sorted(set(self.unchecked_calls)),
             lock_edges=set(self.lock_edges),
+            lock_summary=set(self.lock_summary),
+            call_sites=list(self.call_sites),
         )
 
     # -- 演算列の実行 ------------------------------------------------------
@@ -2238,6 +2351,7 @@ class Verifier:
         if expr.name in self.global_cells:
             cell = self.global_cells[expr.name]
             place = Place(cell, _zero_offset())
+            self.lock_decls[expr.name] = expr.name
             return (expr.name, place) if with_place else expr.name
         if expr.name == "this":
             if not args:
@@ -2270,7 +2384,42 @@ class Verifier:
         if info is None:
             # null を解放するのは定義された動作（[expr.delete]/2）。何も起きない。
             raise UnsupportedConstruct("資源の指定が null を指している")
-        return (info.name, value.expr) if with_place else info.name
+        viewed = value.ty.pointee if isinstance(value.ty, PtrType) else None
+        label = self.resource_label(value.expr, viewed)
+        self.lock_decls[label] = self.lock_declaration(value.expr, viewed) or label
+        return (label, value.expr) if with_place else label
+
+    def _record_call_site(self, state: State, symbol: str, args: list[Value]) -> None:
+        """呼び出しの時点で保持しているロックと、実引数のロックを控える。
+
+        呼び出し先が内部で取るロックは、呼び出し側の保持集合には現れない。
+        あとで呼び出し先の要約と突き合わせて、順序の辺を足すために使う。
+        """
+        actuals: list[str | None] = []
+        for arg in args:
+            if isinstance(arg.expr, Place) and not arg.expr.is_null:
+                viewed = arg.ty.pointee if isinstance(arg.ty, PtrType) else None
+                actuals.append(self.lock_declaration(arg.expr, viewed))
+            else:
+                actuals.append(None)
+        self.call_sites.append(
+            (frozenset(self._held_declarations(state)), symbol, tuple(actuals))
+        )
+
+    def _held_declarations(self, state: State) -> set[str]:
+        """いま保持しているロックを、宣言の呼び名の集合で返す。"""
+        return {
+            self.lock_decls.get(name, name)
+            for name, kind in state.held.items()
+            if kind.startswith("lock")
+        }
+
+    def _record_order(self, state: State, target: str) -> None:
+        """いま保持しているロックより後に `target` を取る、という順序を記録する。"""
+        after = self.lock_decls.get(target, target)
+        self.lock_summary.add(after)
+        for before in self._held_declarations(state):
+            self.lock_edges.add((before, after))
 
     def _apply_resource_effects(
         self,
@@ -2291,12 +2440,14 @@ class Verifier:
                 if owned is None:
                     continue
                 state.held[owned] = f"lock{clause.qualifier}"
+                self.lock_summary.add(self.lock_decls.get(owned, owned))
                 continue
             target = self._resource_target(clause, args, bindings, result)
             if target in state.held:
                 if clause.qualifier == "[再帰]":
                     # 再帰ミューテックスは段数を増やせる（[thread.mutex.recursive]/2）。
                     state.lock_depth[target] = state.lock_depth.get(target, 1) + 1
+                    self.lock_summary.add(self.lock_decls.get(target, target))
                     continue
                 self.require(
                     state,
@@ -2309,9 +2460,7 @@ class Verifier:
             # いま保持しているロックより後に取る、という順序を記録する。
             # 順序を見るのはロックどうしだけで、スレッドなどは対象外。
             if not clause.qualifier:
-                for already, kind in state.held.items():
-                    if kind == "lock":
-                        self.lock_edges.add((already, target))
+                self._record_order(state, target)
             state.held[target] = f"lock{clause.qualifier}"
             if clause.qualifier == "[再帰]":
                 state.lock_depth[target] = 1
@@ -2767,6 +2916,7 @@ class Verifier:
             ret_ty = self.ty(rm.group(1))
 
         args = [self.value_of(state, name) for name in operands]
+        self._record_call_site(state, symbol, args)
 
         callee = self.module.funcs.get(symbol)
         # スレッドへ渡した記憶域を覚えておく。thread_args は検証器側に持つので、
@@ -4030,6 +4180,12 @@ class FunctionResult:
     assumed_calls: list[str] = field(default_factory=list)
     unchecked_calls: list[tuple[str, bool]] = field(default_factory=list)
     lock_edges: set[tuple[str, str]] = field(default_factory=set)
+    # この関数が取得するロック（宣言の呼び名）。
+    lock_summary: set[str] = field(default_factory=set)
+    # (保持していたロック, 呼び先, 実引数の宣言の呼び名)。
+    call_sites: list[tuple[frozenset[str], str, tuple[str | None, ...]]] = field(
+        default_factory=list
+    )
     stdlib_used: list[str] = field(default_factory=list)
     loop_count: int = 0
     loops_with_measure: int = 0

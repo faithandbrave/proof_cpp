@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import math
 import os
+import re
 import subprocess
 import sys
 import traceback
@@ -465,9 +466,9 @@ def verify_file(
         return 2
 
     failures = 0
-    lock_edges: set[tuple[str, str]] = set()
+    facts: dict[str, LockFacts] = {}
     for func, fspec in targets:
-        bad, edges = verify_function(
+        bad, found = verify_function(
             module,
             env,
             func,
@@ -479,27 +480,58 @@ def verify_file(
             check_nan=check_nan,
         )
         failures += bad
-        lock_edges |= edges
+        if found is not None:
+            facts[func.symbol] = found
+
+    failures += report_lock_order(facts)
+    return 1 if failures else 0
+
+
+def report_lock_order(facts: dict[str, LockFacts]) -> int:
+    """ロックの取得順序と、クラスごとの使われ方を報告する。"""
+    lock_edges, acquired_by = resolve_lock_order(facts)
+    if not lock_edges and not any(acquired_by.values()):
+        return 0
+
+    failures = 0
+    print("── ロックの取得順序 " + "─" * 40)
+    print(
+        "  どの関数も、どのスレッドから呼ばれうるものとして見る"
+        "（呼び出し側を限定していない）。"
+    )
+
+    # どの関数がどのロックを取るか。推移的な取得も含める。
+    callers: dict[str, list[str]] = {}
+    for symbol, names in acquired_by.items():
+        for name in names:
+            callers.setdefault(name, []).append(facts[symbol].label)
+    for name in sorted(callers):
+        print(f"    {name} を取る: " + "、".join(sorted(callers[name])))
 
     cycle = find_lock_cycle(lock_edges)
     if cycle is not None:
-        print("── ロックの取得順序 " + "─" * 40)
         print("  [反例] デッドロック: ロックの取得順序に循環がある")
         print("         " + " → ".join(cycle))
-        print(
-            "         別々のスレッドがこの順序で取得すると、互いの解放を待ち合わせうる。"
-        )
-        print("         ロックの取得順序を1つに揃えること。")
-        print()
+        if len(cycle) == 2 and cycle[0] == cycle[1]:
+            print(
+                "         同じ宣言のロックを2つ続けて取っている。別々のオブジェクトなら"
+            )
+            print(
+                "         それ自体は正しいが、2つのスレッドが逆の組で呼ぶと待ち合わせる。"
+            )
+            print("         ロックの取得順序を、アドレスなどで一意に決めること。")
+        else:
+            print(
+                "         別々のスレッドがこの順序で取得すると、互いの解放を待ち合わせうる。"
+            )
+            print("         ロックの取得順序を1つに揃えること。")
         failures += 1
     elif lock_edges:
-        print("── ロックの取得順序 " + "─" * 40)
         print("  → 取得順序に循環はない（この翻訳単位の範囲で）")
         for before, after in sorted(lock_edges):
             print(f"    {before} → {after}")
-        print()
-
-    return 1 if failures else 0
+    print()
+    return failures
 
 
 def is_generated(symbol: str) -> bool:
@@ -517,6 +549,93 @@ def is_generated(symbol: str) -> bool:
         or symbol.startswith("_ZSt")
         or symbol.startswith("_ZNKSt")
     )
+
+
+@dataclass
+class LockFacts:
+    """1つの関数について、ロックに関して分かったこと。"""
+
+    symbol: str
+    label: str
+    # この関数の本体の中で観測した取得順序。
+    edges: set[tuple[str, str]]
+    # この関数が直に取得するロック（宣言の呼び名）。
+    acquires: set[str]
+    # (呼び出し時点で保持していたロック, 呼び先, 実引数の宣言の呼び名)。
+    call_sites: list[tuple[frozenset[str], str, tuple[str | None, ...]]]
+
+
+_ARG_RE = re.compile(r"^@arg(\d+)$")
+
+
+def _substitute(names: set[str], actuals: tuple[str | None, ...]) -> set[str]:
+    """呼び出し先の呼び名を、呼び出し側の呼び名に置き換える。
+
+    呼び出し先で `@arg0` と呼ばれていたロックは、呼び出し側では第1引数に
+    渡したものである。実引数が呼び出し側でも引数なら、`@argN` のまま上へ
+    伝わり、最後まで決まらなければその関数に固有の名前として扱う。
+    """
+    out: set[str] = set()
+    for name in names:
+        m = _ARG_RE.match(name)
+        if m is None:
+            out.add(name)
+            continue
+        index = int(m.group(1))
+        if index < len(actuals) and actuals[index] is not None:
+            out.add(actuals[index])
+    return out
+
+
+def _qualify(name: str, symbol: str) -> str:
+    """最後まで決まらなかった引数のロックに、関数ごとの名前を与える。
+
+    別々の関数の `@arg0` を同じ節点にすると、ありもしない循環が出てしまう。
+    """
+    m = _ARG_RE.match(name)
+    return f"{demangle(symbol)} の第{int(m.group(1)) + 1}引数" if m else name
+
+
+def resolve_lock_order(
+    facts: dict[str, LockFacts],
+) -> tuple[set[tuple[str, str]], dict[str, set[str]]]:
+    """関数をまたいだ取得順序のグラフと、関数ごとに取るロックを求める。
+
+    呼び出し先が内部で取るロックは、呼び出し側の保持集合には現れない。
+    そのままでは `b` を保持したまま `a` を取る関数を呼んでも順序の辺が立たず、
+    一段はさんだだけの循環を取り逃がす。そこで「この関数を呼ぶと推移的にどの
+    ロックを取るか」を呼び出しグラフ上の不動点として求め、呼び出しの時点で
+    保持していたロックとの間に辺を張る。
+
+    保持集合は有限なので、繰り返しは必ず止まる。相互再帰があっても同じである。
+    """
+    reach: dict[str, set[str]] = {sym: set(f.acquires) for sym, f in facts.items()}
+    for _ in range(len(facts) + 1):
+        changed = False
+        for sym, f in facts.items():
+            grown = set(reach[sym])
+            for _held, callee, actuals in f.call_sites:
+                if callee in reach:
+                    grown |= _substitute(reach[callee], actuals)
+            if grown != reach[sym]:
+                reach[sym] = grown
+                changed = True
+        if not changed:
+            break
+
+    edges: set[tuple[str, str]] = set()
+    for sym, f in facts.items():
+        for before, after in f.edges:
+            edges.add((_qualify(before, sym), _qualify(after, sym)))
+        for held, callee, actuals in f.call_sites:
+            if callee not in reach or not held:
+                continue
+            for after in _substitute(reach[callee], actuals):
+                for before in held:
+                    edges.add((_qualify(before, sym), _qualify(after, sym)))
+
+    acquired_by = {sym: {_qualify(n, sym) for n in names} for sym, names in reach.items()}
+    return edges, acquired_by
 
 
 def find_lock_cycle(edges: set[tuple[str, str]]) -> list[str] | None:
@@ -564,7 +683,7 @@ def verify_function(
     specs: dict[str, spec_mod.FunctionSpec] | None = None,
     type_specs: dict[str, spec_mod.TypeSpec] | None = None,
     check_nan: bool = False,
-) -> tuple[int, set[tuple[str, str]]]:
+) -> tuple[int, LockFacts | None]:
     label = fspec.name if fspec else demangle(func.symbol)
     print(f"── 関数 {label}  [{func.symbol}] " + "─" * max(0, 46 - len(label) - len(func.symbol)))
 
@@ -584,15 +703,15 @@ def verify_function(
             traceback.print_exc()
         print(f"  [未対応] {exc}")
         print()
-        return 1, set()
+        return 1, None
     except spec_mod.SpecError as exc:
         print(f"  [仕様の誤り] {exc}")
         print()
-        return 1, set()
+        return 1, None
     except RecursionError:
         print("  [内部エラー] 入れ子が深すぎて検証できなかった")
         print()
-        return 1, set()
+        return 1, None
     except Exception as exc:  # noqa: BLE001 - 1つの関数で落ちても他は検証する
         print(f"  [内部エラー] この関数は検証できなかった: {type(exc).__name__}: {exc}")
         if os.environ.get("PROOF_CPP_DEBUG"):
@@ -600,7 +719,7 @@ def verify_function(
         else:
             print("         （PROOF_CPP_DEBUG=1 を付けると詳しい情報が出る）")
         print()
-        return 1, set()
+        return 1, None
 
     if fspec and fspec.clauses:
         origins = {c.origin for c in fspec.clauses}
@@ -696,7 +815,14 @@ def verify_function(
             print("  → 証明できた: 未定義動作が起きず、事後条件を満たす（部分正当性）")
 
     print()
-    return (1 if (refuted or unknown or result.gaps) else 0), result.lock_edges
+    facts = LockFacts(
+        symbol=func.symbol,
+        label=label,
+        edges=set(result.lock_edges),
+        acquires=set(result.lock_summary),
+        call_sites=list(result.call_sites),
+    )
+    return (1 if (refuted or unknown or result.gaps) else 0), facts
 
 
 def main(argv: list[str] | None = None) -> int:
