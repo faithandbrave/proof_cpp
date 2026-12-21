@@ -181,11 +181,14 @@ class Verifier:
         *,
         default_unroll: int = 8,
         specs: dict[str, spec_mod.FunctionSpec] | None = None,
+        check_nan: bool = False,
     ):
         self.module = module
         self.env = env
         self.aliases = module.aliases
         self.default_unroll = default_unroll
+        # 浮動小数点の結果が NaN や無限大にならないことも確かめるか。
+        self._check_nan = check_nan
         # 呼び出し先の契約。呼び出し側では、事前条件を証明義務に、事後条件を
         # 仮定に変える（モジュラ検証）。
         self.specs: dict[str, spec_mod.FunctionSpec] = specs or {}
@@ -249,7 +252,18 @@ class Verifier:
             return simplified.as_long()
         return None
 
+    @staticmethod
+    def fp_sort(ty: FloatType) -> z3.SortRef:
+        """IEEE 754 の形式。float は binary32、double は binary64。"""
+        if ty.width == 32:
+            return z3.FPSort(8, 24)
+        if ty.width == 64:
+            return z3.FPSort(11, 53)
+        raise UnsupportedConstruct(f"{ty} には対応していない（float と double のみ）")
+
     def bv_sort(self, ty: Type) -> z3.SortRef:
+        if isinstance(ty, FloatType):
+            return self.fp_sort(ty)
         if isinstance(ty, IntType):
             return z3.BitVecSort(ty.width)
         if isinstance(ty, BoolType):
@@ -323,6 +337,10 @@ class Verifier:
         if isinstance(ty, BoolType):
             return Value(ty, raw != 0)
         return Value(ty, raw)
+
+    @property
+    def check_nan(self) -> bool:
+        return self._check_nan
 
     def store_mem(self, state: State, place: Place, value: Value) -> None:
         if isinstance(value.expr, Opaque) or place.cell not in state.data:
@@ -526,6 +544,8 @@ class Verifier:
             self.entry_ssa[pname] = ssa
             if isinstance(ty, IntType):
                 state.vals[ssa] = Value(ty, z3.BitVec(f"{pname}", ty.width))
+            elif isinstance(ty, FloatType):
+                state.vals[ssa] = Value(ty, z3.FP(f"{pname}", self.fp_sort(ty)))
             elif isinstance(ty, BoolType):
                 state.vals[ssa] = Value(ty, z3.Bool(f"{pname}"))
             elif isinstance(ty, PtrType):
@@ -837,6 +857,15 @@ class Verifier:
         if "#false" in header or "#cir.bool<false>" in header:
             state.vals[op.results[0]] = Value(BoolType(), z3.BoolVal(False))
             return None
+        m = re.search(r"#cir\.fp<([^>]+)>\s*:\s*(\S+)", header)
+        if m:
+            ty = self.ty(m.group(2))
+            if not isinstance(ty, FloatType):
+                raise UnsupportedConstruct(f"浮動小数点定数の型が読めない: {header.strip()}")
+            state.vals[op.results[0]] = Value(
+                ty, z3.FPVal(float(m.group(1)), self.fp_sort(ty))
+            )
+            return None
         m = re.search(r"#cir\.ptr<null>\s*:\s*(\S+)", header)
         if m:
             state.vals[op.results[0]] = Value(self.ty(m.group(1)), null_place())
@@ -899,6 +928,67 @@ class Verifier:
 
     def op_cir_mul(self, op: Op, state: State):
         return self._arith(op, state, "mul")
+
+    # ---- 浮動小数点 ------------------------------------------------------
+
+    def _fp_operands(self, op: Op, state: State) -> tuple[Value, Value, FloatType]:
+        a = self.value_of(state, op.operands[0])
+        b = self.value_of(state, op.operands[1])
+        if not isinstance(a.ty, FloatType):
+            raise UnsupportedConstruct(f"浮動小数点でない被演算子: {a.ty}")
+        return a, b, a.ty
+
+    def _fp_arith(self, op: Op, state: State, kind: str):
+        a, b, ty = self._fp_operands(op, state)
+        rne = z3.RNE()  # 最近接偶数への丸め
+        table = {
+            "add": lambda: z3.fpAdd(rne, a.expr, b.expr),
+            "sub": lambda: z3.fpSub(rne, a.expr, b.expr),
+            "mul": lambda: z3.fpMul(rne, a.expr, b.expr),
+            "div": lambda: z3.fpDiv(rne, a.expr, b.expr),
+            "rem": lambda: z3.fpRem(a.expr, b.expr),
+        }
+        result = table[kind]()
+
+        if self.check_nan:
+            # NaN は未定義動作ではないが、意図しない NaN は誤りであることが多い。
+            self.require(
+                state,
+                z3.Not(z3.fpIsNaN(result)),
+                "nan",
+                f"浮動小数点の{{'add': '加算', 'sub': '減算', 'mul': '乗算', 'div': '除算', 'rem': '剰余算'}}[kind] の結果が NaN になる",
+                op.header.strip(),
+            )
+            self.require(
+                state,
+                z3.Not(z3.fpIsInf(result)),
+                "fp-overflow",
+                "浮動小数点の演算結果が無限大になる",
+                op.header.strip(),
+            )
+
+        state.vals[op.results[0]] = Value(ty, result)
+        return None
+
+    def op_cir_fadd(self, op: Op, state: State):
+        return self._fp_arith(op, state, "add")
+
+    def op_cir_fsub(self, op: Op, state: State):
+        return self._fp_arith(op, state, "sub")
+
+    def op_cir_fmul(self, op: Op, state: State):
+        return self._fp_arith(op, state, "mul")
+
+    def op_cir_fdiv(self, op: Op, state: State):
+        return self._fp_arith(op, state, "div")
+
+    def op_cir_frem(self, op: Op, state: State):
+        return self._fp_arith(op, state, "rem")
+
+    def op_cir_fneg(self, op: Op, state: State):
+        a = self.value_of(state, op.operands[0])
+        state.vals[op.results[0]] = Value(a.ty, -a.expr)
+        return None
 
     def _div_like(self, op: Op, state: State, kind: str):
         a, b, ty = self._int_operands(op, state)
@@ -1071,7 +1161,17 @@ class Verifier:
         a = self.value_of(state, op.operands[0])
         b = self.value_of(state, op.operands[1])
 
-        if isinstance(a.ty, BoolType):
+        if isinstance(a.ty, FloatType):
+            x, y = a.expr, b.expr
+            table = {
+                "lt": z3.fpLT(x, y),
+                "le": z3.fpLEQ(x, y),
+                "gt": z3.fpGT(x, y),
+                "ge": z3.fpGEQ(x, y),
+                "eq": z3.fpEQ(x, y),
+                "ne": z3.Not(z3.fpEQ(x, y)),
+            }
+        elif isinstance(a.ty, BoolType):
             x, y = self.as_bool(a), self.as_bool(b)
             table = {"eq": x == y, "ne": x != y}
         elif isinstance(a.ty, PtrType):
@@ -1131,6 +1231,16 @@ class Verifier:
                 x = z3.Extract(dst_ty.width - 1, 0, x)
             state.vals[op.results[0]] = Value(dst_ty, x)
             return None
+
+        if kind == "floating":
+            assert isinstance(dst_ty, FloatType)
+            state.vals[op.results[0]] = Value(
+                dst_ty, z3.fpFPToFP(z3.RNE(), value.expr, self.fp_sort(dst_ty))
+            )
+            return None
+
+        if kind in ("float_to_int", "float_to_bool", "int_to_float", "bool_to_float"):
+            raise UnsupportedConstruct(f"浮動小数点と整数の変換 `{kind}` には対応していない")
 
         if kind == "int_to_bool":
             state.vals[op.results[0]] = Value(BoolType(), value.expr != 0)
@@ -2062,6 +2172,10 @@ class Verifier:
         if isinstance(node, spec_mod.Num):
             return z3.BitVecVal(node.value, self.spec_width)
 
+        if isinstance(node, spec_mod.Real):
+            # 型は比べる相手に合わせるので、倍精度で持っておく。
+            return Value(FloatType("double", 64), z3.FPVal(node.value, z3.FPSort(11, 53)))
+
         if isinstance(node, spec_mod.Ref):
             if node.name in env:
                 return env[node.name]
@@ -2088,6 +2202,10 @@ class Verifier:
 
             lhs = recur(node.lhs)
             rhs = recur(node.rhs)
+
+            if self._is_fp(lhs) or self._is_fp(rhs):
+                return self._fp_compare(op, lhs, rhs)
+
             if op in ("≡", "≢"):
                 if isinstance(lhs, Value) or isinstance(rhs, Value):
                     # ポインタの比較。場所が同じかどうかで決まる。
@@ -2132,6 +2250,16 @@ class Verifier:
             if node.name in ("min", "max") and len(args) == 2:
                 a, b = self._to_bv(args[0]), self._to_bv(args[1])
                 return z3.If(a < b, a, b) if node.name == "min" else z3.If(a < b, b, a)
+            if node.name in ("isnan", "isinf", "isfinite") and len(args) == 1:
+                target = args[0]
+                if not self._is_fp(target):
+                    raise UnsupportedConstruct(f"`{node.name}` は浮動小数点にだけ使える")
+                x = target.expr
+                if node.name == "isnan":
+                    return z3.fpIsNaN(x)
+                if node.name == "isinf":
+                    return z3.fpIsInf(x)
+                return z3.And(z3.Not(z3.fpIsNaN(x)), z3.Not(z3.fpIsInf(x)))
             if node.name == "cond" and len(args) == 3:
                 return z3.If(self._to_bool(args[0]), args[1], args[2])
             if len(node.args) == 1:
@@ -2144,6 +2272,47 @@ class Verifier:
             raise UnsupportedConstruct(f"仕様で未対応の関数 `{node.name}`")
 
         raise UnsupportedConstruct(f"仕様で未対応の式 {node}")
+
+    @staticmethod
+    def _is_fp(value) -> bool:
+        return isinstance(value, Value) and isinstance(value.ty, FloatType)
+
+    def _fp_compare(self, op: str, lhs, rhs):
+        """仕様に書かれた浮動小数点の比較。"""
+        def as_fp(value, other):
+            if isinstance(value, Value) and isinstance(value.ty, FloatType):
+                return value.expr
+            # 整数リテラルは相手の形式に合わせる。
+            sort = other.expr.sort() if isinstance(other, Value) else z3.FPSort(11, 53)
+            if z3.is_bv(value):
+                return z3.fpSignedToFP(z3.RNE(), value, sort)
+            raise UnsupportedConstruct("浮動小数点と比べられない値")
+
+        x = as_fp(lhs, rhs)
+        y = as_fp(rhs, lhs)
+        if x.sort() != y.sort():
+            # 形式が違うときは、広いほうに合わせる。
+            wide = x.sort() if x.sort().ebits() >= y.sort().ebits() else y.sort()
+            x = z3.fpFPToFP(z3.RNE(), x, wide)
+            y = z3.fpFPToFP(z3.RNE(), y, wide)
+        table = {
+            "≡": lambda: z3.fpEQ(x, y),
+            "≢": lambda: z3.Not(z3.fpEQ(x, y)),
+            "<": lambda: z3.fpLT(x, y),
+            "≤": lambda: z3.fpLEQ(x, y),
+            ">": lambda: z3.fpGT(x, y),
+            "≥": lambda: z3.fpGEQ(x, y),
+            "+": lambda: z3.fpAdd(z3.RNE(), x, y),
+            "-": lambda: z3.fpSub(z3.RNE(), x, y),
+            "*": lambda: z3.fpMul(z3.RNE(), x, y),
+            "/": lambda: z3.fpDiv(z3.RNE(), x, y),
+        }
+        if op not in table:
+            raise UnsupportedConstruct(f"浮動小数点に `{op}` は使えない")
+        result = table[op]()
+        if op in ("+", "-", "*", "/"):
+            return Value(FloatType("double", 64), result)
+        return result
 
     def _spec_deref(self, target, state: State):
         """仕様に書かれた `*p`。ポインタの指す先の値を読む。"""
@@ -2262,6 +2431,8 @@ class Verifier:
 
     def _value_to_bv(self, value: Value):
         """CIR の値を、仕様で使う幅の広いビットベクタへ持ち上げる。"""
+        if isinstance(value.ty, FloatType):
+            return value  # 浮動小数点はそのまま運ぶ
         if isinstance(value.ty, BoolType):
             return self.as_bool(value)
         if isinstance(value.ty, IntType):

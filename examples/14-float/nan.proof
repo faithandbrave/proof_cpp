@@ -1,0 +1,32 @@
+fn divide (a : double) (b : double) -> double {
+    -- 何も仮定していないので、0 / 0 で NaN になりうる。
+    -- With nothing assumed, 0 / 0 can give a NaN.
+    ensures { ¬ isnan result }
+}
+
+fn divide_guarded (a : double) (b : double) -> double {
+    requires { ¬ isnan a }
+    requires { ¬ isnan b }
+    requires { b ≢ 0.0 }
+    requires { ¬ isinf a × ¬ isinf b }
+
+    ensures  { ¬ isnan result }
+}
+
+fn difference (a : double) (b : double) -> double {
+    requires { ¬ isnan a × ¬ isnan b }
+
+    -- 無限大どうしの引き算が残っている。
+    -- Subtracting one infinity from another is still possible.
+    ensures { ¬ isnan result }
+}
+
+fn product (a : double) (b : double) -> double {
+    requires { isfinite a × isfinite b }
+
+    ensures  { ¬ isnan result }
+}
+
+fn is_nan (x : double) -> bool {
+    ensures { result ≡ isnan x }
+}

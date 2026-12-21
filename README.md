@@ -335,6 +335,41 @@ own; only together do they show that a deadlock is possible.
          Two threads acquiring in these orders can wait on each other.
 ```
 
+## Keeping floating point away from NaN
+
+Floating point arithmetic is solved under the rules of IEEE 754. NaN is not
+undefined behaviour but a value the standard prescribes; an unintended one is
+usually a mistake all the same, so a contract can require its absence.
+
+```
+fn divide_guarded (a : double) (b : double) -> double {
+    requires { ¬ isnan a }
+    requires { ¬ isnan b }
+    requires { b ≢ 0.0 }
+    requires { ¬ isinf a × ¬ isinf b }
+
+    ensures  { ¬ isnan result }
+}
+```
+
+The predicates `isnan` / `isinf` / `isfinite` and decimal literals (`0.0`) are
+available. Comparisons and arithmetic are read under IEEE 754 whenever either
+side is floating point, which is enough to prove that `x != x` in `is_nan` is
+the test for NaN.
+
+Every floating point operation can also be checked for NaN and infinity without
+writing a contract.
+
+```
+$ ./verify examples/14-float/nan.cpp --check-nan --all
+  [counterexample] floating point: the result is NaN
+         counterexample: a = +∞, b = -∞
+  [counterexample] floating point: the result is infinite
+         counterexample: a = -about 1e589, b = 2
+```
+
+Rounding is fixed to round-to-nearest-even. `long double` is not supported.
+
 ## Validity of references and iterators
 
 A reference or iterator taken from a sequence becomes invalid once the sequence
@@ -777,6 +812,12 @@ written in both Japanese and English.
 |---------|---------|--------|
 | `factorial.cpp` | Recursion depth | Detects a measure that does not fall, and one that breaks the lower bound |
 
+### 14-float
+
+| Example | Subject | Result |
+|---------|---------|--------|
+| `nan.cpp` | NaN and infinity | Catches 0 / 0 and ∞ − ∞; narrowing the inputs proves the result is not a NaN |
+
 ### 13-invalidation
 
 | Example | Subject | Result |
@@ -817,7 +858,8 @@ Not supported at present:
 - Access to class members (`cir.get_member`) and destructor bodies
 - Threads themselves (lock checking covers only the static properties:
   acquisition order and forgotten releases)
-- Floating point
+- `long double` (only `float` and `double`)
+- Conversions between floating point and integers
 - Classes, writes through references, dynamic allocation, exceptions
 - The size of the object a pointer parameter points to (treated as storage of
   unknown size, with no bounds checking)

@@ -7,6 +7,7 @@ C++ ソースを ClangIR まで降ろし、仕様ファイルおよびソース�
 from __future__ import annotations
 
 import argparse
+import math
 import os
 import re
 import subprocess
@@ -153,6 +154,29 @@ def solve(obligation: Obligation, timeout_ms: int) -> CheckResult:
     return CheckResult(obligation, "unknown")
 
 
+def format_float(value: z3.FPNumRef) -> str:
+    """浮動小数点の値を読みやすく書く。"""
+    if value.isNaN():
+        return "NaN"
+    if value.isInf():
+        return "+∞" if value.isPositive() else "-∞"
+    if value.isZero():
+        return "-0.0" if value.isNegative() else "0.0"
+    # Z3 は仮数と指数で持っているので、ふつうの小数に直す。
+    try:
+        mantissa = float(value.significand())
+        exponent = value.exponent_as_long()
+    except Exception:  # pragma: no cover - 表示だけなので落とさない
+        return str(value)
+    sign = "-" if value.isNegative() else ""
+    try:
+        return f"{sign}{math.ldexp(mantissa, exponent):.6g}"
+    except OverflowError:
+        # double の範囲を超えるので、10 のべきで桁だけ示す。
+        digits = exponent * math.log10(2) + math.log10(mantissa)
+        return f"{sign}およそ 1e{int(digits)}"
+
+
 def format_model(model: z3.ModelRef) -> str:
     """反例を人が読める形にする。記憶域の記号は省く。"""
     items = []
@@ -176,6 +200,9 @@ def format_model(model: z3.ModelRef) -> str:
         elif name.startswith("mem.") or name.startswith("loop") or "!" in name:
             continue
         value = model[decl]
+        if z3.is_fp_value(value):
+            items.append(f"{name} = {format_float(value)}")
+            continue
         if z3.is_bv_value(value):
             unsigned = value.as_long()
             width = value.size()
@@ -215,6 +242,8 @@ KIND_LABEL = {
     "mismatched-free": "未定義動作: 確保と解放の対応が違う",
     "pointer-range": "未定義動作: 配列の範囲を越えたポインタの作成",
     "invalidated": "未定義動作: 無効になった参照・イテレータの使用",
+    "nan": "浮動小数点: 結果が NaN になる",
+    "fp-overflow": "浮動小数点: 結果が無限大になる",
     "use-after-free": "未定義動作: 解放済みの記憶域へのアクセス",
     "spec-arith": "仕様の式が意味を持つ条件",
     "ensures": "事後条件",
@@ -237,6 +266,7 @@ def verify_file(
     show_cir: bool,
     show_env: bool,
     check_all: bool = False,
+    check_nan: bool = False,
     extra_args: list[str] | None = None,
 ) -> int:
     cir_text = emit_cir(source, std, clang, extra_args)
@@ -337,7 +367,14 @@ def verify_file(
     lock_edges: set[tuple[str, str]] = set()
     for func, fspec in targets:
         bad, edges = verify_function(
-            module, env, func, fspec, unroll=unroll, timeout_ms=timeout_ms, specs=specs_by_symbol
+            module,
+            env,
+            func,
+            fspec,
+            unroll=unroll,
+            timeout_ms=timeout_ms,
+            specs=specs_by_symbol,
+            check_nan=check_nan,
         )
         failures += bad
         lock_edges |= edges
@@ -415,11 +452,14 @@ def verify_function(
     unroll: int,
     timeout_ms: int,
     specs: dict[str, spec_mod.FunctionSpec] | None = None,
+    check_nan: bool = False,
 ) -> tuple[int, set[tuple[str, str]]]:
     label = fspec.name if fspec else demangle(func.symbol)
     print(f"── 関数 {label}  [{func.symbol}] " + "─" * max(0, 46 - len(label) - len(func.symbol)))
 
-    verifier = Verifier(module, env, default_unroll=unroll, specs=specs)
+    verifier = Verifier(
+        module, env, default_unroll=unroll, specs=specs, check_nan=check_nan
+    )
     try:
         result = verifier.run_function(func, fspec)
     except UnsupportedConstruct as exc:
@@ -528,6 +568,10 @@ def main(argv: list[str] | None = None) -> int:
         help="契約が無い関数も未定義動作の検査だけ行う",
     )
     parser.add_argument(
+        "--check-nan", dest="check_nan", action="store_true",
+        help="浮動小数点の結果が NaN や無限大にならないことも確かめる",
+    )
+    parser.add_argument(
         "--emit-llvm",
         type=Path,
         default=None,
@@ -554,6 +598,7 @@ def main(argv: list[str] | None = None) -> int:
         show_cir=args.show_cir,
         show_env=args.env,
         check_all=args.check_all,
+        check_nan=args.check_nan,
         extra_args=args.extra,
     )
 

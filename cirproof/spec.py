@@ -44,6 +44,13 @@ class Num(Expr):
 
 
 @dataclass
+class Real(Expr):
+    """小数のリテラル。浮動小数点の比較に使う。"""
+
+    value: float
+
+
+@dataclass
 class Ref(Expr):
     name: str
 
@@ -161,6 +168,7 @@ _TOKEN_RE = re.compile(
     r"""
     (?P<ws>\s+)
   | (?P<comment>--[^\n]*|//[^\n]*|/\*.*?\*/)
+  | (?P<real>\d+\.\d+(?:[eE][-+]?\d+)?)
   | (?P<number>0[xX][0-9a-fA-F]+|\d+)
   | (?P<ident>[A-Za-z_][A-Za-z_0-9']*)
   | (?P<op>
@@ -458,7 +466,7 @@ class Parser:
 
     def _starts_atom(self) -> bool:
         tok = self.current
-        if tok.kind == "number":
+        if tok.kind in ("number", "real"):
             return True
         if tok.kind == "ident":
             return tok.text not in ("in", "then", "else", "let", "if")
@@ -484,6 +492,9 @@ class Parser:
         if tok.kind == "number":
             self.pos += 1
             return Num(int(tok.text, 0))
+        if tok.kind == "real":
+            self.pos += 1
+            return Real(float(tok.text))
         if tok.kind == "ident":
             self.pos += 1
             return Ref(tok.text)

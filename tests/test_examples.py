@@ -222,6 +222,28 @@ CASES = [
         1,
         ["無効になった参照・イテレータの使用", "そのあと `v` が変更されている"],
     ),
+    # 浮動小数点が NaN にならないこと。
+    (
+        "14-float/nan.cpp",
+        "c++17",
+        {"only": ["divide_guarded", "product", "is_nan"], "timeout_ms": 60000},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "14-float/nan.cpp",
+        "c++17",
+        {"only": ["divide", "difference"], "timeout_ms": 60000},
+        1,
+        ["事後条件 `¬ isnan result`"],
+    ),
+    (
+        "14-float/nan.cpp",
+        "c++17",
+        {"only": ["difference"], "check_nan": True, "check_all": True, "timeout_ms": 60000},
+        1,
+        ["結果が NaN になる", "a = +∞"],
+    ),
     # 未定義動作のパターン集。
     (
         "12-undefined/patterns.cpp",
@@ -286,6 +308,7 @@ def run_case(name: str, std: str, options: dict) -> tuple[int, str]:
             show_cir=False,
             show_env=False,
             check_all=options.get("check_all", False),
+            check_nan=options.get("check_nan", False),
         )
     return code, buffer.getvalue()
 
