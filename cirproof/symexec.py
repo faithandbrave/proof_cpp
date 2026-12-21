@@ -116,6 +116,10 @@ class Cell:
     # 確保したバイト数。`operator new[]` の引数から読む。要素型が定まった
     # ところで要素数に直す。
     alloc_bytes: int | None = None
+    # 書き込んではいけない記憶域か。`constant` が付いたグローバルと文字列
+    # リテラルがこれにあたる。const_cast で外しても、書き込めば未定義動作
+    # （[dcl.type.cv]/4）。
+    read_only: bool = False
 
 
 IDX = z3.BitVecSort(64)
@@ -970,6 +974,16 @@ class Verifier:
             )
         if not place.is_null and place.cell in self.cells:
             cell = self.cells[place.cell]
+            if writing and cell.read_only:
+                self.require(
+                    state,
+                    z3.BoolVal(False),
+                    "const-write",
+                    f"`{cell.name}` は書き換えてはいけない記憶域である"
+                    "（const_cast で修飾を外しても、書き込めば未定義動作）",
+                    op.header.strip(),
+                )
+                return False
             if cell.guarded_by is not None:
                 holding = state.held.get(cell.guarded_by, "")
                 lock_name = cell.guarded_name or cell.guarded_by
@@ -1180,6 +1194,9 @@ class Verifier:
                 cell = self.new_cell(gname, element, count, external=True, is_array=True)
             else:
                 cell = self.new_cell(gname, pointee, 1, external=True)
+            declared = self.module.globals.get(gname)
+            if declared is not None and declared.constant:
+                self.cells[cell].read_only = True
             self.global_cells[gname] = cell
             self.alloc_state_cell(state, cell, initialized=True)
 

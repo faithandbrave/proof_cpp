@@ -528,6 +528,7 @@ KIND_LABEL = {
     "shift-negative": "未定義動作: 負値の左シフト",
     "shift-overflow": "未定義動作: 左シフトの桁あふれ",
     "uninitialized-read": "未定義動作: 不定値の読み出し",
+    "const-write": "未定義動作: const オブジェクトへの書き込み",
     "erroneous-read": "エラー性動作: 不定値の読み出し (C++26)",
     "out-of-bounds": "未定義動作: 範囲外アクセス",
     "null-dereference": "未定義動作: null ポインタの参照外し",

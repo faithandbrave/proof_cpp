@@ -1176,6 +1176,11 @@ Depending on `--std`, the prover switches which operations are undefined behavio
 | Reaching the end of a value-returning function | Undefined behaviour (appears as `cir.trap implicit`) |
 | Access to freed storage | Undefined behaviour |
 | Double free, `new[]` released with `delete` | Undefined behaviour |
+| A write to a `const` object or a string literal | Undefined behaviour, `const_cast` or not |
+| A `memcpy` or `memmove` length that does not fit the region | Undefined behaviour, counted in bytes from the element width |
+| Out-of-range access into storage from `new T[n]` | Undefined behaviour, with the count taken from the allocated size |
+| Dereferencing the end iterator (`v.end()`) | Undefined behaviour |
+| A non-static member function called on a null, freed or dead object | Undefined behaviour, seen through the parameters ClangIR marks `llvm.nonnull` |
 | Access to shared data without its lock | A data race |
 
 Differences between language versions do show up in the results.

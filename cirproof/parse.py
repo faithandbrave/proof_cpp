@@ -79,6 +79,8 @@ class Global:
     type_text: str
     annotations: list[str] = field(default_factory=list)
     init_text: str = ""  # 初期値の表記（`#cir.const_array<[...]>` など）
+    # `constant` が付いているか。書き込むと未定義動作になる（[dcl.type.cv]/4）。
+    constant: bool = False
 
 
 @dataclass
@@ -361,6 +363,9 @@ def _parse_global(text: str) -> Global | None:
     if m is None:
         return None
     name = m.group("qname") if m.group("qname") is not None else m.group("name")
+    # `cir.global "private" constant internal @name` の形。`constant` は名前の
+    # 手前に並ぶ修飾のひとつとして現れる。
+    constant = re.search(r"\bconstant\b", m.group(0)) is not None
 
     # 型は最後の `: ` のあとから。初期値や属性に `:` が入ることがあるので、
     # `!` で始まる部分をカッコの対応で切り出す。
@@ -404,7 +409,11 @@ def _parse_global(text: str) -> Global | None:
                         init_text += tail[: i + 1]
                         break
     return Global(
-        name=name, type_text=type_text, annotations=annotations, init_text=init_text
+        name=name,
+        type_text=type_text,
+        annotations=annotations,
+        init_text=init_text,
+        constant=constant,
     )
 
 
