@@ -76,6 +76,8 @@ class Cell:
     external: bool = False
     # この記憶域が属するスコープの深さ。スコープを抜けると寿命が尽きる。
     scope_depth: int = 0
+    # `guarded_by` で指定された、この記憶域を守るロックの名前。
+    guarded_by: str | None = None
 
 
 IDX = z3.BitVecSort(64)
@@ -294,6 +296,17 @@ class Verifier:
 
     def check_access(self, state: State, place: Place, op: Op, what: str) -> bool:
         """参照外しできる場所かを検査する。続行してよければ True。"""
+        if not place.is_null and place.cell in self.cells:
+            cell = self.cells[place.cell]
+            if cell.guarded_by is not None and cell.guarded_by not in state.held:
+                self.require(
+                    state,
+                    z3.BoolVal(False),
+                    "unguarded-access",
+                    f"`{cell.name}` は `{cell.guarded_by}` が守っているが、"
+                    f"ロックを保持しないまま{what}している",
+                    op.header.strip(),
+                )
         if place.is_null:
             self.require(
                 state,
@@ -398,6 +411,14 @@ class Verifier:
                 cell = self.new_cell(gname, pointee, 1, external=True)
             self.global_cells[gname] = cell
             self.alloc_state_cell(state, cell, initialized=True)
+
+            # 変数に付けた `guarded_by` の注釈を読む。
+            info = self.module.globals.get(gname)
+            if info is not None:
+                for annotation in info.annotations:
+                    head, _, rest = annotation.partition(":")
+                    if head.strip() == "guarded_by":
+                        self.cells[cell].guarded_by = rest.strip()
 
         # ポインタ引数は、呼び出し元が null を渡しうる。有効な記憶域を指す場合と
         # null の場合に分けて、どちらでも問題が起きないことを確かめる。

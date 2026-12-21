@@ -64,10 +64,20 @@ class Func:
 
 
 @dataclass
+class Global:
+    """`cir.global`。変数に付けた注釈もここに入る。"""
+
+    name: str
+    type_text: str
+    annotations: list[str] = field(default_factory=list)
+
+
+@dataclass
 class Module:
     aliases: dict[str, str]
     attributes: str
     funcs: dict[str, Func]
+    globals: dict[str, Global] = field(default_factory=dict)
 
 
 _LOC_RE = re.compile(r"\s+loc\((?:[^()\[\]]|\[[^\]]*\])*\)")
@@ -100,6 +110,7 @@ def parse_module(text: str) -> Module:
     aliases: dict[str, str] = {}
     attributes = ""
     funcs: dict[str, Func] = {}
+    globals_: dict[str, Global] = {}
 
     i = 0
     while i < len(lines):
@@ -122,15 +133,35 @@ def parse_module(text: str) -> Module:
 
         if stripped.startswith("cir.func") or stripped.startswith("cir.global"):
             block, i = _take_block(lines, i)
-            if block[0].strip().startswith("cir.func"):
+            head = block[0].strip()
+            if head.startswith("cir.func"):
                 func = _parse_func(block)
                 if func is not None:
                     funcs[func.symbol] = func
+            else:
+                g = _parse_global(" ".join(line.strip() for line in block))
+                if g is not None:
+                    globals_[g.name] = g
             continue
 
         i += 1
 
-    return Module(aliases=aliases, attributes=attributes, funcs=funcs)
+    return Module(aliases=aliases, attributes=attributes, funcs=funcs, globals=globals_)
+
+
+_GLOBAL_RE = re.compile(
+    r"cir\.global\s+(?:[\w\"]+\s+)*@(?P<name>[\w.$]+)\s*"
+    r"(?:=\s*(?P<init>.*?))?\s*:\s*(?P<type>![\w.<>, ]+?)\s*(?:\[|align|$)"
+)
+
+
+def _parse_global(text: str) -> Global | None:
+    m = _GLOBAL_RE.search(text)
+    if m is None:
+        return None
+    annotations = re.findall(r'#cir\.annotation<"((?:[^"\\]|\\.)*)"', text)
+    annotations = [a.replace('\\"', '"').replace("\\\\", "\\") for a in annotations]
+    return Global(name=m.group("name"), type_text=m.group("type").strip(), annotations=annotations)
 
 
 def _brace_delta(line: str) -> int:

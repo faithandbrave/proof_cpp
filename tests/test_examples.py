@@ -88,6 +88,19 @@ CASES = [
         ],
     ),
     ("mutex.cpp", "c++17", {"only": ["good", "order_ab"], "check_all": True}, 0, ["証明できた"]),
+    # ロックで守るべき共有データ。
+    (
+        "data_race.cpp",
+        "c++17",
+        {"check_all": True},
+        1,
+        [
+            "`shared_counter` は `m` が守っているが、ロックを保持しないまま読み出し",
+            "ロックを保持しないまま書き込み",
+            "x = -1",
+        ],
+    ),
+    ("data_race.cpp", "c++17", {"only": ["increment"], "check_all": True}, 0, ["証明できた"]),
     # 契約なしの未定義動作検査。
     (
         "undefined_behavior.cpp",

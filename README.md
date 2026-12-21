@@ -185,6 +185,26 @@ For each function, the set of held locks is tracked and four things are checked.
 | Double acquisition | A lock already held is acquired again (self-deadlock) |
 | Stray release | A lock that is not held is released |
 | Cycle in the order | Acquisition order is collected from every function in the translation unit and the directed graph is searched for a cycle |
+| Unguarded access | A variable marked `guarded_by` is touched without holding that lock |
+
+The lock that guards a piece of shared data can also be declared on the
+variable; the annotation survives into `cir.global`.
+
+```cpp
+unsigned shared_counter guarded_by(m);
+```
+
+Such a variable may only be touched while that lock is held. Reading or writing
+it without the lock is reported as a data race. Since paths are examined
+separately, a case where only the early-return path steps outside the lock is
+caught as well.
+
+```
+── function conditional ──
+  [counterexample] data race: access to shared data without the lock
+         `shared_counter` is guarded by `m`, but written without holding the lock
+         counterexample: x = -1
+```
 
 In `examples/mutex.cpp`, `order_ab` and `order_ba` are each correct on their
 own; only together do they show that a deadlock is possible.
@@ -427,6 +447,7 @@ of a negative value and its overflow — but is proved under C++20.
 | `lifetime.cpp` | Pointer lifetime | Detects dangling, null and uninitialised pointers |
 | `pointer.cpp` | Pointer parameters | Checked on the assumption that null may be passed |
 | `mutex.cpp` | Locks | Forgotten release, double acquisition, stray release, cycle in the order |
+| `data_race.cpp` | Shared data | Whether a `guarded_by` variable is touched without its lock |
 | `input_validation.cpp` | External input | Points out missing validation and makes the trust boundary explicit |
 | `undefined_behavior.cpp` | No contracts | Checks undefined behaviour only, and reports counterexamples |
 

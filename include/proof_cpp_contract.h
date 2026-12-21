@@ -22,3 +22,8 @@
 #  define acquires(...) __attribute__((annotate("acquires:" #__VA_ARGS__)))
 #  define releases(...) __attribute__((annotate("releases:" #__VA_ARGS__)))
 #endif
+
+// 共有データを守るロックの指定。変数に付ける。
+#if !defined(guarded_by)
+#  define guarded_by(...) __attribute__((annotate("guarded_by:" #__VA_ARGS__)))
+#endif
