@@ -103,6 +103,8 @@ def demangle(symbol: str) -> str:
     nested = rest.startswith("N")
     if nested:
         rest = rest[1:]
+        # const / volatile メンバ関数は N のあとに K / V が付く。
+        rest = rest.lstrip("KV")
     parts: list[str] = []
     while rest and rest[0].isdigit():
         m = re.match(r"(\d+)", rest)
@@ -278,7 +280,7 @@ def _take_block(lines: list[str], start: int) -> tuple[list[str], int]:
 
 
 _FUNC_HEAD_RE = re.compile(
-    r'cir\.func\s+(?:[\w_]+\s+)*@(?:"(?P<qsym>(?:[^"\\]|\\.)*)"|(?P<sym>[\w.$]+))\s*\('
+    r'cir\.func\s+(?:[\w_]+(?:\([^)]*\))?\s+)*@(?:"(?P<qsym>(?:[^"\\]|\\.)*)"|(?P<sym>[\w.$]+))\s*\('
 )
 
 

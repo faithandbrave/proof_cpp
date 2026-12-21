@@ -110,6 +110,21 @@ class ParseFuncTest(unittest.TestCase):
         assert f is not None
         self.assertEqual(f.symbol, "\\01_fopen")
 
+    def test_attribute_with_parentheses(self) -> None:
+        """クラス外で定義したメンバ関数には alignment(2) が付く。
+
+        これを飛ばせないと関数ごと無視され、メンバ関数が一つも検証されなくなる。
+        """
+        f = _parse_func(
+            [
+                "cir.func no_inline alignment(2) @_ZNK3Buf3getEv(%arg0: !cir.ptr<!rec_Buf> "
+                "{llvm.nonnull}) -> (!s32i) {",
+                "}",
+            ]
+        )
+        assert f is not None
+        self.assertEqual(f.symbol, "_ZNK3Buf3getEv")
+
     def test_nonnull_parameter(self) -> None:
         f = _parse_func(
             [
@@ -136,6 +151,11 @@ class DemangleTest(unittest.TestCase):
 
     def test_nested(self) -> None:
         self.assertEqual(demangle("_ZN5Mutex4lockEv"), "Mutex::lock")
+
+    def test_const_member(self) -> None:
+        """const メンバ関数は N のあとに K が付く。"""
+        self.assertEqual(demangle("_ZNK3Buf3getEv"), "Buf::get")
+        self.assertEqual(demangle("_ZN3Buf3setEi"), "Buf::set")
 
 
 class StdlibTest(unittest.TestCase):

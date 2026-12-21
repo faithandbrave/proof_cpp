@@ -236,6 +236,8 @@ class Verifier:
         # 仮定に変える（モジュラ検証）。
         self.specs: dict[str, spec_mod.FunctionSpec] = specs or {}
         self.global_cells: dict[str, int] = {}
+        # 所有権が追跡の届かない場所へ移った資源。
+        self.untracked_resources: set[str] = set()
         # 構造体のメンバごとの記憶域。(親の記憶域, メンバの番号) -> 記憶域
         self.member_cells: dict[tuple[int, int], int] = {}
         # ロックの取得順序。(先に保持していたロック, 次に取ったロック)
@@ -537,6 +539,25 @@ class Verifier:
         state.counters = {k: v for k, v in state.counters.items() if k[0] != cell}
         state.flags = {k: v for k, v in state.flags.items() if k[0] != cell}
 
+    def _from_untracked(self, name: str) -> bool:
+        """その名前の記憶域が、メンバやグローバル経由で来たものか。"""
+        for ident, cell in self.cells.items():
+            if cell.name != name:
+                continue
+            if cell.external and ident not in self.global_cells.values():
+                return True
+        return False
+
+    def _escapes_tracking(self, cell: int) -> bool:
+        """そこへ入れた所有権が、この関数の外へ出ていくか。
+
+        構造体のメンバとグローバル変数がこれにあたる。局所変数に入れるだけなら
+        関数の中で追える。
+        """
+        if cell in self.global_cells.values():
+            return True
+        return cell in self.member_cells.values()
+
     def cell_of(self, place: Place) -> Cell | None:
         """場所が指している記憶域。null や未知の場所なら None。
 
@@ -702,6 +723,7 @@ class Verifier:
         )
         self.cells = {}
         self.global_cells = {}
+        self.untracked_resources = set()
         self.member_cells = {}
         self.lock_edges = set()
         self._counter = 0
@@ -1029,6 +1051,20 @@ class Verifier:
                 raise UnsupportedConstruct("添字が記号のポインタ配列への書き込みには対応していない")
             state.ptr_data.setdefault(place.cell, {})[key] = value.expr
             state.init[place.cell] = z3.Store(state.init[place.cell], place.offset, z3.BoolVal(True))
+
+            # 確保した記憶域をメンバやグローバルへ移すと、その先は追跡できない。
+            # 黙って「解放忘れ」と言わず、追跡が届かないことを記録する。
+            if self._escapes_tracking(place.cell) and not value.expr.is_null:
+                owner = self.cells.get(value.expr.cell)
+                if owner is not None and owner.name in state.held:
+                    del state.held[owner.name]
+                    state.lock_depth.pop(owner.name, None)
+                    self.untracked_resources.add(owner.name)
+                    self.gaps.append(
+                        f"`{owner.name}` の所有権が、追跡の届かない場所"
+                        f"（`{self.cells[place.cell].name}`）へ移った。"
+                        "解放されるかどうかは、この関数だけでは分からない"
+                    )
             return None
 
         self.store_mem(state, place, value)
@@ -2125,6 +2161,15 @@ class Verifier:
                 continue
             target, place = self._resource_target(clause, args, bindings, result, with_place=True)
             kind = state.held.get(target)
+            if kind is None and (
+                target in self.untracked_resources or self._from_untracked(target)
+            ):
+                # 追跡の届かない場所から来た記憶域。解放してよいかは分からない。
+                self.gaps.append(
+                    f"`{target}` は追跡の届かない場所から来ているため、"
+                    "解放してよいかどうかを確かめていない"
+                )
+                continue
             if kind is None or not kind.startswith("memory"):
                 self.require(
                     state,

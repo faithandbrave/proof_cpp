@@ -1005,6 +1005,7 @@ The following are assumptions, not things that are proved.
 | The description of the target | That type widths, endianness and the data model are right; they are derived from the CIR module attributes and the target triple |
 | The verifier itself | That there is no error in it. Unlike Rattle or CompCert, the verifier is not itself an object of proof |
 | Contracts on functions without a body | They are assumed rather than verified, and the report names them as where trust is placed |
+| Pointers held in a member | Taken to point at valid storage. A pointer parameter is also examined for null, but there is as yet no way to state a type invariant over a member |
 
 ### What needs a different model
 
