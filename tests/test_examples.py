@@ -35,6 +35,15 @@ CASES = [
     # 関数をまたいだ検証。呼び出し側で事前条件を証明する。
     ("05-contract/pipeline.cpp", "c++17", {"only": ["percentage", "safe_report"]}, 0, ["証明できた"]),
     ("05-contract/pipeline.cpp", "c++17", {"only": ["report"]}, 1, ["呼び出し先の事前条件", "whole = 0"]),
+    # ポインタ引数の別名。
+    ("04-pointer/alias.cpp", "c++17", {"only": ["distinct"]}, 0, ["証明できた"]),
+    (
+        "04-pointer/alias.cpp",
+        "c++17",
+        {"only": ["write_then_divide", "compare"]},
+        1,
+        ["0 による除算", "p と q が同じ"],
+    ),
     # フレーム条件。書き換えないものは変わらない。
     (
         "05-contract/frame.cpp",

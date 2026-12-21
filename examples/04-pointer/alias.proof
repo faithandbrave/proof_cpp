@@ -1,0 +1,21 @@
+fn write_then_divide (p : int*) (q : int*) -> int {
+    requires { p ≢ nullptr × q ≢ nullptr }
+
+    modifies { p }
+    modifies { q }
+}
+
+fn compare (p : int*) (q : int*) -> int {
+    requires { p ≢ nullptr × q ≢ nullptr }
+}
+
+fn distinct (p : int*) (q : int*) -> int {
+    requires { p ≢ nullptr × q ≢ nullptr }
+
+    -- 別名でないことを要求する。呼び出し側がこれを証明する義務を負う。
+    -- Requires that they do not alias; the caller takes on proving it.
+    requires { p ≢ q }
+
+    modifies { p }
+    modifies { q }
+}

@@ -302,6 +302,24 @@ are split between pointing at valid storage and being null, so `deref` in
 To get it through, either narrow it with a precondition or rule it out in the
 function; both are proved.
 
+When two pointer parameters point at the same type, the case where the caller
+passes the same object -- aliasing -- is examined too. Since `f(&x, &x)` is
+allowed, assuming they are distinct would be a false proof.
+
+```cpp
+int write_then_divide(int* p, int* q)   // → counterexample: p and q are the same
+{
+    *p = 1;
+    *q = 0;
+    return 100 / *p;
+}
+```
+
+Adding `requires { p ≢ q }` proves the same body, moving the obligation to show
+they do not alias onto the caller. With three or more pointer parameters of the
+same pointee type, the combinations are not all examined and that is reported as
+a gap.
+
 ```
 fn deref_safe (p : int*) -> int {
     requires { p ≢ nullptr }
@@ -856,6 +874,7 @@ written in both Japanese and English.
 |---------|---------|--------|
 | `lifetime.cpp` | Lifetime | Detects dangling, null and uninitialised pointers |
 | `pointer.cpp` | Pointer parameters | Checked on the assumption that null may be passed |
+| `alias.cpp` | Aliasing | Examines the case where two pointer parameters point at the same object |
 
 ### 05-contract
 

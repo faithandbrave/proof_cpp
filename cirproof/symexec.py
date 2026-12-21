@@ -698,6 +698,12 @@ class Verifier:
                     if head.strip() == "guarded_by":
                         self.cells[cell].guarded_by = rest.strip()
 
+        # ポインタ引数が指す記憶域は、関数ごとに1つだけ作る。別名のパスを作る
+        # ときに、2つの引数で同じ記憶域を共有させるためである。
+        param_cells: dict[str, int] = {}
+        for ssa, ty, pname in pointer_params:
+            param_cells[ssa] = self.new_cell(pname, ty.pointee, None, external=True)
+
         # ポインタ引数は、呼び出し元が null を渡しうる。有効な記憶域を指す場合と
         # null の場合に分けて、どちらでも問題が起きないことを確かめる。
         # 事前条件に `p != nullptr` と書けば、null のパスはそこで落ちる。
@@ -707,9 +713,8 @@ class Verifier:
             branched: list[State] = []
             for st in states:
                 valid = st.fork()
-                cell = self.new_cell(pname, ty.pointee, None, external=True)
-                self.alloc_state_cell(valid, cell, initialized=True)
-                valid.vals[ssa] = Value(ty, Place(cell, _zero_offset()))
+                self.alloc_state_cell(valid, param_cells[ssa], initialized=True)
+                valid.vals[ssa] = Value(ty, Place(param_cells[ssa], _zero_offset()))
                 branched.append(valid)
 
                 if ssa in func.nonnull_params:
@@ -721,6 +726,38 @@ class Verifier:
                 as_null.pc.append(z3.Bool(f"null.{pname}"))
                 branched.append(as_null)
             states = branched
+
+        # 同じ型を指すポインタ引数には、呼び出し元が同じオブジェクトを渡せる。
+        # 別名のパスを作らないと、`p == q` が起こらない前提で証明してしまう。
+        same_type: dict[str, list[tuple[str, Type, str]]] = {}
+        for ssa, ty, pname in pointer_params:
+            same_type.setdefault(str(ty.pointee), []).append((ssa, ty, pname))
+
+        for group in same_type.values():
+            if len(group) < 2:
+                continue
+            if len(group) > 2:
+                self.gaps.append(
+                    "同じ型を指すポインタ引数が3つ以上あり、別名の組み合わせを"
+                    "調べきれていない（2つまでは調べる）"
+                )
+                continue
+            (ssa_a, _, name_a), (ssa_b, ty_b, name_b) = group
+            extra: list[State] = []
+            for st in states:
+                first = st.vals.get(ssa_a)
+                second = st.vals.get(ssa_b)
+                if first is None or second is None:
+                    continue
+                if not isinstance(first.expr, Place) or first.expr.is_null:
+                    continue
+                if not isinstance(second.expr, Place) or second.expr.is_null:
+                    continue
+                aliased = st.fork()
+                aliased.vals[ssa_b] = Value(ty_b, first.expr)
+                aliased.pc.append(z3.Bool(f"alias.{name_a} と {name_b} が同じ"))
+                extra.append(aliased)
+            states.extend(extra)
 
         # 事前条件を仮定する。
         if fspec:
