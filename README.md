@@ -646,6 +646,32 @@ int taken_again(std::vector<int>& v)          // → proved
 Operations returning a reference (`operator[]` / `front` / `back` / `data` / `begin` / `end`) are declared with `derives`, and those changing the sequence (`push_back` / `insert` / `erase` / `clear` / `resize` / `reserve` / `assign`) with `invalidates`.
 The same clauses on your own container give the same check.
 
+An iterator is wrapped in `__wrap_iter` (libc++) or `__normal_iterator` (libstdc++) and comes back by value.
+There is no place to mark, so the variable holding it remembers which sequence and which generation it came from, and the dereference operators (`operator*` / `operator->` / `operator[]`) inherit that.
+
+### Across a function with no contract
+
+Calling a function with no contract leaves the caller unable to say anything about what happened inside.
+A function that modifies a sequence and invalidates iterators, one that allocates and returns, one that frees its argument -- all look like nothing from the outside.
+But the body is right there, so what it does can be read off it.
+Before verification each body is read and the effects that can be substituted for actual arguments (`invalidates` / `derives` / `allocates` / `frees`) are handed to the caller as a contract.
+
+In [`examples/13-invalidation/across_functions.cpp`](examples/13-invalidation/across_functions.cpp) the `push_back` inside `append` invalidates the caller's iterator, and the pointer `head` returns goes stale once the caller grows the sequence.
+The pair of `make`, which allocates and returns, and `dispose`, which frees its argument, is proved even though the allocation and the release sit in different functions.
+The kind of allocation is read off too, so releasing `new[]` storage with plain `delete` is reported.
+
+Only effects are inferred; preconditions and postconditions are not.
+Using a condition read from a body would quietly strengthen a specification nobody wrote, blurring what is declared and what merely happens to hold.
+Nor does the frame condition apply to inferred effects.
+Which storage a body writes is not being inferred, so "it is not declared, therefore it does not change" does not follow.
+Only what a person wrote counts as a declaration.
+
+The effects read off a body are treated as complete only when every call inside it was already known.
+A function read in full invalidates exactly when it is known to.
+One that could not be read in full -- because it calls an external function, say -- is treated as doing anything, and iterators taken from a sequence passed to it are considered invalidated.
+That is why a generation is carried forward rather than dropped: dropping it recreates a symbol of the same name, which then matches the stale iterator's generation.
+Something that ought to be invalid would come back valid, the most dangerous direction for a mistake to go.
+
 C++ references never hold null, so a parameter that came from a reference is not split into a null case:
 ClangIR marks it `llvm.nonnull`, and that is read.
 
@@ -1180,6 +1206,7 @@ Their comments are written in both Japanese and English.
 | Example | Subject | Result |
 |---------|---------|--------|
 | [`reference.cpp`](examples/13-invalidation/reference.cpp) / [`reference.proof`](examples/13-invalidation/reference.proof) | Reference validity | Catches a reference used across a modification of the sequence |
+| [`across_functions.cpp`](examples/13-invalidation/across_functions.cpp) | Across a call | Effects read off a body with no contract: invalidation, ownership, the kind of allocation |
 
 ### 12-undefined
 

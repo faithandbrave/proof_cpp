@@ -635,6 +635,17 @@ ENTRIES: list[StdEntry] = [
         "返した参照やイテレータは、列が変更されると無効になる",
     ),
     _entry(
+        # イテレータの参照外し。libc++ は `__wrap_iter`、libstdc++ は
+        # `__normal_iterator` でラップする。どちらも中身は生ポインタだが、
+        # 演算子を通るので、契約が無いと参照外しが検査の網から外れる。
+        # `de` が operator*、`pt` が operator->、`ix` が operator[]。
+        rf"^_ZNK?(?:{_NS}|9__gnu_cxx)\d*(?:__wrap_iter|__normal_iterator)I.*E"
+        rf"(?:de|pt|ix){_TAG}[Ev]",
+        "イテレータの参照外し (operator* / operator-> / operator[])",
+        [("derives", "this")],
+        "取り出し元の列が変更されていれば、そのイテレータは無効になっている",
+    ),
+    _entry(
         # basic_string は [string.require]/4.2 で、列挙された 9 個
         # （operator[] / at / data / front / back / begin / rbegin / end / rend）
         # 以外のすべての非 const メンバ関数が無効化すると定めている。vector が

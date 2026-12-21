@@ -465,6 +465,24 @@ def verify_file(
         print("検証対象の関数がない（仕様ファイルかソース内の契約注釈が必要）", file=sys.stderr)
         return 2
 
+    # 契約の書かれていない関数の効果を、本体から読み取って呼び出し側へ渡す。
+    inferred_names = infer_effect_specs(
+        module, env, specs_by_symbol, type_specs, unroll=unroll, timeout_ms=timeout_ms
+    )
+    if inferred_names:
+        print(
+            "本体から効果を読み取って呼び出し側に渡した関数: "
+            + "、".join(sorted(inferred_names))
+        )
+        print()
+    # 読み取った効果は、その関数自身の検証にも使う。解放すると宣言したものは
+    # 入口で持っているものとして置くので、これがないと引数を解放するだけの
+    # 関数が二重解放に見える。
+    targets = [
+        (func, fspec if fspec is not None else specs_by_symbol.get(func.symbol))
+        for func, fspec in targets
+    ]
+
     failures = 0
     facts: dict[str, LockFacts] = {}
     for func, fspec in targets:
@@ -549,6 +567,103 @@ def is_generated(symbol: str) -> bool:
         or symbol.startswith("_ZSt")
         or symbol.startswith("_ZNKSt")
     )
+
+
+# 本体から読み取れる効果と、それを書き表す条項の形。
+_EFFECT_SOURCES = {
+    "allocates": "allocates",
+    "frees": "frees",
+    "invalidates": "invalidates",
+    "derives": "derives",
+}
+
+
+def infer_effect_specs(
+    module: Module,
+    env: Environment,
+    specs: dict[str, spec_mod.FunctionSpec],
+    type_specs: dict[str, spec_mod.TypeSpec],
+    *,
+    unroll: int,
+    timeout_ms: int,
+) -> set[str]:
+    """契約の無い関数の効果を本体から読み取り、契約として登録する。
+
+    契約の無い関数を呼ぶと、呼び出し側は呼び先が何をしたのかを何も言えなくなる。
+    確保して返す関数も、引数を解放する関数も、列を変更してイテレータを無効に
+    する関数も、呼び出し側からは素通りに見える。だが本体はそこにあるのだから、
+    何をするかは読み取れる。
+
+    ここで読み取るのは、実引数に置き換えられる形の効果だけである。事前条件や
+    事後条件は推論しない。本体から推論した条件を証明に使うと、書いていない
+    仕様を勝手に強めることになり、どこまでが宣言でどこからが偶然かが
+    分からなくなる。
+
+    効果は呼び出しを通じて伝わるので、変化が止まるまで繰り返す。
+    """
+    candidates = [
+        (symbol, func)
+        for symbol, func in module.funcs.items()
+        if func.body and symbol not in specs and not is_generated(symbol)
+        and stdlib.find(symbol) is None
+    ]
+    if not candidates:
+        return set()
+
+    named: set[str] = set()
+    for _ in range(4):
+        changed = False
+        for symbol, func in candidates:
+            verifier = Verifier(
+                module,
+                env,
+                default_unroll=unroll,
+                specs=specs,
+                type_specs=type_specs,
+                timeout_ms=timeout_ms,
+            )
+            try:
+                result = verifier.run_function(func, None)
+            except Exception:  # noqa: BLE001 - 読み取れない関数は飛ばす
+                continue
+            clauses = [
+                spec_mod.Clause(
+                    kind=_EFFECT_SOURCES[kind],
+                    expr=spec_mod.Ref(target),
+                    source=f"{kind} {target}{qualifier}",
+                    origin="inferred",
+                    qualifier=qualifier,
+                )
+                for kind, target, qualifier in sorted(result.inferred)
+                if kind in _EFFECT_SOURCES
+            ]
+            if not result.unchecked_calls:
+                # 本体の中の呼び出しがすべて既知だった。ここに挙げた効果が
+                # すべてであると言ってよい。呼び出し側はこの印を見て、
+                # イテレータを無効にせずに済ませられる。
+                clauses.append(
+                    spec_mod.Clause(
+                        kind="summarized",
+                        expr=spec_mod.Ref("this"),
+                        source="本体を読み切った",
+                        origin="inferred",
+                    )
+                )
+            if not clauses:
+                continue
+            existing = specs.get(symbol)
+            before = {(c.kind, c.source) for c in existing.clauses} if existing else set()
+            if {(c.kind, c.source) for c in clauses} <= before:
+                continue
+            spec = spec_mod.FunctionSpec(name=demangle(symbol), params=[], return_type=None)
+            spec.clauses.extend(clauses)
+            specs[symbol] = spec
+            if any(c.kind != "summarized" for c in clauses):
+                named.add(demangle(symbol))
+            changed = True
+        if not changed:
+            break
+    return named
 
 
 @dataclass
@@ -743,9 +858,14 @@ def verify_function(
         print()
         return 1, None
 
-    if fspec and fspec.clauses:
+    if fspec and any(c.origin != "inferred" for c in fspec.clauses):
         origins = {c.origin for c in fspec.clauses}
-        where = {"spec-file": "仕様ファイル", "source": "ソース内の契約 (pre/post)"}
+        where = {
+            "spec-file": "仕様ファイル",
+            "source": "ソース内の契約 (pre/post)",
+            "stdlib": "標準ライブラリの既知の契約",
+            "inferred": "本体から読み取った効果",
+        }
         print("  契約の出どころ: " + "、".join(sorted(where[o] for o in origins)))
     else:
         print("  契約なし（未定義動作の検査のみ）")

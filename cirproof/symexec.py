@@ -191,6 +191,9 @@ class State:
     flags: dict[tuple[int, str], z3.BoolRef] = field(default_factory=dict)
     # 個数で表す状態。(記憶域, 状態名) -> 要素数など
     counters: dict[tuple[int, str], z3.ExprRef] = field(default_factory=dict)
+    # 記憶域そのものが、どの列のどの世代から取り出されたか。イテレータは値で
+    # 返るため場所に印を付けられない。入れ物のほうに覚えておく。
+    derived: dict[int, tuple[int, z3.ExprRef]] = field(default_factory=dict)
     # try の中にいる深さ。0 なら、ここで飛んだ例外は関数の外へ出ていく。
     in_try: int = 0
     status: str = "run"  # run / return / break / continue
@@ -213,6 +216,7 @@ class State:
             owns=dict(self.owns),
             flags=dict(self.flags),
             counters=dict(self.counters),
+            derived=dict(self.derived),
             in_try=self.in_try,
             status=self.status,
             retval=self.retval,
@@ -269,6 +273,10 @@ class Verifier:
         self.lock_decls: dict[str, str] = {}
         # この関数が取得するロックの宣言の呼び名。
         self.lock_summary: set[str] = set()
+        # 本体から読み取った効果。(種別, 対象の綴り, 種別の修飾) の形で、
+        # 契約の書かれていない関数の呼び出し側へ渡す。修飾は new と new[] の
+        # 区別で、取り違えると確保と解放の対応が合わなくなる。
+        self.inferred: set[tuple[str, str, str]] = set()
         # 呼び出しの記録。(呼び出し時点で保持しているロック, 呼び先, 実引数の宣言)。
         # 契約の無い呼び先の中で取られるロックを、あとから順序に算入するために使う。
         self.call_sites: list[tuple[frozenset[str], str, tuple[str | None, ...]]] = []
@@ -316,6 +324,9 @@ class Verifier:
         self._old_allowed = False
         # 入れ子の量化子で、束縛変数の名前がぶつからないようにする。
         self._quant_depth = 0
+        # 値で返ってきた、列から取り出したもの（イテレータ）の由来。
+        # SSA 名 -> (もとの列の記憶域, その時点の世代)。
+        self._pending_derive: dict[str, tuple[int, z3.ExprRef]] = {}
 
     # -- 補助 --------------------------------------------------------------
 
@@ -590,11 +601,27 @@ class Verifier:
                     changed = True
         return result
 
-    def forget_cell(self, state: State, cell: int) -> None:
-        """ひとつの記憶域について、知っていることを捨てる。"""
+    def forget_cell(self, state: State, cell: int, *, invalidate: bool = False) -> None:
+        """ひとつの記憶域について、知っていることを捨てる。
+
+        `invalidate` を立てると、取り出してあった参照やイテレータも無効にする。
+        何をするか分からない関数へ渡した列がこれにあたる。中で `push_back` を
+        呼んでいるかもしれないからである。
+
+        立てない場合でも世代は持ち越す。捨ててしまうと次に引いたときに同じ名前の
+        記号が作り直され、古いイテレータの世代と一致してしまう。無効になって
+        いるはずのものが有効に戻る、いちばん危ない向きの誤りになる。
+        """
+        version = (
+            self.object_counter(state, cell, "version")
+            if (cell, "version") in state.counters or invalidate
+            else None
+        )
         self.reset_storage(state, Place(cell, _zero_offset()))
         state.counters = {k: v for k, v in state.counters.items() if k[0] != cell}
         state.flags = {k: v for k, v in state.flags.items() if k[0] != cell}
+        if version is not None:
+            state.counters[(cell, "version")] = version + 1 if invalidate else version
 
     def _escapes_tracking(self, cell: int) -> bool:
         """そこへ入れた所有権が、この関数の外へ出ていくか。
@@ -690,7 +717,9 @@ class Verifier:
             return f"@arg{cell.param_index}"
         return None
 
-    def forget_reachable(self, state: State, args: list[Value]) -> None:
+    def forget_reachable(
+        self, state: State, args: list[Value], *, invalidate: bool = True
+    ) -> None:
         """外から触れる記憶域について、知っていることを捨てる。
 
         契約の無い関数を呼んだあとに使う。呼び出し先はグローバル変数を書き換えて
@@ -716,7 +745,12 @@ class Verifier:
                         changed = True
 
         for cell in self.with_members(touched):
-            self.forget_cell(state, cell)
+            self.forget_cell(state, cell, invalidate=invalidate)
+        if invalidate:
+            # 何をするか分からない関数を通ったので、ここから取り出した
+            # イテレータの由来も当てにできない。
+            for cell in self.with_members(touched):
+                state.derived.pop(cell, None)
 
     def check_access(self, state: State, place: Place, op: Op, what: str) -> bool:
         """参照外しできる場所かを検査する。続行してよければ True。"""
@@ -852,6 +886,8 @@ class Verifier:
         self.lock_edges = set()
         self.lock_decls = {}
         self.lock_summary = set()
+        self.inferred = set()
+        self._pending_derive = {}
         self.call_sites = []
         self._counter = 0
         self._loop_counter = 0
@@ -976,6 +1012,14 @@ class Verifier:
                 extra.append(aliased)
             states.extend(extra)
 
+        # 手放すと宣言したものは、入口で持っているものとして仮定する。
+        # `frees` や `releases` を宣言するのは「呼び出し側が持っていること」を
+        # 求めることであり、その義務は呼び出し側で確かめる。これがないと、
+        # 引数を解放するだけの関数が単体では必ず二重解放に見えてしまう。
+        if fspec:
+            for st in states:
+                self._assume_entry_resources(st, func, fspec)
+
         # 型の不変条件を入口で仮定する。private メンバは外から壊せないので、
         # 公開メンバ関数を一通り検証すれば保たれる、という論証の前半にあたる。
         tspec, record_text = self._this_type_spec(func)
@@ -1044,7 +1088,11 @@ class Verifier:
 
         # `modifies` に挙げていない記憶域が変わっていないかを確かめる。契約を
         # 持つ関数の本体は、宣言した範囲の外を書き換えてはならない。
-        if fspec:
+        #
+        # 本体から読み取っただけの契約には、この検査をかけない。書き換える先を
+        # 推論しているわけではないので、「宣言していないから変わらない」とは
+        # 言えない。宣言は人が書いたものだけが宣言である。
+        if fspec and any(c.origin != "inferred" for c in fspec.clauses):
             allowed = self._declared_modifies(fspec, states)
             for st in finals:
                 for cell, before in st.entry_data.items():
@@ -1081,6 +1129,7 @@ class Verifier:
             if st.retval is not None and isinstance(st.retval.expr, Place):
                 if not st.retval.expr.is_null:
                     returned.add(self.cells[st.retval.expr.cell].name)
+                    self._note_returned(st, st.retval.expr)
 
             # 残っている資源を、呼び名ごとにまとめて報告する。
             leftover: dict[tuple[str, str], list[str]] = {}
@@ -1174,6 +1223,7 @@ class Verifier:
             lock_edges=set(self.lock_edges),
             lock_summary=set(self.lock_summary),
             call_sites=list(self.call_sites),
+            inferred=set(self.inferred),
         )
 
     # -- 演算列の実行 ------------------------------------------------------
@@ -1234,6 +1284,11 @@ class Verifier:
         if not self.check_access(state, place, op, "書き込み"):
             return None
         self.check_bounds(state, place, op)
+
+        # 値で返ってきたイテレータが、変数に入るところで由来を移す。
+        tag = self._pending_derive.pop(op.operands[0], None)
+        if tag is not None and not place.is_null:
+            state.derived[place.cell] = tag
 
         if isinstance(value.expr, Place):
             # ポインタを書き込む。
@@ -2447,6 +2502,87 @@ class Verifier:
             self.cells[ident].guarded_by = self._guard_label(owner, clause.qualifier)
             self.cells[ident].guarded_name = f"{owner.name}.{clause.qualifier}"
 
+    def _assume_entry_resources(
+        self, state: State, func: Func, fspec: spec_mod.FunctionSpec
+    ) -> None:
+        """`frees` / `releases` が指すものを、入口で持っているものとして置く。"""
+        # `arg0` のような綴りが引数の位置で引けるよう、並び順のまま渡す。
+        args = [state.vals[ssa] for ssa, _ in func.params if ssa in state.vals]
+        for kind, family in (("frees", "memory"), ("releases", "lock")):
+            for clause in fspec.of_kind(kind):
+                if isinstance(clause.expr, spec_mod.Ref) and clause.expr.name == "owned":
+                    continue
+                try:
+                    target, place = self._resource_target(
+                        clause, args, {}, None, with_place=True
+                    )
+                except UnsupportedConstruct:
+                    continue
+                if place.is_null or target in state.held:
+                    continue
+                state.held[target] = f"{family}{clause.qualifier}"
+                if family == "memory":
+                    self.cells[place.cell].heap = True
+                elif clause.qualifier == "[再帰]":
+                    state.lock_depth[target] = 1
+
+    def _note_returned(self, state: State, place: Place) -> None:
+        """戻り値として持ち出したものから、呼び出し側へ渡す効果を読み取る。
+
+        確保した記憶域を返すなら、解放の義務は呼び出し元に移る。引数から
+        取り出した参照を返すなら、呼び出し元ではその引数が変更されたときに
+        無効になる。どちらも契約に書かなければ呼び出し側からは見えない。
+        """
+        cell = self.cells.get(place.cell)
+        if cell is not None and cell.heap:
+            kind = str(state.held.get(cell.name, "memory"))
+            self.inferred.add(("allocates", "result", kind[len("memory") :]))
+        if place.origin is not None:
+            origin = self.cells.get(place.origin)
+            if origin is not None and origin.param_index is not None:
+                self.inferred.add(("derives", f"arg{origin.param_index}", ""))
+
+    def _effect_place(
+        self,
+        clause: spec_mod.Clause,
+        args: list[Value],
+        bindings: dict[str, Value],
+        result: Value | None,
+    ) -> Place | None:
+        """`invalidates` や `derives` が指している場所。
+
+        対象を書いていない条項は第1引数（メンバ関数なら `this`）を指す。
+        標準ライブラリの契約はこの形で書かれている。
+        """
+        try:
+            _, place = self._resource_target(clause, args, bindings, result, with_place=True)
+        except UnsupportedConstruct:
+            place = None
+        if place is None or place.is_null:
+            if args and isinstance(args[0].expr, Place) and not args[0].expr.is_null:
+                return args[0].expr
+            return None
+        return place
+
+    def _param_ref(self, place: Place) -> str | None:
+        """場所が引数そのものを指していれば `arg0` のような綴りを返す。
+
+        メンバやオフセットの先は対象外。呼び出し側へ渡せるのは、実引数に
+        そのまま置き換えられる形だけである。
+        """
+        cell = self.cell_of(place)
+        if cell is None or cell.param_index is None:
+            return None
+        if self._offset_key(place.offset):
+            return None
+        return f"arg{cell.param_index}"
+
+    def _note_inferred(self, kind: str, place: Place, qualifier: str = "") -> None:
+        """本体から読み取った効果を、引数を指す形で控える。"""
+        ref = self._param_ref(place)
+        if ref is not None:
+            self.inferred.add((kind, ref, qualifier))
+
     def _record_call_site(self, state: State, symbol: str, args: list[Value]) -> None:
         """呼び出しの時点で保持しているロックと、実引数のロックを控える。
 
@@ -2554,27 +2690,42 @@ class Verifier:
             del state.held[target]
 
         # 列が変更され、取り出してあった参照やイテレータが無効になる。
-        for _ in callee_spec.of_kind("invalidates"):
-            if not (args and isinstance(args[0].expr, Place)):
+        for clause in callee_spec.of_kind("invalidates"):
+            target = self._effect_place(clause, args, bindings, result)
+            if target is None:
                 continue
-            cell = args[0].expr.cell
-            current = self.object_counter(state, cell, "version")
-            state.counters[(cell, "version")] = current + 1
+            current = self.object_counter(state, target.cell, "version")
+            state.counters[(target.cell, "version")] = current + 1
             # 要素数も変わりうるので、分からなくなったことにする。
-            state.counters.pop((cell, "size"), None)
+            state.counters.pop((target.cell, "size"), None)
+            # 呼び出し側から見れば、この関数も無効化する関数である。
+            self._note_inferred("invalidates", target)
 
         # 列から参照やイテレータを取り出す。いまの世代を覚えておく。
-        for _ in callee_spec.of_kind("derives"):
-            if result is None or not isinstance(result.expr, Place):
+        for clause in callee_spec.of_kind("derives"):
+            if result is None:
                 continue
-            if not (args and isinstance(args[0].expr, Place)):
+            source = self._effect_place(clause, args, bindings, result)
+            if source is None:
                 continue
-            origin = args[0].expr.cell
-            version = self.object_counter(state, origin, "version")
-            tagged = Place(result.expr.cell, result.expr.offset, origin, version)
-            result = Value(result.ty, tagged)
-            if op.results:
-                state.vals[op.results[0]] = result
+            # 取り出し元がすでに何かから取り出されたものなら（イテレータの
+            # 参照外しなど）、その由来をそのまま引き継ぐ。イテレータ自身の
+            # 世代ではなく、もとの列の世代を見なければ無効化に気づけない。
+            inherited = state.derived.get(source.cell)
+            if inherited is not None:
+                origin, version = inherited
+            else:
+                origin = source.cell
+                version = self.object_counter(state, origin, "version")
+            if isinstance(result.expr, Place):
+                tagged = Place(result.expr.cell, result.expr.offset, origin, version)
+                result = Value(result.ty, tagged)
+                if op.results:
+                    state.vals[op.results[0]] = result
+            elif op.results:
+                # 値で返ってきた（`vector::begin` のイテレータなど）。場所が
+                # 無いので印を付けられない。書き込まれる先に移すまで控える。
+                self._pending_derive[op.results[0]] = (origin, version)
 
         # オブジェクトの状態を書き換える（std::optional が値を持つかなど）。
         for kind, value in (("sets", True), ("clears", False)):
@@ -2643,6 +2794,8 @@ class Verifier:
                             state.dead.add(ident)
                 continue
             target, place = self._resource_target(clause, args, bindings, result, with_place=True)
+            # 呼び出し側から見れば、この関数も解放する関数である。
+            self._note_inferred("frees", place, clause.qualifier)
             kind = state.held.get(target)
             if kind is None and target in self.untracked_resources:
                 # 追跡の届かない場所から来た記憶域。解放してよいかは分からない。
@@ -3166,6 +3319,12 @@ class Verifier:
             if not place.is_null:
                 for cell in self.with_members({place.cell}):
                     self.forget_cell(state, cell)
+
+        # 本体を読み切った関数。効果の一覧は完全だが、どの記憶域を書き換えるかは
+        # 推論していないので、中身は未知に戻す。無効化は推論したとおりに扱うので、
+        # 取り出してあったイテレータは、無効にすると分かったときだけ無効になる。
+        if callee_spec.of_kind("summarized") and not callee_spec.of_kind("modifies"):
+            self.forget_reachable(state, args, invalidate=False)
 
         # ロックを保持したまま、待つ操作を呼んでいないか。他のスレッドはその
         # あいだロックを取れないので、待ち時間が呼び出し先の都合で決まる。
@@ -4244,6 +4403,8 @@ class FunctionResult:
     call_sites: list[tuple[frozenset[str], str, tuple[str | None, ...]]] = field(
         default_factory=list
     )
+    # 本体から読み取った効果。(種別, 対象の綴り, 種別の修飾)。
+    inferred: set[tuple[str, str, str]] = field(default_factory=set)
     stdlib_used: list[str] = field(default_factory=list)
     loop_count: int = 0
     loops_with_measure: int = 0

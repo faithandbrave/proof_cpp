@@ -264,6 +264,33 @@ CASES = [
         ],
     ),
     ("06-concurrency/mutex.cpp", "c++17", {"only": ["good", "order_ab"], "check_all": True}, 0, ["証明できた"]),
+    # 関数をまたいだ無効化と所有権。契約の無い呼び先の本体から効果を読み取る。
+    (
+        "13-invalidation/across_functions.cpp",
+        "c++17",
+        {
+            "only": [
+                "use_after_append",
+                "use_after_grow",
+                "leaked",
+                "mismatched",
+            ],
+            "check_all": True,
+        },
+        1,
+        [
+            "無効になった参照・イテレータの使用",
+            "資源の解放忘れ",
+            "確保と解放の対応が違う",
+        ],
+    ),
+    (
+        "13-invalidation/across_functions.cpp",
+        "c++17",
+        {"only": ["use_after_count", "round_trip"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
     # クラスの中でのロックの追跡と、関数をまたいだ取得順序。
     (
         "06-concurrency/class_locks.cpp",
