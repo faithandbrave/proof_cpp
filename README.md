@@ -1048,23 +1048,92 @@ established by verifying that function itself. When a function without a
 contract is called, its return value is treated as an arbitrary value and the
 report notes it.
 
-Not supported at present:
+### What cannot be proved in principle
+
+Some limits do not close by adding tools. They are of a different kind from the
+things that are merely unimplemented (below), so they are set out separately.
+
+#### Liveness properties
+
+Starvation -- that every thread eventually proceeds -- can be neither proved nor
+refuted. Its counterexample is an infinite execution in which a thread's turn
+never comes, and a framework that discharges predicates over finite paths has no
+way to exhibit one. "Eventually responds" and "eventually finishes" are the same
+kind of property. Establishing them needs model checking under a fairness
+assumption (TLA+, SPIN) or a temporal logic verifier: a different tool's job.
+
+Deadlock is tractable where starvation is not because its counterexample is
+finite. "Waiting on each other" can be written as a snapshot of one moment;
+"time passes without progress" cannot.
+
+Note also that `std::mutex` carries no fairness guarantee in the standard, so
+starvation remains possible wherever a mutex is used -- that is the starting
+point, not a defect. What this verifier looks at is the structure that invites
+it: waiting while a lock is held, and a loop holding a lock with no bound.
+
+#### Deciding termination automatically
+
+A measure written in `decreases` proves that a loop or a recursion ends, but
+finding the measure itself cannot be automated: the halting problem is
+undecidable. Hence the measure is written by hand.
+
+#### Finding the properties to guarantee
+
+What a function guarantees cannot be derived automatically. No procedure decides
+a non-trivial semantic property of programs for every program (Rice's theorem).
+Hence contracts and loop invariants are written by hand; what the verifier can do
+is check that what was written holds.
+
+#### The solver always answering
+
+Non-linear integer arithmetic is undecidable, and problems involving floating
+point or quantifiers are heavy in general. An undecided result is reported as
+unknown, never as proved. Raising the budget sometimes helps and sometimes does
+not.
+
+#### The specification saying what was meant
+
+That the contract holds can be proved; that the contract expresses what was
+intended cannot. A proof can go through over a specification that is wrong.
+Formal verification removes the class of errors where the implementation
+disagrees with the specification; it leaves the class where the specification
+disagrees with the intent.
+
+### Where trust is placed
+
+The following are assumptions, not things that are proved.
+
+| Assumption | What it covers |
+|------------|----------------|
+| ClangIR | That it reflects the semantics of C++ faithfully; this verifier reads CIR and judges from it |
+| Z3 | That its satisfiability answers are correct |
+| The description of the target | That type widths, endianness and the data model are right; they are derived from the CIR module attributes and the target triple |
+| The verifier itself | That there is no error in it. Unlike Rattle or CompCert, the verifier is not itself an object of proof |
+| Contracts on functions without a body | They are assumed rather than verified, and the report names them as where trust is placed |
+
+### What needs a different model
+
+Not impossible in principle, but outside this design, which symbolically
+executes one path of one function at a time.
+
+- The correctness of memory ordering (`memory_order_acquire` / `release`). That
+  needs a model of reordering and visibility
+- Thread interleaving as such, which needs the interleavings enumerated. Lock
+  checking works precisely because a cycle in the acquisition order, a forgotten
+  release and an unguarded access are all settled statically, without enumerating
+  interleavings
+- Priority inversion, which needs a model of the scheduler and of priorities
+
+### What is merely unimplemented
 
 - Destructor bodies (the calls are followed; what is inside is not verified)
-- Threads themselves (lock checking covers only the static properties:
-  acquisition order and forgotten releases)
 - `long double` (only `float` and `double`)
 - The inside of a catch clause (the state at the point of the throw is not determined)
-- Starvation itself (a liveness property: its counterexample is an infinite
-  execution, which this framework, solving finite paths, cannot exhibit; only
-  the structures inviting it are caught)
-- Memory ordering, and thread interleaving as such
-- The size of the object a pointer parameter points to (treated as storage of
-  unknown size, with no bounds checking)
 - `contract_assert` (it cannot be expressed as an annotation)
+- Aliasing combinations among three or more pointer parameters of the same pointee type
 
-On encountering one of these, the tool prints `[unsupported]` and abandons that
-function, rather than wrongly reporting success.
+On encountering one of these the tool prints `[unsupported]` or `[not verified]`
+and does not report the function as proved.
 
 ## Structure of the implementation
 
