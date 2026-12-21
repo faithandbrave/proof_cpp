@@ -291,6 +291,33 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # 局所変数のアドレスが関数より長く残る場所へ渡る経路。
+    (
+        "13-invalidation/escaping.cpp",
+        "c++17",
+        {
+            "only": [
+                "returned",
+                "stashed_in_global",
+                "stashed_in_member",
+                "stashed_through_call",
+            ],
+            "check_all": True,
+        },
+        1,
+        [
+            "寿命が尽きるオブジェクトへのポインタを返している",
+            "関数より長く生きる場所へ局所変数のアドレスを入れている",
+            "呼び出し先はこれを関数より長く生きるところへ入れる",
+        ],
+    ),
+    (
+        "13-invalidation/escaping.cpp",
+        "c++17",
+        {"only": ["local_holder", "kept_static", "keep"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
     # クラスの中でのロックの追跡と、関数をまたいだ取得順序。
     (
         "06-concurrency/class_locks.cpp",

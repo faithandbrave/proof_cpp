@@ -672,6 +672,29 @@ One that could not be read in full -- because it calls an external function, say
 That is why a generation is carried forward rather than dropped: dropping it recreates a symbol of the same name, which then matches the stale iterator's generation.
 Something that ought to be invalid would come back valid, the most dangerous direction for a mistake to go.
 
+### How a local's address gets out
+
+A local's lifetime ends when the function returns ([basic.life]/5).
+Besides returning its address there is storing it in a global or a member, and having a callee store it.
+Whether the destination outlives the function is decided by walking a cell's parents to the root.
+Storing it in a local's member matches the lifetimes, so that is not reported.
+
+The path through a callee is read off the body.
+`keep(int* p) { saved = p; }` puts what it is handed somewhere that outlives the call.
+The function is correct in itself, so what gets reported is the caller that handed it a local's address.
+Handing it static storage is fine.
+
+```
+── function stashed_through_call ──
+  [counterexample] undefined behaviour: a local's address is stored where it
+                   outlives the function
+         the address of the local `x` is handed to `keep`, which stores what it
+         is given somewhere that outlives the call
+```
+
+State such as whether a `std::optional` holds a value crosses a call the same way.
+`*o` after calling `fill(std::optional<int>& o) { o = 1; }` is proved, because the body of `fill` says a value goes in.
+
 C++ references never hold null, so a parameter that came from a reference is not split into a null case:
 ClangIR marks it `llvm.nonnull`, and that is read.
 
@@ -1211,6 +1234,7 @@ Their comments are written in both Japanese and English.
 |---------|---------|--------|
 | [`reference.cpp`](examples/13-invalidation/reference.cpp) / [`reference.proof`](examples/13-invalidation/reference.proof) | Reference validity | Catches a reference used across a modification of the sequence |
 | [`across_functions.cpp`](examples/13-invalidation/across_functions.cpp) | Across a call | Effects read off a body with no contract: invalidation, ownership, the kind of allocation |
+| [`escaping.cpp`](examples/13-invalidation/escaping.cpp) | A local's address | Returned, stored in a global or member, or stored by a callee |
 
 ### 12-undefined
 

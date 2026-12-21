@@ -623,6 +623,34 @@ class Verifier:
         if version is not None:
             state.counters[(cell, "version")] = version + 1 if invalidate else version
 
+    def _member_parent(self, cell: int) -> int | None:
+        """メンバの記憶域なら、その親の記憶域。"""
+        for (parent, _), member in self.member_cells.items():
+            if member == cell:
+                return parent
+        return None
+
+    def _is_local(self, cell: int) -> bool:
+        """この関数の中だけで生きている記憶域か。"""
+        info = self.cells.get(cell)
+        if info is None or info.external or info.heap:
+            return False
+        return cell not in self.global_cells.values()
+
+    def _outlives_function(self, cell: int) -> bool:
+        """この関数を抜けたあとも残る記憶域か。
+
+        グローバル変数と、引数で渡された記憶域と、その中のメンバがこれにあたる。
+        局所変数のメンバは局所変数のままなので、そこへ入れるぶんには問題がない。
+        """
+        seen: set[int] = set()
+        while cell is not None and cell not in seen:
+            seen.add(cell)
+            if not self._is_local(cell):
+                return True
+            cell = self._member_parent(cell)
+        return False
+
     def _escapes_tracking(self, cell: int) -> bool:
         """そこへ入れた所有権が、この関数の外へ出ていくか。
 
@@ -1290,6 +1318,29 @@ class Verifier:
                 raise UnsupportedConstruct("添字が記号のポインタ配列への書き込みには対応していない")
             state.ptr_data.setdefault(place.cell, {})[key] = value.expr
             state.init[place.cell] = z3.Store(state.init[place.cell], place.offset, z3.BoolVal(True))
+
+            # 局所変数のアドレスを、関数より長く生きるところへ入れている。
+            # 関数を抜けた時点で、そのポインタは宙に浮く（[basic.life]/5）。
+            if (
+                not value.expr.is_null
+                and self._is_local(value.expr.cell)
+                and self._outlives_function(place.cell)
+            ):
+                target = self.cells[value.expr.cell]
+                self.require(
+                    state,
+                    z3.BoolVal(False),
+                    "dangling-store",
+                    f"局所変数 `{target.name}` のアドレスを、関数より長く生きる "
+                    f"`{self.resource_label(place)}` へ入れている",
+                    op.header.strip(),
+                )
+
+            # 引数で受け取ったポインタを、関数より長く生きるところへ入れている。
+            # この関数自体は正しいが、呼び出し側が局所変数のアドレスを渡すと
+            # 宙に浮く。呼び出し側で確かめられるよう、効果として控える。
+            if not value.expr.is_null and self._outlives_function(place.cell):
+                self._note_inferred("escapes", value.expr)
 
             # 確保した記憶域をメンバやグローバルへ移すと、その先は追跡できない。
             # 黙って「解放忘れ」と言わず、追跡が届かないことを記録する。
@@ -2763,6 +2814,11 @@ class Verifier:
                     continue
                 if args and isinstance(args[0].expr, Place):
                     state.flags[(args[0].expr.cell, clause.expr.name)] = z3.BoolVal(value)
+                    # 呼び出し側から見れば、この関数も状態を変える関数である。
+                    # `std::optional` に値を入れる関数を呼んだあとで、値を
+                    # 持っていることが分からなくなるのを防ぐ。
+                    if self._param_ref(args[0].expr) == "arg0":
+                        self.inferred.add((kind, clause.expr.name, ""))
 
         # 戻り値が、その状態そのものを表す（has_value など）。
         for clause in callee_spec.of_kind("returns"):
@@ -3302,6 +3358,34 @@ class Verifier:
                     )
                 )
 
+        # 渡したポインタを、呼び出し先が関数より長く生きるところへ入れる。
+        # 局所変数のアドレスを渡すと、この関数を抜けた時点で宙に浮く。
+        for clause in callee_spec.of_kind("escapes"):
+            try:
+                _, place = self._resource_target(
+                    clause, args, bindings, result, with_place=True
+                )
+            except UnsupportedConstruct:
+                continue
+            if place.is_null or not self._is_local(place.cell):
+                continue
+            self.require(
+                state,
+                z3.BoolVal(False),
+                "dangling-store",
+                f"局所変数 `{self.cells[place.cell].name}` のアドレスを "
+                f"`{callee_spec.name}` へ渡している。呼び出し先はこれを関数より"
+                "長く生きるところへ入れる",
+                op.header.strip(),
+            )
+
+        # 本体を読み切った関数。効果の一覧は完全だが、どの記憶域を書き換えるかは
+        # 推論していないので、中身は未知に戻す。無効化は推論したとおりに扱うので、
+        # 取り出してあったイテレータは、無効にすると分かったときだけ無効になる。
+        # 効果を反映する前に行う。あとで行うと、いま立てた状態まで消えてしまう。
+        if callee_spec.of_kind("summarized") and not callee_spec.of_kind("modifies"):
+            self.forget_reachable(state, args, invalidate=False)
+
         # 資源の取得・解放を状態に反映する。
         self._apply_resource_effects(op, state, callee_spec, args, bindings, result)
 
@@ -3348,12 +3432,6 @@ class Verifier:
             if not place.is_null:
                 for cell in self.with_members({place.cell}):
                     self.forget_cell(state, cell)
-
-        # 本体を読み切った関数。効果の一覧は完全だが、どの記憶域を書き換えるかは
-        # 推論していないので、中身は未知に戻す。無効化は推論したとおりに扱うので、
-        # 取り出してあったイテレータは、無効にすると分かったときだけ無効になる。
-        if callee_spec.of_kind("summarized") and not callee_spec.of_kind("modifies"):
-            self.forget_reachable(state, args, invalidate=False)
 
         # ロックを保持したまま、待つ操作を呼んでいないか。他のスレッドはその
         # あいだロックを取れないので、待ち時間が呼び出し先の都合で決まる。

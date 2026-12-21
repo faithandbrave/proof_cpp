@@ -302,6 +302,7 @@ KIND_LABEL = {
     "null-dereference": "未定義動作: null ポインタの参照外し",
     "dangling": "未定義動作: 寿命が尽きたオブジェクトへのアクセス",
     "dangling-return": "未定義動作: 寿命が尽きるオブジェクトへのポインタを返している",
+    "dangling-store": "未定義動作: 関数より長く生きる場所へ局所変数のアドレスを入れている",
     "unreachable": "未定義動作: 到達不能コードへの到達",
     "missing-return": "未定義動作: 値を返さずに関数の終わりに達する",
     "call-precondition": "呼び出し先の事前条件",
@@ -570,11 +571,16 @@ def is_generated(symbol: str) -> bool:
 
 
 # 本体から読み取れる効果と、それを書き表す条項の形。
+# `sets` と `clears` の対象は旗の名前で、どのオブジェクトかは第1引数に固定される。
+# ほかは実引数に置き換えられる綴り（`arg0` / `result`）を対象に取る。
 _EFFECT_SOURCES = {
     "allocates": "allocates",
     "frees": "frees",
     "invalidates": "invalidates",
     "derives": "derives",
+    "sets": "sets",
+    "clears": "clears",
+    "escapes": "escapes",
 }
 
 
