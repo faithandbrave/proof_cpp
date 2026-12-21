@@ -207,6 +207,8 @@ KIND_LABEL = {
     "ensures": "事後条件",
     "invariant-entry": "ループ不変条件（初回到達）",
     "invariant-preserved": "ループ不変条件（保存）",
+    "decreases": "停止性（測度の減少）",
+    "decreases-bound": "停止性（測度の下界）",
 }
 
 
@@ -476,6 +478,10 @@ def verify_function(
     if not refuted and not unknown:
         if result.warnings or missing:
             print("  → この関数の検証条件はすべて成立した（ただし上記の注意つき）")
+        elif result.loop_count > 0 and result.loops_with_measure == result.loop_count:
+            print(
+                "  → 証明できた: 未定義動作が起きず、必ず停止し、事後条件を満たす（全正当性）"
+            )
         else:
             print("  → 証明できた: 未定義動作が起きず、事後条件を満たす（部分正当性）")
     else:

@@ -52,6 +52,15 @@ CASES = [
     ),
     ("05-contract/input_validation.cpp", "c++17", {"only": ["pick_raw"], "check_all": True}, 1,
      ["範囲外アクセス", "read_byte() の戻り値"]),
+    # ループが止まることの証明。
+    ("02-loop/termination.cpp", "c++17", {"only": ["count_up"]}, 0, ["全正当性"]),
+    (
+        "02-loop/termination.cpp",
+        "c++17",
+        {},
+        1,
+        ["測度 `n - i` が反復で減る", "測度 `n` が 0 以上である"],
+    ),
     # ポインタの有効性と寿命。
     ("04-pointer/lifetime.cpp", "c++17", {"only": ["ok_scope"], "check_all": True}, 0, ["証明できた"]),
     (

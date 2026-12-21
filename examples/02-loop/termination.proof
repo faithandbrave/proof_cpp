@@ -1,0 +1,25 @@
+fn count_up (n : int) -> int {
+    requires { 0 ≤ n × n ≤ 1000 }
+
+    invariant { 0 ≤ i × i ≤ n }
+    invariant { c ≡ i }
+    decreases { n - i }
+
+    ensures   { result ≡ n }
+}
+
+fn forgot_to_advance (n : int) -> int {
+    requires { 0 ≤ n × n ≤ 1000 }
+
+    invariant { 0 ≤ i × i ≤ n }
+    decreases { n - i }
+}
+
+fn countdown_by_two (n : int) -> int {
+    requires { 0 ≤ n × n ≤ 1000 }
+
+    -- n が奇数のとき、n は 0 を跨いで負へ進む。測度の下界が破れる。
+    -- When n is odd it steps past zero into the negatives, breaking the lower
+    -- bound of the measure.
+    decreases { n }
+}

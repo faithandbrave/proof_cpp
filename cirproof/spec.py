@@ -114,9 +114,15 @@ class FunctionSpec:
         return [c for c in self.clauses if c.kind == kind]
 
     def invariants_for(self, loop_index: int) -> list[Clause]:
+        return self._for_loop("invariant", loop_index)
+
+    def decreases_for(self, loop_index: int) -> list[Clause]:
+        return self._for_loop("decreases", loop_index)
+
+    def _for_loop(self, kind: str, loop_index: int) -> list[Clause]:
         out = []
         for c in self.clauses:
-            if c.kind != "invariant":
+            if c.kind != kind:
                 continue
             if c.label is None or c.label == str(loop_index):
                 out.append(c)
@@ -214,6 +220,7 @@ _CLAUSE_KINDS = (
     "allocates",
     "frees",
     "owns",
+    "decreases",
 )
 
 
@@ -322,7 +329,7 @@ class Parser:
 
             # `invariant 1 { ... }` のようにループ番号を指定できる。
             label = None
-            if kind == "invariant" and self.current.kind == "number":
+            if kind in ("invariant", "decreases") and self.current.kind == "number":
                 label = self.current.text
                 self.pos += 1
                 self.accept(":")
@@ -465,6 +472,7 @@ _CONTRACT_KINDS = {
     "allocates": "allocates",
     "frees": "frees",
     "owns": "owns",
+    "decreases": "decreases",
 }
 
 

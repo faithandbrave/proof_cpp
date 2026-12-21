@@ -119,6 +119,42 @@ audited. Whether you chose to validate the input (`apply_checked`) or to state
 the external guarantee as an assumption (`apply_trusted`) is visible both in the
 source and in the report.
 
+## Proving that a loop terminates
+
+A measure written in `decreases` brings termination into the proof. It carries
+two obligations: that the measure strictly decreases on each iteration, and that
+it never goes below zero. Both holding means the loop finishes in finitely many
+steps.
+
+```
+fn sum_to (n : int) -> int {
+    requires { 0 ≤ n × n ≤ 1000 }
+
+    invariant { 0 ≤ i × i ≤ n }
+    invariant { s ≡ i * (i - 1) / 2 }
+    decreases { n - i }
+
+    ensures   { result ≡ n * (n - 1) / 2 }
+}
+```
+
+Only when every loop in a function has a measure and all of them are proved does
+the report change to total correctness.
+
+```
+  → proved: no undefined behaviour, always terminates, postconditions hold (total correctness)
+```
+
+For a loop that does not terminate, which of the two obligations fails tells the
+cause apart. In `examples/02-loop/termination.cpp`, `forgot_to_advance` never
+advances `i`, so the measure does not fall; `countdown_by_two` subtracts two at a
+time and steps over zero, so the lower bound fails.
+
+```
+  [counterexample] termination (the measure decreases)
+  [counterexample] termination (lower bound of the measure)
+```
+
 ## Pointer validity and lifetime
 
 ClangIR keeps scopes as `cir.scope` and destructor calls as `cir.cleanup.scope`,
@@ -403,6 +439,7 @@ There are seven kinds of clause.
 | `requires { … }` | Precondition, assumed on entry |
 | `ensures { … }` | Postcondition; the return value is `result`, or bind it with `λ r. …` |
 | `invariant { … }` | Loop invariant; with several loops, number them as `invariant 1 { … }` |
+| `decreases { … }` | A measure for termination: proved to decrease and to stay at or above zero |
 | `assume { … }` | An assumption about the environment: assumed, never proved |
 | `acquires { … }` | A lock this function acquires |
 | `releases { … }` | A lock this function releases |
@@ -527,7 +564,8 @@ written in both Japanese and English.
 
 | Example | Subject | Result |
 |---------|---------|--------|
-| `sum_to.cpp` | A summation loop | Proves the postcondition from a loop invariant |
+| `sum_to.cpp` | A summation loop | Proves the postcondition from a loop invariant, and termination too |
+| `termination.cpp` | Termination | Detects a measure that does not fall, and one that breaks the lower bound |
 
 ### 03-array
 
@@ -583,9 +621,10 @@ A successful proof means that, for every input satisfying the preconditions,
 - no undefined behaviour occurs inside the function, and
 - if the function returns, the postconditions hold (partial correctness).
 
-Termination is not proved. If a loop is unrolled with `unroll` instead of being
-given an invariant, only that many iterations have been examined, and the report
-says so.
+Termination is proved only for loops that carry a `decreases` clause, and the
+report changes to total correctness only when every loop in the function has
+one. If a loop is unrolled with `unroll` instead of being given an invariant or a
+measure, only that many iterations have been examined, and the report says so.
 
 Calls are replaced by contracts, so the correctness of a callee has to be
 established by verifying that function itself. When a function without a
@@ -601,7 +640,6 @@ Not supported at present:
   acquisition order and forgotten releases)
 - Floating point
 - Classes, writes through references, dynamic allocation, exceptions
-- Termination (partial correctness only)
 - The size of the object a pointer parameter points to (treated as storage of
   unknown size, with no bounds checking)
 - `contract_assert` (it cannot be expressed as an annotation)

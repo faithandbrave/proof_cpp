@@ -175,6 +175,9 @@ class Verifier:
         self.assumed_calls: list[str] = []
         # 標準ライブラリとして既知の契約を使った呼び出し。
         self.stdlib_used: list[str] = []
+        # ループの数と、そのうち停止性の測度が与えられたものの数。
+        self.loop_count = 0
+        self.loops_with_measure = 0
         # 契約が無いまま呼んだ関数。(シンボル, 本体が無いか)
         self.unchecked_calls: list[tuple[str, bool]] = []
 
@@ -384,6 +387,8 @@ class Verifier:
         self.assumed_calls = []
         self.unchecked_calls = []
         self.stdlib_used = []
+        self.loop_count = 0
+        self.loops_with_measure = 0
         self.cells = {}
         self.global_cells = {}
         self.lock_edges = set()
@@ -547,6 +552,8 @@ class Verifier:
             warnings=list(self.warnings),
             assumed_calls=sorted(set(self.assumed_calls)),
             stdlib_used=sorted(set(self.stdlib_used)),
+            loop_count=self.loop_count,
+            loops_with_measure=self.loops_with_measure,
             unchecked_calls=sorted(set(self.unchecked_calls)),
             lock_edges=set(self.lock_edges),
         )
@@ -1482,9 +1489,15 @@ class Verifier:
     def _exec_loop(self, op: Op, state: State, *, do_while: bool = False) -> list[State]:
         index = self._loop_counter
         self._loop_counter += 1
+        self.loop_count += 1
         invariants = self.fspec.invariants_for(index) if self.fspec else []
-        if invariants:
-            return self._loop_with_invariant(op, state, invariants, index, do_while=do_while)
+        measures = self.fspec.decreases_for(index) if self.fspec else []
+        if measures:
+            self.loops_with_measure += 1
+        if invariants or measures:
+            return self._loop_with_invariant(
+                op, state, invariants, measures, index, do_while=do_while
+            )
         return self._loop_unrolled(op, state, do_while=do_while)
 
     def _eval_cond_region(self, cond_ops: list[Op], states: list[State]) -> list[tuple[State, z3.BoolRef]]:
@@ -1572,6 +1585,7 @@ class Verifier:
         op: Op,
         state: State,
         invariants: list[spec_mod.Clause],
+        measures: list[spec_mod.Clause],
         index: int,
         *,
         do_while: bool,
@@ -1614,6 +1628,19 @@ class Verifier:
             if not self._satisfiable(enter.pc):
                 continue
 
+            # 停止性を示す測度。反復に入る前の値を控えておく。
+            before = [self.eval_spec(clause.expr, enter, None) for clause in measures]
+            for clause, value in zip(measures, before):
+                self.obligations.append(
+                    Obligation(
+                        kind="decreases-bound",
+                        message=f"ループ {index} の測度 `{clause.source}` が 0 以上である",
+                        condition=self._to_bv(value) >= 0,
+                        path=enter.path,
+                        detail=f"{clause.line} 行目",
+                    )
+                )
+
             for bst in self.exec_ops(body_ops, [enter]):
                 if bst.status == "return":
                     exits.append(bst)
@@ -1635,6 +1662,18 @@ class Verifier:
                                 kind="invariant-preserved",
                                 message=f"ループ {index} の不変条件 `{clause.source}` が反復で保たれる",
                                 condition=self.eval_spec(clause.expr, sst, None),
+                                path=sst.path,
+                                detail=f"{clause.line} 行目",
+                            )
+                        )
+                    # (4) 測度が真に減ること。これで停止性が言える。
+                    for clause, value in zip(measures, before):
+                        after = self.eval_spec(clause.expr, sst, None)
+                        self.obligations.append(
+                            Obligation(
+                                kind="decreases",
+                                message=f"ループ {index} の測度 `{clause.source}` が反復で減る",
+                                condition=self._to_bv(after) < self._to_bv(value),
                                 path=sst.path,
                                 detail=f"{clause.line} 行目",
                             )
@@ -1917,3 +1956,5 @@ class FunctionResult:
     unchecked_calls: list[tuple[str, bool]] = field(default_factory=list)
     lock_edges: set[tuple[str, str]] = field(default_factory=set)
     stdlib_used: list[str] = field(default_factory=list)
+    loop_count: int = 0
+    loops_with_measure: int = 0

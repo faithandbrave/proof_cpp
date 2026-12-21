@@ -7,5 +7,10 @@ fn sum_to (n : int) -> int {
     invariant { 0 ≤ i × i ≤ n }
     invariant { s ≡ i * (i - 1) / 2 }
 
+    -- 停止性の測度。反復ごとに減り、0 を下回らないことを証明する。
+    -- The measure for termination: it decreases on each iteration and never
+    -- goes below zero.
+    decreases { n - i }
+
     ensures   { result ≡ n * (n - 1) / 2 }
 }
