@@ -1,0 +1,15 @@
+fn unchecked (n : unsigned long) -> int {
+    requires { 0 < n × n ≤ 1000 }
+}
+
+fn checked (n : unsigned long) -> int {
+    requires { 0 < n × n ≤ 1000 }
+}
+
+fn leaked_on_error (n : unsigned long) -> int {
+    requires { 0 < n × n ≤ 1000 }
+}
+
+fn mismatched (n : unsigned long) -> int {
+    requires { 0 < n × n ≤ 1000 }
+}

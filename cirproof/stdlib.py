@@ -125,7 +125,23 @@ ENTRIES: list[StdEntry] = [
     ),
     # --- 記憶域の確保と解放 --------------------------------------------------
     _entry(
-        r"^_Znw[mj](?:St11align_val_t)?(?:RKSt9nothrow_t)?$",
+        r"^_Znw[mj](?:St11align_val_t)?RKSt9nothrow_t$",
+        "operator new (nothrow)",
+        [("allocates", "result"), ("may_return_null", "result")],
+        "失敗すると null を返す（例外は投げない）",
+        "new (nothrow) で確保した記憶域",
+        "[単体]",
+    ),
+    _entry(
+        r"^_Zna[mj](?:St11align_val_t)?RKSt9nothrow_t$",
+        "operator new[] (nothrow)",
+        [("allocates", "result"), ("may_return_null", "result")],
+        "失敗すると null を返す（例外は投げない）",
+        "new[] (nothrow) で確保した記憶域",
+        "[配列]",
+    ),
+    _entry(
+        r"^_Znw[mj](?:St11align_val_t)?$",
         "operator new",
         [("allocates", "result")],
         "確保した記憶域は、対応する operator delete で解放する",
@@ -133,7 +149,7 @@ ENTRIES: list[StdEntry] = [
         "[単体]",
     ),
     _entry(
-        r"^_Zna[mj](?:St11align_val_t)?(?:RKSt9nothrow_t)?$",
+        r"^_Zna[mj](?:St11align_val_t)?$",
         "operator new[]",
         [("allocates", "result")],
         "確保した記憶域は、対応する operator delete[] で解放する",
@@ -186,12 +202,40 @@ ENTRIES: list[StdEntry] = [
         "",
         "[スレッド]",
     ),
+    # --- C の記憶域の確保と解放 ---------------------------------------------
+    # new と違い、失敗すると null を返す。確保した記憶域を delete で解放するのは
+    # 取り違えなので、種別を分けておく。
+    _entry(
+        r"^malloc$|^calloc$|^aligned_alloc$|^valloc$",
+        "malloc",
+        [("allocates", "result"), ("may_return_null", "result")],
+        "失敗すると null を返す。確保した記憶域は free で解放する",
+        "malloc で確保した記憶域",
+        "[C の記憶域]",
+    ),
+    _entry(
+        r"^free$",
+        "free",
+        [("frees", "arg0")],
+        "",
+        "",
+        "[C の記憶域]",
+    ),
+    _entry(
+        r"^realloc$|^reallocf$",
+        "realloc",
+        [],
+        "",
+        "",
+        "",
+        "成功したときだけ元のポインタが無効になるため、まだ扱えない",
+    ),
     # --- C のファイル操作 ---------------------------------------------------
     _entry(
         r"^fopen$|^freopen$|^tmpfile$",
         "fopen",
-        [("allocates", "result")],
-        "開いたファイルは fclose で閉じる",
+        [("allocates", "result"), ("may_return_null", "result")],
+        "失敗すると null を返す。開いたファイルは fclose で閉じる",
         "fopen で開いたファイル",
         "[ファイル]",
     ),

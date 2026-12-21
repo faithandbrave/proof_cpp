@@ -554,7 +554,9 @@ implementations (libc++'s `std::__1`, ABI tags).
 | `std::optional` / `std::expected` | Whether a value is held; `operator*` requires that it is |
 | `std::vector` / `array` / `span` / `string` | The element count; `operator[]` requires the subscript in range, and `front` / `back` / `pop_back` require a non-empty sequence |
 | `std::thread` | Acquired on construction, released by `join` / `detach`; destroying it without either calls `std::terminate` |
-| `fopen` / `fclose` | Whether an opened file was closed |
+| `fopen` / `fclose` | Whether an opened file was closed; `fopen` returns null on failure |
+| `malloc` / `calloc` / `free` | Acquisition and release; returns null on failure, and kept apart from `new` so mismatches are caught |
+| `operator new (nothrow)` | Returns null on failure rather than throwing |
 
 This turns "RAII is safer than doing it by hand" into a proof. The two functions
 below, from `examples/08-stdlib/lock_guard.cpp`, have the same shape and
@@ -926,6 +928,12 @@ written in both Japanese and English.
 | Example | Subject | Result |
 |---------|---------|--------|
 | `factorial.cpp` | Recursion depth | Detects a measure that does not fall, and one that breaks the lower bound |
+
+### 18-cmemory
+
+| Example | Subject | Result |
+|---------|---------|--------|
+| `malloc.cpp` | Returning null | Catches unchecked use, a leak on one path, and release with `delete` |
 
 ### 17-buffer
 

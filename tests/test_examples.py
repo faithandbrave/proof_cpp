@@ -365,6 +365,20 @@ CASES = [
         1,
         ["範囲外アクセス（要素数 契約の `size`）", "a.size = 0"],
     ),
+    # C の確保関数は null を返しうる。
+    ("18-cmemory/malloc.cpp", "c++17", {"only": ["checked"]}, 0, ["証明できた"]),
+    (
+        "18-cmemory/malloc.cpp",
+        "c++17",
+        {"only": ["unchecked", "leaked_on_error", "mismatched"]},
+        1,
+        [
+            "null ポインタの参照外し",
+            "malloc() の戻り値 = nullptr",
+            "確保した記憶域を解放しないまま",
+            "確保と解放の対応が違う",
+        ],
+    ),
     # 未定義動作のパターン集。
     (
         "12-undefined/patterns.cpp",

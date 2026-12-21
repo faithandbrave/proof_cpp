@@ -116,6 +116,7 @@ COUNTER_NAMES = {"size", "length", "capacity", "count"}
 RESOURCE_LABELS = {
     "[単体]": "記憶域",
     "[配列]": "記憶域",
+    "[C の記憶域]": "記憶域",
 }
 
 
@@ -1734,8 +1735,11 @@ class Verifier:
 
         if not isinstance(value.expr, Place):
             raise UnsupportedConstruct("資源の指定がオブジェクトを指していない")
-        name = self.cells[value.expr.cell].name
-        return (name, value.expr) if with_place else name
+        info = self.cell_of(value.expr)
+        if info is None:
+            # null を解放するのは定義された動作（[expr.delete]/2）。何も起きない。
+            raise UnsupportedConstruct("資源の指定が null を指している")
+        return (info.name, value.expr) if with_place else info.name
 
     def _apply_resource_effects(
         self,
@@ -1869,6 +1873,15 @@ class Verifier:
             state.held[target] = f"memory{clause.qualifier}"
 
         for clause in callee_spec.of_kind("frees"):
+            if isinstance(clause.expr, spec_mod.Ref) and clause.expr.name != "owned":
+                # null を解放するのは定義された動作なので、何もせず次へ。
+                try:
+                    probe = self._resource_target(clause, args, bindings, result)
+                except UnsupportedConstruct as exc:
+                    if "null" in str(exc):
+                        continue
+                    raise
+                del probe
             if isinstance(clause.expr, spec_mod.Ref) and clause.expr.name == "owned":
                 if not args or not isinstance(args[0].expr, Place):
                     continue
@@ -2304,6 +2317,24 @@ class Verifier:
                 self._result_names = saved
 
         self.assumed_calls.append(callee_spec.name)
+
+        # 失敗して null を返しうる関数（malloc、fopen など）。呼び出し元が
+        # 戻り値を確かめているかどうかを見るため、null のパスも作る。
+        if (
+            callee_spec.of_kind("may_return_null")
+            and result is not None
+            and isinstance(result.expr, Place)
+            and not result.expr.is_null
+            and op.results
+        ):
+            failed = state.fork()
+            failed.vals[op.results[0]] = Value(result.ty, null_place())
+            label = self.cells[result.expr.cell].name
+            failed.pc.append(z3.Bool(f"null.{callee_spec.name}() の戻り値"))
+            # 失敗したのだから、資源は確保されていない。
+            failed.held.pop(label, None)
+            return [state, failed]
+
         return None
 
     def _callee_bindings(

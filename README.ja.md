@@ -531,7 +531,9 @@ void free_int(int* p) frees(p);
 | `std::optional` / `std::expected` | 値を持つかどうか。`operator*` は値があることが事前条件 |
 | `std::vector` / `array` / `span` / `string` | 要素数。`operator[]` は添字が範囲内、`front` / `back` / `pop_back` は空でないことが事前条件 |
 | `std::thread` | 構築で手に入れ、`join` / `detach` で手放す。どちらもせずに破棄すると `std::terminate` が呼ばれる |
-| `fopen` / `fclose` | 開いたファイルを閉じたか |
+| `fopen` / `fclose` | 開いたファイルを閉じたか。`fopen` は失敗すると null を返す |
+| `malloc` / `calloc` / `free` | 確保と解放。失敗すると null を返す。`new` とは種別を分けてあるので取り違えも検出する |
+| `operator new (nothrow)` | 失敗すると null を返す（例外は投げない） |
 
 これにより、RAII を使うと手書きより安全だということが証明の形で出る。
 `examples/08-stdlib/lock_guard.cpp` の次の2つは、同じ構造で結果が分かれる。
@@ -890,6 +892,12 @@ size_t の幅        : 64 bit
 | 例 | 内容 | 結果 |
 |----|------|------|
 | `factorial.cpp` | 再帰の停止性 | 測度が減らない場合と、下界を割る場合を検出 |
+
+### 18-cmemory — C の確保関数
+
+| 例 | 内容 | 結果 |
+|----|------|------|
+| `malloc.cpp` | null の返却 | 確かめずに使う誤り・経路ごとの解放漏れ・`delete` との取り違えを検出 |
 
 ### 17-buffer — ポインタで渡された領域
 

@@ -256,6 +256,7 @@ _CLAUSE_KINDS = (
     "derives",
     "invalidates",
     "throws",
+    "may_return_null",
 )
 
 
@@ -535,6 +536,7 @@ _CONTRACT_KINDS = {
     "derives": "derives",
     "invalidates": "invalidates",
     "throws": "throws",
+    "may_return_null": "may_return_null",
 }
 
 
