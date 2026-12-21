@@ -2576,6 +2576,21 @@ class Verifier:
             ret_ty = self.ty(rm.group(1))
 
         args = [self.value_of(state, name) for name in operands]
+
+        # 本体の途中に置かれた表明と仮定。C++26 の contract_assert は文なので
+        # 属性では表せず、本体の無い関数の呼び出しとして残してある。
+        if symbol in ("proof_assert", "proof_assume") and len(args) == 1:
+            cond = self._to_bool(self._value_to_bv(args[0]))
+            if symbol == "proof_assert":
+                self.require(
+                    state, cond, "assert", "本体に書かれた表明が成り立つ", op.header.strip()
+                )
+            else:
+                state.pc.append(cond)
+                self.gaps.append(
+                    "本体に書かれた `proof_assume` を、証明せずに仮定として使った"
+                )
+            return None
         callee_spec = self.specs.get(symbol)
         callee = self.module.funcs.get(symbol)
         if callee_spec is None:

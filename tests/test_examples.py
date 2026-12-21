@@ -458,6 +458,40 @@ CASES = [
         ["無効になった参照・イテレータの使用", "そのあと `v` が変更されている"],
     ),
     # 未定義動作のパターン集。
+    # 本体に置く表明と仮定。契約ヘッダを読ませるので include の指定が要る。
+    (
+        "23-assert/scaffold.cpp",
+        "c++17",
+        {
+            "only": ["clamp_and_halve"],
+            "check_all": True,
+            "extra_args": [f"-I{ROOT / 'include'}"],
+        },
+        0,
+        ["証明できた"],
+    ),
+    (
+        "23-assert/scaffold.cpp",
+        "c++17",
+        {
+            "only": ["halve_unchecked"],
+            "check_all": True,
+            "extra_args": [f"-I{ROOT / 'include'}"],
+        },
+        1,
+        ["本体の表明"],
+    ),
+    (
+        "23-assert/scaffold.cpp",
+        "c++17",
+        {
+            "only": ["from_trusted_source"],
+            "check_all": True,
+            "extra_args": [f"-I{ROOT / 'include'}"],
+        },
+        1,
+        ["仮定として使った"],
+    ),
     # memcpy の領域の重なり。
     (
         "18-cmemory/memcpy.cpp",
@@ -516,6 +550,40 @@ CASES = [
             "確保と解放の対応が違う",
             "値を返さずに関数の終わりに達する",
         ],
+    ),
+    # 本体に置く表明と仮定。契約ヘッダを読ませるので include の指定が要る。
+    (
+        "23-assert/scaffold.cpp",
+        "c++17",
+        {
+            "only": ["clamp_and_halve"],
+            "check_all": True,
+            "extra_args": [f"-I{ROOT / 'include'}"],
+        },
+        0,
+        ["証明できた"],
+    ),
+    (
+        "23-assert/scaffold.cpp",
+        "c++17",
+        {
+            "only": ["halve_unchecked"],
+            "check_all": True,
+            "extra_args": [f"-I{ROOT / 'include'}"],
+        },
+        1,
+        ["本体の表明"],
+    ),
+    (
+        "23-assert/scaffold.cpp",
+        "c++17",
+        {
+            "only": ["from_trusted_source"],
+            "check_all": True,
+            "extra_args": [f"-I{ROOT / 'include'}"],
+        },
+        1,
+        ["仮定として使った"],
     ),
     # memcpy の領域の重なり。
     (
@@ -598,6 +666,7 @@ def run_case(name: str, std: str, options: dict) -> tuple[int, str]:
             show_env=False,
             check_all=options.get("check_all", False),
             check_nan=options.get("check_nan", False),
+            extra_args=options.get("extra_args"),
         )
     return code, buffer.getvalue()
 

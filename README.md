@@ -741,6 +741,32 @@ The available constants (`intMax`, `sizeMax`, `charBit` and so on; the `INT_MAX`
 In loop invariants you may refer to the local variables visible at that point by name, because ClangIR keeps them as `cir.alloca "i"`.
 For pointers, `p ≢ nullptr` and `*p` can be written.
 
+### Inside the body (proof_assert / proof_assume)
+
+Pre- and postconditions sit only at the entry and the exit. To check what is
+known in between, an assertion goes in the body.
+
+```cpp
+#include "proof_cpp_contract.h"
+
+int clamp_and_halve(int x) {
+    if (x < 0) { x = 0; }
+    proof_assert(0 <= x);       // becomes an obligation
+    return x / 2;
+}
+
+int from_trusted_source(int x) {
+    proof_assume(0 <= x);       // assumed, not proved; recorded in the report
+    return x / 2;
+}
+```
+
+C++26's `contract_assert` is a statement, not an attribute, so it cannot take
+the pre/post form. It is declared as a function without a body instead, and the
+verifier intercepts the call ClangIR leaves behind. Its argument is a value the
+verifier has already executed, so no parsing of the specification language is
+involved.
+
 ### In the C++ source (pre / post)
 
 Clang does not implement the C++26 contracts proposal, P2900R14 ("No" in `clang/www/cxx_status.html`).
@@ -905,6 +931,12 @@ Their comments are written in both Japanese and English.
 | Example | Subject | Result |
 |---------|---------|--------|
 | [`holding.cpp`](examples/20-starvation/holding.cpp) / [`holding.proof`](examples/20-starvation/holding.proof) | Waiting under a lock | Catches sleeping, I/O and unbounded loops; the form that moves them outside is proved |
+
+### 23-assert
+
+| Example | What it is | Result |
+|---------|-----------|--------|
+| [`scaffold.cpp`](examples/23-assert/scaffold.cpp) | Scaffolding for a proof | A path where an assertion in the middle fails is reported at that point. proof_assume is assumed and recorded in the report |
 
 ### 21-oldvalue
 

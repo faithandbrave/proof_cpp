@@ -765,6 +765,30 @@ AnTT には `≥` と `>` がなく、`b ≤ a` と書くのが流儀である�
 ループ不変条件では、その時点で見えている局所変数を名前で参照できる（ClangIR が `cir.alloca "i"` の形で名前を保持しているため）。
 ポインタについては `p ≢ nullptr` と `*p` が書ける。
 
+### 本体の途中に書く (proof_assert / proof_assume)
+
+事前条件と事後条件は関数の入口と出口にしか置けない。
+途中でどこまで分かっているかを確かめるには、本体に表明を挟む。
+
+```cpp
+#include "proof_cpp_contract.h"
+
+int clamp_and_halve(int x) {
+    if (x < 0) { x = 0; }
+    proof_assert(0 <= x);       // 証明義務になる
+    return x / 2;
+}
+
+int from_trusted_source(int x) {
+    proof_assume(0 <= x);       // 証明せず仮定する。報告に残る
+    return x / 2;
+}
+```
+
+C++26 の `contract_assert` は文であって属性ではないため、`pre` / `post` と同じ形では表現できない。
+代わりに本体を持たない関数として宣言してあり、呼び出しが ClangIR に残るのを検証器が横取りする。
+引数はその時点までに記号実行された値なので、仕様の構文解析を通さずに使える。
+
 ### C++ ソースに書く (pre / post)
 
 C++26 の契約プログラミング (P2900R14) は Clang が未実装である(`clang/www/cxx_status.html` で "No")。
@@ -929,6 +953,12 @@ size_t の幅        : 64 bit
 | 例 | 内容 | 結果 |
 |----|------|------|
 | [`holding.cpp`](examples/20-starvation/holding.cpp) / [`holding.proof`](examples/20-starvation/holding.proof) | ロック保持中の待機 | 眠る・入出力・有界でないループを検出し、ロックの外へ出した形は証明する |
+
+### 23-assert — 本体に置く表明と仮定
+
+| 例 | 内容 | 結果 |
+|----|------|------|
+| [`scaffold.cpp`](examples/23-assert/scaffold.cpp) | 証明の足場 | 途中の表明が成り立たないパスを、その地点で指摘する。`proof_assume` は仮定として使い、報告に残す |
 
 ### 21-oldvalue — 入口の値
 

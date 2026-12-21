@@ -40,3 +40,29 @@
 #if !defined(owns)
 #  define owns(...) __attribute__((annotate("owns:" #__VA_ARGS__)))
 #endif
+
+// 本体の途中に置く表明と仮定。
+//
+// C++26 の `contract_assert` は文であって属性ではないため、上の pre / post と
+// 同じ形では表現できない。代わりに本体を持たない関数として宣言しておくと、
+// 呼び出しが ClangIR に `cir.call` として残り、検証器がそれを横取りする。
+// 引数はその時点までに記号実行された値なので、仕様の構文解析を通さずに使える。
+//
+// An assertion or an assumption placed inside a body.
+//
+// C++26's contract_assert is a statement, not an attribute, so it cannot be
+// written in the pre/post form above. Declaring a function without a body
+// instead leaves the call in ClangIR, where the verifier intercepts it. Its
+// argument is a value the verifier has already executed, so no parsing of the
+// specification language is involved.
+//
+// proof_assert: 証明義務になる。成り立たないパスがあれば反例を出す。
+//               Becomes an obligation; a path where it fails is a counterexample.
+// proof_assume: 仮定として使い、検証はしない。報告には信頼の置きどころとして残る。
+//               Assumed, not verified; the report names it as where trust is placed.
+#if !defined(proof_assert)
+extern "C" {
+void proof_assert(bool);
+void proof_assume(bool);
+}
+#endif
