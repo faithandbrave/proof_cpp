@@ -988,7 +988,8 @@ class Verifier:
             ptr_ty = self.ty(gtype)
             pointee = ptr_ty.pointee if isinstance(ptr_ty, PtrType) else ptr_ty
             if isinstance(pointee, ArrayType):
-                cell = self.new_cell(gname, pointee.element, pointee.count, external=True)
+                element, count = self._flatten_array(pointee)
+                cell = self.new_cell(gname, element, count, external=True)
             else:
                 cell = self.new_cell(gname, pointee, 1, external=True)
             self.global_cells[gname] = cell
@@ -1311,7 +1312,8 @@ class Verifier:
         pointee = ptr_ty.pointee
 
         if isinstance(pointee, ArrayType):
-            cell = self.new_cell(name, pointee.element, pointee.count)
+            element, count = self._flatten_array(pointee)
+            cell = self.new_cell(name, element, count)
         else:
             cell = self.new_cell(name, pointee, 1)
 
@@ -2244,6 +2246,29 @@ class Verifier:
 
     # ---- ポインタ --------------------------------------------------------
 
+    @staticmethod
+    def _elements_in(ty: Type) -> int:
+        """その型が占める、いちばん内側の要素の個数。"""
+        total = 1
+        while isinstance(ty, ArrayType):
+            total *= max(1, ty.count)
+            ty = ty.element
+        return total
+
+    @staticmethod
+    def _flatten_array(ty: Type) -> tuple[Type, int]:
+        """入れ子の配列を平らにして、(いちばん内側の要素型, 総要素数) を返す。
+
+        `int a[2][3]` は `!cir.array<!cir.array<!s32i x 3> x 2>` として現れる。
+        外側の個数だけを記憶域の要素数にすると、内側の寸法が落ちて `a[1][2]`
+        のような範囲内のアクセスまで範囲外と報告してしまう。
+        """
+        count = 1
+        while isinstance(ty, ArrayType):
+            count *= max(1, ty.count)
+            ty = ty.element
+        return ty, count
+
     def _strided_place(self, op: Op, state: State) -> tuple[Value, Place]:
         base = self.value_of(state, op.operands[0])
         idx = self.value_of(state, op.operands[1])
@@ -2256,6 +2281,12 @@ class Verifier:
                 if idx.ty.signed
                 else z3.ZeroExt(64 - idx.ty.width, off)
             )
+        # 入れ子の配列は平らな記憶域として持っているので、添字は要素型が
+        # 占める要素数ぶんだけ進める。`a[i][j]` のオフセットは `i*3 + j`。
+        if isinstance(base.ty, PtrType) and isinstance(base.ty.pointee, ArrayType):
+            stride = self._elements_in(base.ty.pointee.element)
+            if stride != 1:
+                off = off * z3.BitVecVal(stride, 64)
         return base, Place(place.cell, place.offset + off, place.origin, place.version)
 
     def op_cir_ptr_stride(self, op: Op, state: State):
@@ -2282,7 +2313,23 @@ class Verifier:
     def op_cir_get_element(self, op: Op, state: State):
         # 添字アクセスの範囲は、読み書きのところで確かめる。
         base, moved = self._strided_place(op, state)
-        state.vals[op.results[0]] = Value(base.ty, moved)
+        result_ty = base.ty
+        if isinstance(base.ty, PtrType) and isinstance(base.ty.pointee, ArrayType):
+            # 次元ごとに添字を確かめる。平らにした記憶域の端だけを見ると、
+            # `int a[2][3]` の `a[0][5]` のように、内側の寸法を越えて隣の行へ
+            # はみ出すアクセスを見逃す。
+            dimension = base.ty.pointee.count
+            raw = self._offset_of(self.value_of(state, op.operands[1]).expr)
+            self.require(
+                state,
+                z3.ULT(raw, z3.BitVecVal(dimension, 64)),
+                "out-of-bounds",
+                f"`{self.cells[moved.cell].name}` の添字が、この次元の"
+                f"要素数 {dimension} を越えている",
+                op.header.strip(),
+            )
+            result_ty = PtrType(base.ty.pointee.element)
+        state.vals[op.results[0]] = Value(result_ty, moved)
         return None
 
     def op_cir_copy(self, op: Op, state: State):
@@ -2321,6 +2368,48 @@ class Verifier:
         state.init[target.expr.cell] = z3.K(IDX, z3.BoolVal(True))
         for member in self.with_members({target.expr.cell}) - {target.expr.cell}:
             state.init[member] = z3.K(IDX, z3.BoolVal(True))
+        return None
+
+    def op_cir_libc_memset(self, op: Op, state: State):
+        """記憶域をひとつのバイトで埋める。
+
+        `new T()` のような値初期化は、`cir.libc.memset` で 0 を書く形で現れる。
+        0 で埋めたなら中身が分かるので、そのまま 0 を入れる。ほかの値なら
+        要素の幅と一致しないことがあるので、中身を未知にして初期化済みとだけ
+        記録する（安全側）。
+        """
+        m = re.search(
+            r"cir\.libc\.memset\s+(%[\w.]+)\s+bytes\s+at\s+(%[\w.]+)"
+            r"(?:\s+align\(\d+\))?\s+to\s+(%[\w.]+)",
+            op.header,
+        )
+        if m is None:
+            raise UnsupportedConstruct(f"読み取れない memset: {op.header.strip()}")
+        target = self.value_of(state, m.group(2))
+        if not isinstance(target.expr, Place) or target.expr.is_null:
+            raise UnsupportedConstruct("memset の書き込み先がオブジェクトを指していない")
+        self.check_access(state, target.expr, op, "書き込み", writing=True)
+
+        filler = self.value_of(state, m.group(3))
+        zeroed = (
+            isinstance(filler.expr, z3.BitVecNumRef) and filler.expr.as_long() == 0
+        )
+        cell = target.expr.cell
+        if cell in state.data:
+            range_sort = state.data[cell].range()
+            if zeroed:
+                state.data[cell] = z3.K(IDX, z3.BitVecVal(0, range_sort.size()))
+            else:
+                name = self.cells[cell].name if cell in self.cells else str(cell)
+                state.data[cell] = z3.Array(
+                    self.fresh(f"mem.{name}"), IDX, range_sort
+                )
+        for member in self.with_members({cell}):
+            state.init[member] = z3.K(IDX, z3.BoolVal(True))
+            if zeroed and member in state.data:
+                state.data[member] = z3.K(
+                    IDX, z3.BitVecVal(0, state.data[member].range().size())
+                )
         return None
 
     def _constant_initialiser(self, source: Value) -> list[int] | None:
@@ -3318,6 +3407,40 @@ class Verifier:
 
     # ---- 関数呼び出し ----------------------------------------------------
 
+    @staticmethod
+    def _call_arg_notes(header: str) -> list[str]:
+        """呼び出しの型注釈を、引数ごとに切り出す。
+
+        ClangIR は引数の型に `llvm.nonnull` や `llvm.dereferenceable` を付ける。
+        参照引数と、非 static メンバ関数の `this` がこれにあたる。どちらも
+        参照外しできる場所を指していることが呼び出し側の義務である。
+        """
+        head = header.strip()
+        start = head.find(" : (")
+        if start < 0:
+            return []
+        i = start + len(" : (")
+        depth = 0
+        notes: list[str] = []
+        current: list[str] = []
+        while i < len(head):
+            ch = head[i]
+            if ch in "<({[":
+                depth += 1
+            elif ch in ">)}]":
+                if depth == 0:
+                    notes.append("".join(current))
+                    break
+                depth -= 1
+            elif ch == "," and depth == 0:
+                notes.append("".join(current))
+                current = []
+                i += 1
+                continue
+            current.append(ch)
+            i += 1
+        return [note.strip() for note in notes if note.strip()]
+
     def op_cir_call(self, op: Op, state: State):
         m = re.search(r'cir\.call\s+@("[^"]*"|[\w.$]+)\(', op.header)
         if m is not None:
@@ -3344,6 +3467,18 @@ class Verifier:
 
         args = [self.value_of(state, name) for name in operands]
         self._record_call_site(state, symbol, args)
+
+        # 参照外しできる場所を渡しているか。非 static メンバ関数の `this` と
+        # 参照引数には、ClangIR が `llvm.nonnull` を付ける。これを見ないと、
+        # null や解放済みのオブジェクトに対するメンバ関数の呼び出しが素通りする。
+        # メンバに直に触れば捕まるのに、関数を1枚はさむと消える、という食い違いに
+        # なっていた。
+        for index, note in enumerate(self._call_arg_notes(op.header)):
+            if "llvm.nonnull" not in note or index >= len(args):
+                continue
+            target = args[index].expr
+            if isinstance(target, Place):
+                self.check_access(state, target, op, "受け渡し（呼び出し先が参照外しする引数）")
 
         callee = self.module.funcs.get(symbol)
         # スレッドへ渡した記憶域を覚えておく。thread_args は検証器側に持つので、
@@ -4342,7 +4477,8 @@ class Verifier:
             return None
         pointee = ptr_ty.pointee
         if isinstance(pointee, ArrayType):
-            cell = self.new_cell(wanted, pointee.element, pointee.count, external=parent.external)
+            element, count = self._flatten_array(pointee)
+            cell = self.new_cell(wanted, element, count, external=parent.external)
         else:
             cell = self.new_cell(wanted, pointee, 1, external=parent.external)
         self.member_cells[(place.cell, index)] = cell
