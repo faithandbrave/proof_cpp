@@ -53,7 +53,7 @@ Function calls are not inlined; they are replaced by the callee's contract.
 - The callee's `ensures` may be assumed at the call site
 
 Each function is thus verified independently, while the chain of obligations guarantees that only values in the valid range flow through the program as a whole.
-In `examples/05-contract/pipeline.cpp`, only `report` — which does not forward the preconditions of `percentage` — fails.
+In [`examples/05-contract/pipeline.cpp`](examples/05-contract/pipeline.cpp), only `report` — which does not forward the preconditions of `percentage` — fails.
 
 ```
 ── function report ──
@@ -77,7 +77,7 @@ fn set_to (p : int*) (v : int) -> void {
 }
 ```
 
-In `examples/05-contract/frame.cpp` both sides are proved: the one that was written, and the one that was not.
+In [`examples/05-contract/frame.cpp`](examples/05-contract/frame.cpp) both sides are proved: the one that was written, and the one that was not.
 
 ```cpp
 int use_written()       // → result ≡ 42 is proved
@@ -153,7 +153,7 @@ Nothing can be assumed about values that come from user input or from a file.
 The return value of a function without a body (an external declaration) is treated as *any* value the type admits: 0 to 255 for `unsigned char`, `INT_MIN` to `INT_MAX` for `int`.
 
 What gets proved, then, is not a property of the input itself but the fact that the received value is validated before use.
-See `examples/05-contract/input_validation.cpp`.
+See [`examples/05-contract/input_validation.cpp`](examples/05-contract/input_validation.cpp).
 
 ```cpp
 int apply_checked(int value)        // clamp before passing it on → proved
@@ -208,7 +208,7 @@ Only when every loop in a function has a measure and all of them are proved does
 ```
 
 For a loop that does not terminate, which of the two obligations fails tells the cause apart.
-In `examples/02-loop/termination.cpp`, `forgot_to_advance` never advances `i`, so the measure does not fall; `countdown_by_two` subtracts two at a time and steps over zero, so the lower bound fails.
+In [`examples/02-loop/termination.cpp`](examples/02-loop/termination.cpp), `forgot_to_advance` never advances `i`, so the measure does not fall; `countdown_by_two` subtracts two at a time and steps over zero, so the lower bound fails.
 
 ```
   [counterexample] termination (the measure decreases)
@@ -256,7 +256,7 @@ $ ./verify examples/04-pointer/lifetime.cpp --all
 ```
 
 A pointer parameter is treated as something the caller may pass null for.
-Paths are split between pointing at valid storage and being null, so `deref` in `examples/04-pointer/pointer.cpp` is refuted.
+Paths are split between pointing at valid storage and being null, so `deref` in [`examples/04-pointer/pointer.cpp`](examples/04-pointer/pointer.cpp) is refuted.
 
 ```
   [counterexample] undefined behaviour: dereference of a null pointer
@@ -348,7 +348,7 @@ Starvation itself -- that every thread eventually proceeds -- can be neither pro
 It is a liveness property whose counterexample is an infinite execution, and establishing it needs model checking under a fairness assumption.
 What is caught is the structure that invites it.
 
-In `examples/06-concurrency/mutex.cpp`, `order_ab` and `order_ba` are each correct on their own; only together do they show that a deadlock is possible.
+In [`examples/06-concurrency/mutex.cpp`](examples/06-concurrency/mutex.cpp), `order_ab` and `order_ba` are each correct on their own; only together do they show that a deadlock is possible.
 
 ```
 ── function early_return ──
@@ -497,7 +497,7 @@ Freed storage is treated as storage whose lifetime has ended, so the lifetime ch
 ## How the C++ standard library is treated
 
 Standard library functions carry no annotations.
-Their bodies are not part of what gets verified, but the standard defines their behaviour, so the prover holds those definitions as contracts (`cirproof/stdlib.py`).
+Their bodies are not part of what gets verified, but the standard defines their behaviour, so the prover holds those definitions as contracts ([`cirproof/stdlib.py`](cirproof/stdlib.py)).
 Matching is done on the mangled name by substring, which absorbs the spelling differences between implementations (libc++'s `std::__1`, ABI tags).
 
 | Subject | Contract |
@@ -520,7 +520,7 @@ Matching is done on the mangled name by substring, which absorbs the spelling di
 | `operator new (nothrow)` | Returns null on failure rather than throwing |
 
 This turns "RAII is safer than doing it by hand" into a proof.
-The two functions below, from `examples/08-stdlib/lock_guard.cpp`, have the same shape and different outcomes.
+The two functions below, from [`examples/08-stdlib/lock_guard.cpp`](examples/08-stdlib/lock_guard.cpp), have the same shape and different outcomes.
 
 ```cpp
 void guarded_early_return(int x)        // → proved
@@ -544,7 +544,7 @@ void manual_early_return(int x)         // → counterexample: x = -1
 ```
 
 `new` and `delete` go through the same mechanism.
-In `examples/08-stdlib/new_delete.cpp`, a forgotten release, a double delete and an access after the release each come back as a counterexample.
+In [`examples/08-stdlib/new_delete.cpp`](examples/08-stdlib/new_delete.cpp), a forgotten release, a double delete and an access after the release each come back as a counterexample.
 
 Destructor calls appear in ClangIR as `cir.cleanup.scope`, so symbolic execution can follow the fact that destruction happens along every path.
 
@@ -690,7 +690,7 @@ Where a name has several overloads, they are told apart in this order.
 | Argument types | `(v : double) (digits : int)` against `(v : int) (digits : int)` |
 
 Where none of these settles it, the mangled name can be written directly
-(`fn _ZN3geo8clamp_toEii … { … }`). See `examples/22-names/`.
+(`fn _ZN3geo8clamp_toEii … { … }`). See [`examples/22-names/`](examples/22-names/).
 
 #### The clauses
 
@@ -740,7 +740,7 @@ For pointers, `p ≢ nullptr` and `*p` can be written.
 ### In the C++ source (pre / post)
 
 Clang does not implement the C++26 contracts proposal, P2900R14 ("No" in `clang/www/cxx_status.html`).
-As a stand-in, `include/proof_cpp_contract.h` expands `pre` / `post`, written the same way, into `annotate` attributes.
+As a stand-in, [`include/proof_cpp_contract.h`](include/proof_cpp_contract.h) expands `pre` / `post`, written the same way, into `annotate` attributes.
 The contracts survive into ClangIR as `#cir.annotation<"pre:...">`, where the verifier reads them.
 
 ```cpp
@@ -776,7 +776,7 @@ endianness         : little
 
 ### The C++ standard
 
-Depending on `--std`, the prover switches which operations are undefined behaviour under which conditions (`LanguageModel` in `cirproof/target.py`).
+Depending on `--std`, the prover switches which operations are undefined behaviour under which conditions (`LanguageModel` in [`cirproof/target.py`](cirproof/target.py)).
 
 | Subject | Rule |
 |---------|------|
@@ -802,7 +802,7 @@ Depending on `--std`, the prover switches which operations are undefined behavio
 | Access to shared data without its lock | A data race |
 
 Differences between language versions do show up in the results.
-`examples/shift.cpp` produces two counterexamples under C++17 — the left shift of a negative value and its overflow — but is proved under C++20.
+[[`examples/01-integer/shift.cpp`](examples/01-integer/shift.cpp)](examples/01-integer/shift.cpp) produces two counterexamples under C++17 — the left shift of a negative value and its overflow — but is proved under C++20.
 
 ## The examples
 
@@ -813,143 +813,155 @@ Their comments are written in both Japanese and English.
 
 | Example | Subject | Result |
 |---------|---------|--------|
-| `add.cpp` | Integer addition | Proved with preconditions; without them, a counterexample for overflow |
-| `abs.cpp` | Absolute value | Shows that `intMin < x` is required |
-| `max2.cpp` | Maximum of two values | Proves a postcondition containing a conditional operator |
-| `divide.cpp` | Integer division | Shows that both division by zero and `intMin / -1` must be excluded |
-| `add_short.cpp` | Adding two `short`s | Proved without preconditions, thanks to integer promotion |
-| `midpoint.cpp` | Midpoint in a binary search | The naive version is refuted; `lo + (hi - lo) / 2` is proved |
-| `shift.cpp` | Left shift | The result depends on the language version |
-| `undefined_behavior.cpp` | No contracts | Checks undefined behaviour only, and reports counterexamples |
+| [`add.cpp`](examples/01-integer/add.cpp) / [`add.proof`](examples/01-integer/add.proof) | Integer addition | Proved with preconditions; without them, a counterexample for overflow |
+| [`abs.cpp`](examples/01-integer/abs.cpp) / [`abs.proof`](examples/01-integer/abs.proof) | Absolute value | Shows that `intMin < x` is required |
+| [`max2.cpp`](examples/01-integer/max2.cpp) / [`max2.proof`](examples/01-integer/max2.proof) | Maximum of two values | Proves a postcondition containing a conditional operator |
+| [`divide.cpp`](examples/01-integer/divide.cpp) / [`divide.proof`](examples/01-integer/divide.proof) | Integer division | Shows that both division by zero and `intMin / -1` must be excluded |
+| [`add_short.cpp`](examples/01-integer/add_short.cpp) / [`add_short.proof`](examples/01-integer/add_short.proof) | Adding two `short`s | Proved without preconditions, thanks to integer promotion |
+| [`midpoint.cpp`](examples/01-integer/midpoint.cpp) / [`midpoint.proof`](examples/01-integer/midpoint.proof) | Midpoint in a binary search | The naive version is refuted; `lo + (hi - lo) / 2` is proved |
+| [`shift.cpp`](examples/01-integer/shift.cpp) / [`shift.proof`](examples/01-integer/shift.proof) | Left shift | The result depends on the language version |
+| [`undefined_behavior.cpp`](examples/01-integer/undefined_behavior.cpp) | No contracts | Checks undefined behaviour only, and reports counterexamples |
 
 ### 02-loop
 
 | Example | Subject | Result |
 |---------|---------|--------|
-| `sum_to.cpp` | A summation loop | Proves the postcondition from a loop invariant, and termination too |
-| `termination.cpp` | Termination | Detects a measure that does not fall, and one that breaks the lower bound |
+| [`sum_to.cpp`](examples/02-loop/sum_to.cpp) / [`sum_to.proof`](examples/02-loop/sum_to.proof) | A summation loop | Proves the postcondition from a loop invariant, and termination too |
+| [`termination.cpp`](examples/02-loop/termination.cpp) / [`termination.proof`](examples/02-loop/termination.proof) | Termination | Detects a measure that does not fall, and one that breaks the lower bound |
 
 ### 03-array
 
 | Example | Subject | Result |
 |---------|---------|--------|
-| `at.cpp` | Subscripting and aggregate initialisation | Checks out-of-bounds access and indeterminate reads, and follows initialised element values |
+| [`at.cpp`](examples/03-array/at.cpp) / [`at.proof`](examples/03-array/at.proof) | Subscripting and aggregate initialisation | Checks out-of-bounds access and indeterminate reads, and follows initialised element values |
 
 ### 04-pointer
 
 | Example | Subject | Result |
 |---------|---------|--------|
-| `lifetime.cpp` | Lifetime | Detects dangling, null and uninitialised pointers |
-| `pointer.cpp` | Pointer parameters | Checked on the assumption that null may be passed |
-| `alias.cpp` | Aliasing | Examines the case where two pointer parameters point at the same object |
+| [`lifetime.cpp`](examples/04-pointer/lifetime.cpp) | Lifetime | Detects dangling, null and uninitialised pointers |
+| [`pointer.cpp`](examples/04-pointer/pointer.cpp) / [`pointer.proof`](examples/04-pointer/pointer.proof) | Pointer parameters | Checked on the assumption that null may be passed |
+| [`alias.cpp`](examples/04-pointer/alias.cpp) / [`alias.proof`](examples/04-pointer/alias.proof) | Aliasing | Examines the case where two pointer parameters point at the same object |
 
 ### 05-contract
 
 | Example | Subject | Result |
 |---------|---------|--------|
-| `contract_in_source.cpp` | In-source contracts | `pre` / `post` read through ClangIR |
-| `pipeline.cpp` | Verification across functions | The caller that fails to forward preconditions is refuted |
-| `frame.cpp` | Frame condition | Shows that knowledge about unmodified storage is preserved |
-| `frame_range.cpp` | A narrowed frame | Values outside the written range stay known across the call |
-| `side_effect.cpp` | Callee side effects | Global values are not relied on across a call without a contract |
-| `input_validation.cpp` | External input | Points out missing validation and makes the trust boundary explicit |
+| [`contract_in_source.cpp`](examples/05-contract/contract_in_source.cpp) | In-source contracts | `pre` / `post` read through ClangIR |
+| [`pipeline.cpp`](examples/05-contract/pipeline.cpp) / [`pipeline.proof`](examples/05-contract/pipeline.proof) | Verification across functions | The caller that fails to forward preconditions is refuted |
+| [`frame.cpp`](examples/05-contract/frame.cpp) / [`frame.proof`](examples/05-contract/frame.proof) | Frame condition | Shows that knowledge about unmodified storage is preserved |
+| [`frame_range.cpp`](examples/05-contract/frame_range.cpp) / [`frame_range.proof`](examples/05-contract/frame_range.proof) | A narrowed frame | Values outside the written range stay known across the call |
+| [`side_effect.cpp`](examples/05-contract/side_effect.cpp) / [`side_effect.proof`](examples/05-contract/side_effect.proof) | Callee side effects | Global values are not relied on across a call without a contract |
+| [`input_validation.cpp`](examples/05-contract/input_validation.cpp) / [`input_validation.proof`](examples/05-contract/input_validation.proof) | External input | Points out missing validation and makes the trust boundary explicit |
 
 ### 06-concurrency
 
 | Example | Subject | Result |
 |---------|---------|--------|
-| `mutex.cpp` | Locks | Forgotten release, double acquisition, stray release, cycle in the order |
-| `data_race.cpp` | Shared data | Whether a `guarded_by` variable is touched without its lock |
-| `unique_lock.cpp` | Tagged construction | A lock merely constructed with `defer_lock` is not mistaken for one held |
-| `recursive.cpp` | Recursive mutexes | Balances the levels, distinct from acquiring a plain mutex twice |
+| [`mutex.cpp`](examples/06-concurrency/mutex.cpp) | Locks | Forgotten release, double acquisition, stray release, cycle in the order |
+| [`data_race.cpp`](examples/06-concurrency/data_race.cpp) | Shared data | Whether a `guarded_by` variable is touched without its lock |
+| [`unique_lock.cpp`](examples/06-concurrency/unique_lock.cpp) | Tagged construction | A lock merely constructed with `defer_lock` is not mistaken for one held |
+| [`recursive.cpp`](examples/06-concurrency/recursive.cpp) | Recursive mutexes | Balances the levels, distinct from acquiring a plain mutex twice |
 
 ### 07-resource
 
 | Example | Subject | Result |
 |---------|---------|--------|
-| `heap.cpp` | Storage | Detects forgotten releases, double frees and access after the release |
-| `thread_and_file.cpp` | Threads and files | A missing join and a missing fclose, through the same mechanism as storage |
+| [`heap.cpp`](examples/07-resource/heap.cpp) | Storage | Detects forgotten releases, double frees and access after the release |
+| [`thread_and_file.cpp`](examples/07-resource/thread_and_file.cpp) | Threads and files | A missing join and a missing fclose, through the same mechanism as storage |
 
 ### 08-stdlib
 
 | Example | Subject | Result |
 |---------|---------|--------|
-| `lock_guard.cpp` | `std::mutex` and RAII | Hand-written `lock` / `unlock` leaks on one path; `lock_guard` does not |
-| `new_delete.cpp` | `new` and `delete` | Detects forgotten releases, double deletes and access after the release |
+| [`lock_guard.cpp`](examples/08-stdlib/lock_guard.cpp) | `std::mutex` and RAII | Hand-written `lock` / `unlock` leaks on one path; `lock_guard` does not |
+| [`new_delete.cpp`](examples/08-stdlib/new_delete.cpp) | `new` and `delete` | Detects forgotten releases, double deletes and access after the release |
 
 ### 09-optional
 
 | Example | Subject | Result |
 |---------|---------|--------|
-| `optional.cpp` | Whether a value is held | Detects a missing check, and a check the wrong way round |
-| `construct.cpp` | Operations that change the state | Follows construction from a value, assignment and `reset` |
+| [`optional.cpp`](examples/09-optional/optional.cpp) | Whether a value is held | Detects a missing check, and a check the wrong way round |
+| [`construct.cpp`](examples/09-optional/construct.cpp) / [`construct.proof`](examples/09-optional/construct.proof) | Operations that change the state | Follows construction from a value, assignment and `reset` |
 
 ### 10-container
 
 | Example | Subject | Result |
 |---------|---------|--------|
-| `vector.cpp` | Subscripting and empty sequences | Detects a missing check, an empty sequence and an off-by-one boundary; proves the form guarded by `empty()` |
+| [`vector.cpp`](examples/10-container/vector.cpp) | Subscripting and empty sequences | Detects a missing check, an empty sequence and an off-by-one boundary; proves the form guarded by `empty()` |
 
 ### 11-recursion
 
 | Example | Subject | Result |
 |---------|---------|--------|
-| `factorial.cpp` | Recursion depth | Detects a measure that does not fall, and one that breaks the lower bound |
+| [`factorial.cpp`](examples/11-recursion/factorial.cpp) / [`factorial.proof`](examples/11-recursion/factorial.proof) | Recursion depth | Detects a measure that does not fall, and one that breaks the lower bound |
 
 ### 20-starvation
 
 | Example | Subject | Result |
 |---------|---------|--------|
-| `holding.cpp` | Waiting under a lock | Catches sleeping, I/O and unbounded loops; the form that moves them outside is proved |
+| [`holding.cpp`](examples/20-starvation/holding.cpp) / [`holding.proof`](examples/20-starvation/holding.proof) | Waiting under a lock | Catches sleeping, I/O and unbounded loops; the form that moves them outside is proved |
+
+### 21-oldvalue
+
+| Example | What it is | Result |
+|---------|-----------|--------|
+| [`relative.cpp`](examples/21-oldvalue/relative.cpp) / [`relative.proof`](examples/21-oldvalue/relative.proof) | Relative postconditions | `old` names the value at entry, proving an increment, an accumulation and a swap. A swap that reads after it writes is refuted |
+
+### 22-names
+
+| Example | What it is | Result |
+|---------|-----------|--------|
+| [`overloads.cpp`](examples/22-names/overloads.cpp) / [`overloads.proof`](examples/22-names/overloads.proof) | Namespaces, classes, const, overloads | Arity, argument type and const qualification tell same-named functions apart |
 
 ### 19-switch
 
 | Example | Subject | Result |
 |---------|---------|--------|
-| `dispatch.cpp` | Branching and fallthrough | Keeps the path where no case matches, and follows a case without a break into the next |
+| [`dispatch.cpp`](examples/19-switch/dispatch.cpp) / [`dispatch.proof`](examples/19-switch/dispatch.proof) | Branching and fallthrough | Keeps the path where no case matches, and follows a case without a break into the next |
 
 ### 18-cmemory
 
 | Example | Subject | Result |
 |---------|---------|--------|
-| `malloc.cpp` | Returning null | Catches unchecked use, a leak on one path, and release with `delete` |
+| [`malloc.cpp`](examples/18-cmemory/malloc.cpp) / [`malloc.proof`](examples/18-cmemory/malloc.proof) | Returning null | Catches unchecked use, a leak on one path, and release with `delete` |
 
 ### 17-buffer
 
 | Example | Subject | Result |
 |---------|---------|--------|
-| `bounds.cpp` | Bounds | Subscript range and off-by-one, against a declared `size` |
+| [`bounds.cpp`](examples/17-buffer/bounds.cpp) / [`bounds.proof`](examples/17-buffer/bounds.proof) | Bounds | Subscript range and off-by-one, against a declared `size` |
 
 ### 16-struct
 
 | Example | Subject | Result |
 |---------|---------|--------|
-| `member.cpp` | Member-by-member tracking | Catches a partly initialised struct, and returning a pointer to a member |
+| [`member.cpp`](examples/16-struct/member.cpp) / [`member.proof`](examples/16-struct/member.proof) | Member-by-member tracking | Catches a partly initialised struct, and returning a pointer to a member |
 
 ### 15-exception
 
 | Example | Subject | Result |
 |---------|---------|--------|
-| `noexcept.cpp` | Exception propagation | Catches paths where `value()` or `at()` throws out of a function declared not to throw |
+| [`noexcept.cpp`](examples/15-exception/noexcept.cpp) / [`noexcept.proof`](examples/15-exception/noexcept.proof) | Exception propagation | Catches paths where `value()` or `at()` throws out of a function declared not to throw |
 
 ### 14-float
 
 | Example | Subject | Result |
 |---------|---------|--------|
-| `nan.cpp` | NaN and infinity | Catches 0 / 0 and ∞ − ∞; narrowing the inputs proves the result is not a NaN |
-| `to_int.cpp` | Conversion to an integer | Catches NaN, infinity and out-of-range; the guarded form is proved |
+| [`nan.cpp`](examples/14-float/nan.cpp) / [`nan.proof`](examples/14-float/nan.proof) | NaN and infinity | Catches 0 / 0 and ∞ − ∞; narrowing the inputs proves the result is not a NaN |
+| [`to_int.cpp`](examples/14-float/to_int.cpp) / [`to_int.proof`](examples/14-float/to_int.proof) | Conversion to an integer | Catches NaN, infinity and out-of-range; the guarded form is proved |
 
 ### 13-invalidation
 
 | Example | Subject | Result |
 |---------|---------|--------|
-| `reference.cpp` | Reference validity | Catches a reference used across a modification of the sequence |
+| [`reference.cpp`](examples/13-invalidation/reference.cpp) / [`reference.proof`](examples/13-invalidation/reference.proof) | Reference validity | Catches a reference used across a modification of the sequence |
 
 ### 12-undefined
 
 | Example | Subject | Result |
 |---------|---------|--------|
-| `patterns.cpp` | Undefined behaviour, a catalogue | Integer arithmetic, storage, pointers and lifetime, dynamic storage and control flow, caught in one file |
+| [`patterns.cpp`](examples/12-undefined/patterns.cpp) | Undefined behaviour, a catalogue | Integer arithmetic, storage, pointers and lifetime, dynamic storage and control flow, caught in one file |
 
 Tests:
 
@@ -1061,12 +1073,12 @@ On encountering one of these the tool prints `[unsupported]` or `[not verified]`
 
 | File | Role |
 |------|------|
-| `cirproof/parse.py` | Reads the textual form of ClangIR: builds a tree from nested regions and picks up the contracts in `#cir.annotation` |
-| `cirproof/cirtypes.py` | CIR types, keeping signedness and bit width |
-| `cirproof/target.py` | Knowledge of the target environment and of the C++ standard |
-| `cirproof/spec.py` | Parsing of specification files and in-source contracts |
-| `cirproof/symexec.py` | Symbolic execution and generation of verification conditions |
-| `cirproof/driver.py` | Invoking Clang, discharging conditions with Z3, reporting |
+| [`cirproof/parse.py`](cirproof/parse.py) | Reads the textual form of ClangIR: builds a tree from nested regions and picks up the contracts in `#cir.annotation` |
+| [`cirproof/cirtypes.py`](cirproof/cirtypes.py) | CIR types, keeping signedness and bit width |
+| [`cirproof/target.py`](cirproof/target.py) | Knowledge of the target environment and of the C++ standard |
+| [`cirproof/spec.py`](cirproof/spec.py) | Parsing of specification files and in-source contracts |
+| [`cirproof/symexec.py`](cirproof/symexec.py) | Symbolic execution and generation of verification conditions |
+| [`cirproof/driver.py`](cirproof/driver.py) | Invoking Clang, discharging conditions with Z3, reporting |
 
 ### How verification conditions are built
 

@@ -54,7 +54,7 @@ C++ ソース ──clang -fclangir──▶ ClangIR ──[ proof_cpp ]──�
 - 呼び出し先の `ensures` は、呼び出し側では仮定として使える
 
 こうすると、各関数を独立に検証しながら、連鎖によってプログラム全体で「有効な範囲の値しか流れない」ことが保証される。
-`examples/05-contract/pipeline.cpp` では、`percentage` の事前条件を転送していない `report` だけが落ちる。
+[`examples/05-contract/pipeline.cpp`](examples/05-contract/pipeline.cpp) では、`percentage` の事前条件を転送していない `report` だけが落ちる。
 
 ```
 ── 関数 report ──
@@ -78,7 +78,7 @@ fn set_to (p : int*) (v : int) -> void {
 }
 ```
 
-`examples/05-contract/frame.cpp` では、書き換えた側と書き換えていない側のどちらも証明できる。
+[`examples/05-contract/frame.cpp`](examples/05-contract/frame.cpp) では、書き換えた側と書き換えていない側のどちらも証明できる。
 
 ```cpp
 int use_written()       // → result ≡ 42 を証明できる
@@ -157,7 +157,7 @@ int after_bump()      // → result ≡ 1 を証明できる
 `unsigned char` なら 0 から 255、`int` なら `INT_MIN` から `INT_MAX` である。
 
 そのうえで証明するのは、入力の値そのものではなく、受け取った値を検証してから使っていることのほうである。
-`examples/05-contract/input_validation.cpp` を参照。
+[`examples/05-contract/input_validation.cpp`](examples/05-contract/input_validation.cpp) を参照。
 
 ```cpp
 int apply_checked(int value)        // 丸めてから渡す → 証明できる
@@ -212,7 +212,7 @@ fn sum_to (n : int) -> int {
 ```
 
 止まらないループは、どちらの義務が破れたかで原因が分かれる。
-`examples/02-loop/termination.cpp` の `forgot_to_advance` は `i` を進め忘れているので測度が減らず、`countdown_by_two` は 2 ずつ引いて 0 を跨ぐので下界が破れる。
+[`examples/02-loop/termination.cpp`](examples/02-loop/termination.cpp) の `forgot_to_advance` は `i` を進め忘れているので測度が減らず、`countdown_by_two` は 2 ずつ引いて 0 を跨ぐので下界が破れる。
 
 ```
   [反例] 停止性（測度の減少）
@@ -262,7 +262,7 @@ $ ./verify examples/04-pointer/lifetime.cpp --all
 ```
 
 ポインタ引数は、呼び出し元が null を渡しうるものとして扱う。
-有効な記憶域を指す場合と null の場合に分けて検査するので、`examples/04-pointer/pointer.cpp` の `deref` には反例が出る。
+有効な記憶域を指す場合と null の場合に分けて検査するので、[`examples/04-pointer/pointer.cpp`](examples/04-pointer/pointer.cpp) の `deref` には反例が出る。
 
 ```
   [反例] 未定義動作: null ポインタの参照外し
@@ -359,7 +359,7 @@ unsigned shared_counter guarded_by(m);
 扱うには公平性の仮定を置いたモデル検査が要る。
 ここで捉えているのは、それを招く構造のほうである。
 
-`examples/06-concurrency/mutex.cpp` の `order_ab` と `order_ba` は、それぞれ単体では正しい。
+[`examples/06-concurrency/mutex.cpp`](examples/06-concurrency/mutex.cpp) の `order_ab` と `order_ba` は、それぞれ単体では正しい。
 2つを合わせて初めてデッドロックしうることが分かる。
 
 ```
@@ -516,7 +516,7 @@ void free_int(int* p) frees(p);
 ## C++ 標準ライブラリの扱い
 
 標準ライブラリの関数には注釈を書かない。
-本体が検証の対象に入らないかわりに、規格が動作を定めているので、その規定を契約として証明器が持っている（`cirproof/stdlib.py`）。
+本体が検証の対象に入らないかわりに、規格が動作を定めているので、その規定を契約として証明器が持っている（[`cirproof/stdlib.py`](cirproof/stdlib.py)）。
 マングル名で照合するため、実装ごとの綴りの違い（libc++ の `std::__1` や ABI タグ）は部分一致で吸収する。
 
 | 対象 | 契約 |
@@ -539,7 +539,7 @@ void free_int(int* p) frees(p);
 | `operator new (nothrow)` | 失敗すると null を返す（例外は投げない） |
 
 これにより、RAII を使うと手書きより安全だということが証明の形で出る。
-`examples/08-stdlib/lock_guard.cpp` の次の2つは、同じ構造で結果が分かれる。
+[`examples/08-stdlib/lock_guard.cpp`](examples/08-stdlib/lock_guard.cpp) の次の2つは、同じ構造で結果が分かれる。
 
 ```cpp
 void guarded_early_return(int x)        // → 証明できた
@@ -563,7 +563,7 @@ void manual_early_return(int x)         // → 反例: x = -1
 ```
 
 `new` と `delete` も同じ機構で扱う。
-`examples/08-stdlib/new_delete.cpp` では、解放忘れ・二重解放・解放後のアクセスがそれぞれ反例として出る。
+[`examples/08-stdlib/new_delete.cpp`](examples/08-stdlib/new_delete.cpp) では、解放忘れ・二重解放・解放後のアクセスがそれぞれ反例として出る。
 
 デストラクタの呼び出しは ClangIR に `cir.cleanup.scope` として現れるので、どの経路を通っても破棄が走ることを、記号実行がそのまま追える。
 
@@ -712,7 +712,7 @@ fn Counter::value (this : Counter*) const -> int {
 | 引数の型 | `(v : double) (digits : int)` と `(v : int) (digits : int)` |
 
 どれでも決まらないときは、マングル名をそのまま書ける（`fn _ZN3geo8clamp_toEii … { … }`）。
-例は `examples/22-names/` にある。
+例は [`examples/22-names/`](examples/22-names/) にある。
 
 #### 節の一覧
 
@@ -764,7 +764,7 @@ AnTT には `≥` と `>` がなく、`b ≤ a` と書くのが流儀である�
 ### C++ ソースに書く (pre / post)
 
 C++26 の契約プログラミング (P2900R14) は Clang が未実装である(`clang/www/cxx_status.html` で "No")。
-そこで `include/proof_cpp_contract.h` が、同じ書き味の `pre` / `post` を `annotate` 属性へ展開する。
+そこで [`include/proof_cpp_contract.h`](include/proof_cpp_contract.h) が、同じ書き味の `pre` / `post` を `annotate` 属性へ展開する。
 契約は ClangIR に `#cir.annotation<"pre:...">` として残り、検証器がそれを読む。
 
 ```cpp
@@ -800,7 +800,7 @@ size_t の幅        : 64 bit
 
 ### C++ 言語仕様
 
-`--std` に応じて、どの演算がどの条件で未定義動作になるかを切り替える(`cirproof/target.py` の `LanguageModel`)。
+`--std` に応じて、どの演算がどの条件で未定義動作になるかを切り替える([`cirproof/target.py`](cirproof/target.py) の `LanguageModel`)。
 
 | 対象 | 規則 |
 |------|------|
@@ -826,7 +826,7 @@ size_t の幅        : 64 bit
 | ロックを持たない共有データへのアクセス | データ競合 |
 
 言語バージョンによる差は実際に結果へ出る。
-`examples/shift.cpp` は C++17 では負値の左シフトと桁あふれの2件で反例が出るが、C++20 では証明できる。
+[[`examples/01-integer/shift.cpp`](examples/01-integer/shift.cpp)](examples/01-integer/shift.cpp) は C++17 では負値の左シフトと桁あふれの2件で反例が出るが、C++20 では証明できる。
 
 ## 例の一覧
 
@@ -837,143 +837,155 @@ size_t の幅        : 64 bit
 
 | 例 | 内容 | 結果 |
 |----|------|------|
-| `add.cpp` | 整数加算 | 事前条件つきで証明できる。無ければオーバーフローの反例 |
-| `abs.cpp` | 絶対値 | `intMin < x` が要ることを示す |
-| `max2.cpp` | 2値の最大 | 条件演算子を含む事後条件を証明 |
-| `divide.cpp` | 整数除算 | 0 除算と `intMin / -1` の両方が要ることを示す |
-| `add_short.cpp` | `short` 同士の加算 | 整数昇格により事前条件なしで証明できる |
-| `midpoint.cpp` | 二分探索の中点 | 素朴な実装は反例、`lo + (hi - lo) / 2` は証明できる |
-| `shift.cpp` | 左シフト | 言語バージョンで結果が変わる |
-| `undefined_behavior.cpp` | 契約なし | 未定義動作だけを検査して反例を出す |
+| [`add.cpp`](examples/01-integer/add.cpp) / [`add.proof`](examples/01-integer/add.proof) | 整数加算 | 事前条件つきで証明できる。無ければオーバーフローの反例 |
+| [`abs.cpp`](examples/01-integer/abs.cpp) / [`abs.proof`](examples/01-integer/abs.proof) | 絶対値 | `intMin < x` が要ることを示す |
+| [`max2.cpp`](examples/01-integer/max2.cpp) / [`max2.proof`](examples/01-integer/max2.proof) | 2値の最大 | 条件演算子を含む事後条件を証明 |
+| [`divide.cpp`](examples/01-integer/divide.cpp) / [`divide.proof`](examples/01-integer/divide.proof) | 整数除算 | 0 除算と `intMin / -1` の両方が要ることを示す |
+| [`add_short.cpp`](examples/01-integer/add_short.cpp) / [`add_short.proof`](examples/01-integer/add_short.proof) | `short` 同士の加算 | 整数昇格により事前条件なしで証明できる |
+| [`midpoint.cpp`](examples/01-integer/midpoint.cpp) / [`midpoint.proof`](examples/01-integer/midpoint.proof) | 二分探索の中点 | 素朴な実装は反例、`lo + (hi - lo) / 2` は証明できる |
+| [`shift.cpp`](examples/01-integer/shift.cpp) / [`shift.proof`](examples/01-integer/shift.proof) | 左シフト | 言語バージョンで結果が変わる |
+| [`undefined_behavior.cpp`](examples/01-integer/undefined_behavior.cpp) | 契約なし | 未定義動作だけを検査して反例を出す |
 
 ### 02-loop — ループ
 
 | 例 | 内容 | 結果 |
 |----|------|------|
-| `sum_to.cpp` | 総和 | ループ不変条件から事後条件を証明し、停止性も示す |
-| `termination.cpp` | 停止性 | 測度が減らない場合と、下界を割る場合を検出 |
+| [`sum_to.cpp`](examples/02-loop/sum_to.cpp) / [`sum_to.proof`](examples/02-loop/sum_to.proof) | 総和 | ループ不変条件から事後条件を証明し、停止性も示す |
+| [`termination.cpp`](examples/02-loop/termination.cpp) / [`termination.proof`](examples/02-loop/termination.proof) | 停止性 | 測度が減らない場合と、下界を割る場合を検出 |
 
 ### 03-array — 配列
 
 | 例 | 内容 | 結果 |
 |----|------|------|
-| `at.cpp` | 添字アクセスと集成体初期化 | 範囲外アクセス・不定値の読み出しを検査し、初期化した要素の値も追う |
+| [`at.cpp`](examples/03-array/at.cpp) / [`at.proof`](examples/03-array/at.proof) | 添字アクセスと集成体初期化 | 範囲外アクセス・不定値の読み出しを検査し、初期化した要素の値も追う |
 
 ### 04-pointer — ポインタと寿命
 
 | 例 | 内容 | 結果 |
 |----|------|------|
-| `lifetime.cpp` | 寿命 | ダングリングポインタ・null・未初期化ポインタを検出 |
-| `pointer.cpp` | ポインタ引数 | null を渡されうることを前提に検査する |
-| `alias.cpp` | 別名 | 2つのポインタ引数が同じオブジェクトを指す場合を調べる |
+| [`lifetime.cpp`](examples/04-pointer/lifetime.cpp) | 寿命 | ダングリングポインタ・null・未初期化ポインタを検出 |
+| [`pointer.cpp`](examples/04-pointer/pointer.cpp) / [`pointer.proof`](examples/04-pointer/pointer.proof) | ポインタ引数 | null を渡されうることを前提に検査する |
+| [`alias.cpp`](examples/04-pointer/alias.cpp) / [`alias.proof`](examples/04-pointer/alias.proof) | 別名 | 2つのポインタ引数が同じオブジェクトを指す場合を調べる |
 
 ### 05-contract — 契約と関数をまたぐ検証
 
 | 例 | 内容 | 結果 |
 |----|------|------|
-| `contract_in_source.cpp` | ソース内契約 | `pre` / `post` を ClangIR 経由で読む |
-| `pipeline.cpp` | 関数をまたぐ検証 | 事前条件を転送しない呼び出し側が落ちる |
-| `frame.cpp` | フレーム条件 | 書き換えない記憶域の知識が保たれることを示す |
-| `frame_range.cpp` | 範囲を限ったフレーム条件 | 配列の一部だけを埋める関数のあとでも、範囲外の値が分かる |
-| `side_effect.cpp` | 呼び出し先の副作用 | 契約の無い関数の後はグローバル変数の値を当てにしない |
-| `input_validation.cpp` | 外部入力 | 検証漏れを反例で指摘し、信頼境界を明示する |
+| [`contract_in_source.cpp`](examples/05-contract/contract_in_source.cpp) | ソース内契約 | `pre` / `post` を ClangIR 経由で読む |
+| [`pipeline.cpp`](examples/05-contract/pipeline.cpp) / [`pipeline.proof`](examples/05-contract/pipeline.proof) | 関数をまたぐ検証 | 事前条件を転送しない呼び出し側が落ちる |
+| [`frame.cpp`](examples/05-contract/frame.cpp) / [`frame.proof`](examples/05-contract/frame.proof) | フレーム条件 | 書き換えない記憶域の知識が保たれることを示す |
+| [`frame_range.cpp`](examples/05-contract/frame_range.cpp) / [`frame_range.proof`](examples/05-contract/frame_range.proof) | 範囲を限ったフレーム条件 | 配列の一部だけを埋める関数のあとでも、範囲外の値が分かる |
+| [`side_effect.cpp`](examples/05-contract/side_effect.cpp) / [`side_effect.proof`](examples/05-contract/side_effect.proof) | 呼び出し先の副作用 | 契約の無い関数の後はグローバル変数の値を当てにしない |
+| [`input_validation.cpp`](examples/05-contract/input_validation.cpp) / [`input_validation.proof`](examples/05-contract/input_validation.proof) | 外部入力 | 検証漏れを反例で指摘し、信頼境界を明示する |
 
 ### 06-concurrency — 並行性
 
 | 例 | 内容 | 結果 |
 |----|------|------|
-| `mutex.cpp` | ロック | 解放忘れ・二重取得・不正な解放・取得順序の循環 |
-| `data_race.cpp` | 共有データ | `guarded_by` の変数に、ロックを持たずに触っていないか |
-| `unique_lock.cpp` | タグ付き構築 | `defer_lock` で構築しただけの状態を、取得済みと取り違えない |
-| `recursive.cpp` | 再帰ミューテックス | 段数の釣り合いを見る。ふつうのミューテックスの二重取得とは区別する |
+| [`mutex.cpp`](examples/06-concurrency/mutex.cpp) | ロック | 解放忘れ・二重取得・不正な解放・取得順序の循環 |
+| [`data_race.cpp`](examples/06-concurrency/data_race.cpp) | 共有データ | `guarded_by` の変数に、ロックを持たずに触っていないか |
+| [`unique_lock.cpp`](examples/06-concurrency/unique_lock.cpp) | タグ付き構築 | `defer_lock` で構築しただけの状態を、取得済みと取り違えない |
+| [`recursive.cpp`](examples/06-concurrency/recursive.cpp) | 再帰ミューテックス | 段数の釣り合いを見る。ふつうのミューテックスの二重取得とは区別する |
 
 ### 07-resource — 資源管理
 
 | 例 | 内容 | 結果 |
 |----|------|------|
-| `heap.cpp` | 記憶域 | 解放忘れ・二重解放・解放後のアクセスを検出 |
-| `thread_and_file.cpp` | スレッドとファイル | `join` 忘れと `fclose` 忘れを、記憶域と同じ機構で検出 |
+| [`heap.cpp`](examples/07-resource/heap.cpp) | 記憶域 | 解放忘れ・二重解放・解放後のアクセスを検出 |
+| [`thread_and_file.cpp`](examples/07-resource/thread_and_file.cpp) | スレッドとファイル | `join` 忘れと `fclose` 忘れを、記憶域と同じ機構で検出 |
 
 ### 08-stdlib — C++ 標準ライブラリ
 
 | 例 | 内容 | 結果 |
 |----|------|------|
-| `lock_guard.cpp` | `std::mutex` と RAII | 手書きの `lock` / `unlock` は経路で漏れ、`lock_guard` は漏れない |
-| `new_delete.cpp` | `new` と `delete` | 解放忘れ・二重解放・解放後のアクセスを検出 |
+| [`lock_guard.cpp`](examples/08-stdlib/lock_guard.cpp) | `std::mutex` と RAII | 手書きの `lock` / `unlock` は経路で漏れ、`lock_guard` は漏れない |
+| [`new_delete.cpp`](examples/08-stdlib/new_delete.cpp) | `new` と `delete` | 解放忘れ・二重解放・解放後のアクセスを検出 |
 
 ### 09-optional — `std::optional`
 
 | 例 | 内容 | 結果 |
 |----|------|------|
-| `optional.cpp` | 値の有無 | 判定を省いた場合と、向きを取り違えた場合を検出 |
-| `construct.cpp` | 状態を変える操作 | 値からの構築・代入・`reset` のあとの状態を追う |
+| [`optional.cpp`](examples/09-optional/optional.cpp) | 値の有無 | 判定を省いた場合と、向きを取り違えた場合を検出 |
+| [`construct.cpp`](examples/09-optional/construct.cpp) / [`construct.proof`](examples/09-optional/construct.proof) | 状態を変える操作 | 値からの構築・代入・`reset` のあとの状態を追う |
 
 ### 10-container — 連続した列
 
 | 例 | 内容 | 結果 |
 |----|------|------|
-| `vector.cpp` | 添字アクセスと空の列 | 判定なし・空の列・境界の取り違えを検出し、`empty()` で確かめた形は証明する |
+| [`vector.cpp`](examples/10-container/vector.cpp) | 添字アクセスと空の列 | 判定なし・空の列・境界の取り違えを検出し、`empty()` で確かめた形は証明する |
 
 ### 11-recursion — 再帰
 
 | 例 | 内容 | 結果 |
 |----|------|------|
-| `factorial.cpp` | 再帰の停止性 | 測度が減らない場合と、下界を割る場合を検出 |
+| [`factorial.cpp`](examples/11-recursion/factorial.cpp) / [`factorial.proof`](examples/11-recursion/factorial.proof) | 再帰の停止性 | 測度が減らない場合と、下界を割る場合を検出 |
 
 ### 20-starvation — 待ち合わせ
 
 | 例 | 内容 | 結果 |
 |----|------|------|
-| `holding.cpp` | ロック保持中の待機 | 眠る・入出力・有界でないループを検出し、ロックの外へ出した形は証明する |
+| [`holding.cpp`](examples/20-starvation/holding.cpp) / [`holding.proof`](examples/20-starvation/holding.proof) | ロック保持中の待機 | 眠る・入出力・有界でないループを検出し、ロックの外へ出した形は証明する |
+
+### 21-oldvalue — 入口の値
+
+| 例 | 内容 | 結果 |
+|----|------|------|
+| [`relative.cpp`](examples/21-oldvalue/relative.cpp) / [`relative.proof`](examples/21-oldvalue/relative.proof) | 相対的な事後条件 | `old` で入口の値を指し、1 増やす・足し込む・入れ替えるを証明する。読んでから書く順を誤った入れ替えは反例 |
+
+### 22-names — 契約を書く相手の指し方
+
+| 例 | 内容 | 結果 |
+|----|------|------|
+| [`overloads.cpp`](examples/22-names/overloads.cpp) / [`overloads.proof`](examples/22-names/overloads.proof) | 名前空間・クラス・const 修飾・オーバーロード | 引数の個数と型、const 修飾で、同じ名前のものを見分ける |
 
 ### 19-switch — switch 文
 
 | 例 | 内容 | 結果 |
 |----|------|------|
-| `dispatch.cpp` | 分岐とフォールスルー | `default` の無い経路を残し、`break` の無い case が次へ続くことを追う |
+| [`dispatch.cpp`](examples/19-switch/dispatch.cpp) / [`dispatch.proof`](examples/19-switch/dispatch.proof) | 分岐とフォールスルー | `default` の無い経路を残し、`break` の無い case が次へ続くことを追う |
 
 ### 18-cmemory — C の確保関数
 
 | 例 | 内容 | 結果 |
 |----|------|------|
-| `malloc.cpp` | null の返却 | 確かめずに使う誤り・経路ごとの解放漏れ・`delete` との取り違えを検出 |
+| [`malloc.cpp`](examples/18-cmemory/malloc.cpp) / [`malloc.proof`](examples/18-cmemory/malloc.proof) | null の返却 | 確かめずに使う誤り・経路ごとの解放漏れ・`delete` との取り違えを検出 |
 
 ### 17-buffer — ポインタで渡された領域
 
 | 例 | 内容 | 結果 |
 |----|------|------|
-| `bounds.cpp` | 境界 | `size` の宣言をもとに、添字の範囲と off-by-one を検出 |
+| [`bounds.cpp`](examples/17-buffer/bounds.cpp) / [`bounds.proof`](examples/17-buffer/bounds.proof) | 境界 | `size` の宣言をもとに、添字の範囲と off-by-one を検出 |
 
 ### 16-struct — 構造体
 
 | 例 | 内容 | 結果 |
 |----|------|------|
-| `member.cpp` | メンバごとの追跡 | 一部だけ初期化した構造体と、メンバへのポインタを返す誤りを検出 |
+| [`member.cpp`](examples/16-struct/member.cpp) / [`member.proof`](examples/16-struct/member.proof) | メンバごとの追跡 | 一部だけ初期化した構造体と、メンバへのポインタを返す誤りを検出 |
 
 ### 15-exception — 例外
 
 | 例 | 内容 | 結果 |
 |----|------|------|
-| `noexcept.cpp` | 例外の伝播 | 投げないと宣言した関数から `value()` / `at()` の例外が出ていく経路を検出 |
+| [`noexcept.cpp`](examples/15-exception/noexcept.cpp) / [`noexcept.proof`](examples/15-exception/noexcept.proof) | 例外の伝播 | 投げないと宣言した関数から `value()` / `at()` の例外が出ていく経路を検出 |
 
 ### 14-float — 浮動小数点数
 
 | 例 | 内容 | 結果 |
 |----|------|------|
-| `nan.cpp` | NaN と無限大 | 0 / 0 や ∞ − ∞ を検出し、入力を絞れば NaN にならないことを証明 |
-| `to_int.cpp` | 整数への変換 | NaN・無限大・範囲外を検出し、確かめた形は証明する |
+| [`nan.cpp`](examples/14-float/nan.cpp) / [`nan.proof`](examples/14-float/nan.proof) | NaN と無限大 | 0 / 0 や ∞ − ∞ を検出し、入力を絞れば NaN にならないことを証明 |
+| [`to_int.cpp`](examples/14-float/to_int.cpp) / [`to_int.proof`](examples/14-float/to_int.proof) | 整数への変換 | NaN・無限大・範囲外を検出し、確かめた形は証明する |
 
 ### 13-invalidation — 参照の無効化
 
 | 例 | 内容 | 結果 |
 |----|------|------|
-| `reference.cpp` | 参照の有効性 | 列の変更をまたいで参照を使っている箇所を検出 |
+| [`reference.cpp`](examples/13-invalidation/reference.cpp) / [`reference.proof`](examples/13-invalidation/reference.proof) | 参照の有効性 | 列の変更をまたいで参照を使っている箇所を検出 |
 
 ### 12-undefined — 未定義動作のパターン集
 
 | 例 | 内容 | 結果 |
 |----|------|------|
-| `patterns.cpp` | 一通りの未定義動作 | 整数演算・記憶域・ポインタと寿命・動的記憶域・制御フローの各パターンを1つのファイルで検出 |
+| [`patterns.cpp`](examples/12-undefined/patterns.cpp) | 一通りの未定義動作 | 整数演算・記憶域・ポインタと寿命・動的記憶域・制御フローの各パターンを1つのファイルで検出 |
 
 テスト:
 
@@ -1090,12 +1102,12 @@ size_t の幅        : 64 bit
 
 | ファイル | 役割 |
 |----------|------|
-| `cirproof/parse.py` | ClangIR のテキスト表現を読む。リージョンの入れ子を木として取り出し、`#cir.annotation` の契約も拾う |
-| `cirproof/cirtypes.py` | CIR の型。符号とビット幅を保持する |
-| `cirproof/target.py` | ターゲット環境と C++ 言語仕様の知識 |
-| `cirproof/spec.py` | 仕様ファイルとソース内契約の構文解析 |
-| `cirproof/symexec.py` | 記号実行と検証条件の生成 |
-| `cirproof/driver.py` | Clang の呼び出し、Z3 での充足可能性判定、報告 |
+| [`cirproof/parse.py`](cirproof/parse.py) | ClangIR のテキスト表現を読む。リージョンの入れ子を木として取り出し、`#cir.annotation` の契約も拾う |
+| [`cirproof/cirtypes.py`](cirproof/cirtypes.py) | CIR の型。符号とビット幅を保持する |
+| [`cirproof/target.py`](cirproof/target.py) | ターゲット環境と C++ 言語仕様の知識 |
+| [`cirproof/spec.py`](cirproof/spec.py) | 仕様ファイルとソース内契約の構文解析 |
+| [`cirproof/symexec.py`](cirproof/symexec.py) | 記号実行と検証条件の生成 |
+| [`cirproof/driver.py`](cirproof/driver.py) | Clang の呼び出し、Z3 での充足可能性判定、報告 |
 
 ### 検証条件の作り方
 
