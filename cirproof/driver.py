@@ -582,6 +582,11 @@ def verify_file(
     extra_args: list[str] | None = None,
     strict_spec: bool = False,
     spec_is_default: bool = False,
+    ignore_kinds: frozenset[str] = frozenset(),
+    baseline: Path | None = None,
+    write_baseline: Path | None = None,
+    fail_on: str = "any",
+    json_out: Path | None = None,
 ) -> int:
     cir_text = emit_cir(source, std, clang, extra_args)
     if show_cir:
@@ -771,6 +776,8 @@ def verify_file(
         for func, fspec in targets
     ]
 
+    known = read_baseline(baseline) if baseline is not None else None
+    report: list[dict] = []
     failures = 0
     facts: dict[str, LockFacts] = {}
     for func, fspec in targets:
@@ -785,6 +792,10 @@ def verify_file(
             type_specs=type_specs,
             check_nan=check_nan,
             show_cir=show_cir,
+            ignore_kinds=ignore_kinds,
+            baseline=known,
+            fail_on=fail_on,
+            report=report,
         )
         failures += bad
         if found is not None:
@@ -804,6 +815,33 @@ def verify_file(
             file=sys.stderr,
         )
         failures += len(unmatched)
+
+    if json_out is not None:
+        json_out.write_text(
+            json.dumps(
+                {
+                    "source": str(source),
+                    "std": std,
+                    "functions": report,
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        print(f"機械で読める結果を書き出した: {json_out}")
+
+    if write_baseline is not None:
+        write_baseline.write_text(
+            "# proof_cpp の基準線。ここに挙げた未証明は、--baseline で失敗に数えない。\n"
+            "# A proof_cpp baseline: what it lists is not counted as a failure\n"
+            "# when passed back with --baseline.\n"
+            + "\n".join(baseline_lines(report))
+            + "\n",
+            encoding="utf-8",
+        )
+        print(f"基準線を書き出した: {write_baseline}")
 
     return 1 if failures else 0
 
@@ -1138,6 +1176,10 @@ def verify_function(
     type_specs: dict[str, spec_mod.TypeSpec] | None = None,
     check_nan: bool = False,
     show_cir: bool = False,
+    ignore_kinds: frozenset[str] = frozenset(),
+    baseline: set[tuple[str, str, str]] | None = None,
+    fail_on: str = "any",
+    report: list[dict] | None = None,
 ) -> tuple[int, LockFacts | None]:
     label = fspec.name if fspec else demangle(func.symbol)
     print(f"── 関数 {label}  [{func.symbol}] " + "─" * max(0, 46 - len(label) - len(func.symbol)))
@@ -1203,6 +1245,8 @@ def verify_function(
     solved: dict[tuple, CheckResult] = {}
     results: list[CheckResult] = []
     for obligation in result.obligations:
+        if obligation.kind in ignore_kinds:
+            continue
         key = (
             obligation.kind,
             obligation.message,
@@ -1304,7 +1348,66 @@ def verify_function(
         acquires=set(result.lock_summary),
         call_sites=list(result.call_sites),
     )
-    return (1 if (refuted or unknown or result.gaps) else 0), facts
+
+    if report is not None:
+        report.append(
+            {
+                "function": label,
+                "symbol": func.symbol,
+                "proved": len(proved),
+                "refuted": len(refuted),
+                "unknown": len(unknown),
+                "gaps": list(result.gaps),
+                "obligations": [
+                    {
+                        "kind": r.obligation.kind,
+                        "label": KIND_LABEL.get(r.obligation.kind, r.obligation.kind),
+                        "message": r.obligation.message,
+                        "status": r.status,
+                        "reason": r.reason,
+                        "model": r.model,
+                        "file": r.obligation.loc[0] if r.obligation.loc else None,
+                        "line": r.obligation.loc[1] if r.obligation.loc else None,
+                        "column": r.obligation.loc[2] if r.obligation.loc else None,
+                    }
+                    for r in refuted + unknown
+                ],
+            }
+        )
+
+    # 失敗として数えるもの。既知として基準線に挙げたものは数えない。
+    counted = list(refuted)
+    if fail_on in ("any", "unknown"):
+        counted += unknown
+    if baseline is not None:
+        counted = [
+            r
+            for r in counted
+            if (func.symbol, r.obligation.kind, r.obligation.message) not in baseline
+        ]
+    gaps = result.gaps if fail_on == "any" else []
+    return (1 if (counted or gaps) else 0), facts
+
+
+def baseline_lines(report: list[dict]) -> list[str]:
+    """基準線のファイルに書く行。既知の未証明をそのまま残すために使う。"""
+    lines = []
+    for item in report:
+        for ob in item["obligations"]:
+            lines.append(f"{item['symbol']}\t{ob['kind']}\t{ob['message']}")
+    return sorted(set(lines))
+
+
+def read_baseline(path: Path) -> set[tuple[str, str, str]]:
+    """基準線のファイルを読む。"""
+    known: set[tuple[str, str, str]] = set()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) == 3:
+            known.add((parts[0], parts[1], parts[2]))
+    return known
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1312,7 +1415,9 @@ def main(argv: list[str] | None = None) -> int:
         prog="proof_cpp",
         description="ClangIR と LLVM IR の間で C++ 関数を検証する",
     )
-    parser.add_argument("source", type=Path, help="検証する C++ ソース")
+    parser.add_argument(
+        "source", type=Path, nargs="?", help="検証する C++ ソース"
+    )
     parser.add_argument(
         "-s",
         "--spec",
@@ -1363,11 +1468,59 @@ def main(argv: list[str] | None = None) -> int:
         "この翻訳単位のインクルードパス・マクロ定義・言語の版を拾う",
     )
     parser.add_argument(
+        "--json",
+        dest="json_out",
+        type=Path,
+        default=None,
+        help="機械で読める結果を JSON で書き出す（CI から読むため）",
+    )
+    parser.add_argument(
+        "--fail-on",
+        choices=("any", "unknown", "refuted"),
+        default="any",
+        help="どこまでを失敗とするか。any: 反例・不明・未検証、"
+        "unknown: 反例と不明、refuted: 反例だけ（既定: any）",
+    )
+    parser.add_argument(
+        "--ignore-kind",
+        action="append",
+        default=None,
+        metavar="KIND",
+        help="この種別の検証条件を立てない（例: --ignore-kind signed-overflow）。"
+        "既存のコードに当てはじめるときに使う",
+    )
+    parser.add_argument(
+        "--baseline",
+        type=Path,
+        default=None,
+        help="既知の未証明を書いたファイル。そこに挙がっているものは失敗に数えない",
+    )
+    parser.add_argument(
+        "--write-baseline",
+        type=Path,
+        default=None,
+        help="いまの未証明を基準線のファイルへ書き出す",
+    )
+    parser.add_argument(
+        "--list-kinds",
+        action="store_true",
+        help="検証条件の種別を並べて終わる（--ignore-kind に渡す名前）",
+    )
+    parser.add_argument(
         "--strict-spec",
         action="store_true",
         help="`-s` で渡した仕様ファイルの関数が、この翻訳単位に見つからないときも失敗にする",
     )
     args = parser.parse_args(argv)
+
+    if args.list_kinds:
+        print("検証条件の種別（--ignore-kind に渡せる名前）:")
+        for kind, label in sorted(KIND_LABEL.items()):
+            print(f"  {kind:24} {label}")
+        return 0
+
+    if args.source is None:
+        parser.error("検証する C++ ソースを渡すこと")
 
     extra_args: list[Path] | list[str] = list(args.extra or [])
     std = args.std
@@ -1403,6 +1556,13 @@ def main(argv: list[str] | None = None) -> int:
         extra_args=extra_args or None,
         strict_spec=args.strict_spec,
         spec_is_default=not args.spec,
+        ignore_kinds=frozenset(
+            kind for entry in (args.ignore_kind or []) for kind in entry.split(",")
+        ),
+        baseline=args.baseline,
+        write_baseline=args.write_baseline,
+        fail_on=args.fail_on,
+        json_out=args.json_out,
     )
 
     if args.emit_llvm is not None:
