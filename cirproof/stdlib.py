@@ -24,6 +24,7 @@ class StdEntry:
     pattern: re.Pattern[str]
     name: str  # 報告に出す名前
     clauses: list[tuple[str, str]]  # (節の種別, 式のテキスト)
+    qualifier: str = ""  # 資源の種別（[単体] / [配列]）
     note: str = ""
     result_label: str = ""  # 戻り値が指す記憶域の呼び名
 
@@ -34,8 +35,9 @@ def _entry(
     clauses: list[tuple[str, str]],
     note: str = "",
     result_label: str = "",
+    qualifier: str = "",
 ) -> StdEntry:
-    return StdEntry(re.compile(pattern), name, clauses, note, result_label)
+    return StdEntry(re.compile(pattern), name, clauses, qualifier, note, result_label)
 
 
 # ロックを扱う型。`lock_guard` / `unique_lock` / `scoped_lock` は、構築で取得し
@@ -83,17 +85,36 @@ ENTRIES: list[StdEntry] = [
     ),
     # --- 記憶域の確保と解放 --------------------------------------------------
     _entry(
-        r"^_Zn[wa][mj]$",
+        r"^_Znw[mj]$",
         "operator new",
         [("allocates", "result")],
         "確保した記憶域は、対応する operator delete で解放する",
         "new で確保した記憶域",
+        "[単体]",
     ),
     _entry(
-        r"^_Zd[la]Pv(?:[mj]|St11align_val_t.*)?$",
+        r"^_Zna[mj]$",
+        "operator new[]",
+        [("allocates", "result")],
+        "確保した記憶域は、対応する operator delete[] で解放する",
+        "new[] で確保した記憶域",
+        "[配列]",
+    ),
+    _entry(
+        r"^_ZdlPv(?:[mj]|St11align_val_t.*)?$",
         "operator delete",
         [("frees", "arg0")],
         "",
+        "",
+        "[単体]",
+    ),
+    _entry(
+        r"^_ZdaPv(?:[mj]|St11align_val_t.*)?$",
+        "operator delete[]",
+        [("frees", "arg0")],
+        "",
+        "",
+        "[配列]",
     ),
     _entry(
         r"^_ZNSt(?:3__1)?\d*unique_ptrI.*C[12]",
@@ -188,6 +209,7 @@ def lookup(symbol: str) -> spec_mod.FunctionSpec | None:
             expr=spec_mod.Parser(spec_mod.tokenize(text)).parse_expr(),
             source=text,
             origin="stdlib",
+            qualifier=entry.qualifier,
         )
         for kind, text in entry.clauses
     ]

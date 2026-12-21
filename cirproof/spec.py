@@ -98,7 +98,8 @@ class Clause:
     source: str = ""
     line: int = 0
     result_name: str | None = None  # post(r: ...) の結果名
-    origin: str = "spec-file"  # spec-file / source
+    origin: str = "spec-file"  # spec-file / source / stdlib
+    qualifier: str = ""  # 資源の種別（new と new[] の区別など）
 
 
 @dataclass

@@ -587,7 +587,7 @@ class Verifier:
             leaked_memory = [
                 n
                 for n, k in st.held.items()
-                if k == "memory" and n not in declared and n not in returned
+                if k.startswith("memory") and n not in declared and n not in returned
             ]
             if leaked_locks:
                 self.require(
@@ -1064,7 +1064,9 @@ class Verifier:
 
     def op_cir_cast(self, op: Op, state: State):
 
-        m = re.search(r"cir\.cast\s+(\w+)\s+(%[\w.]+)\s*:\s*(\S+)\s*->\s*(\S+)", op.header)
+        m = re.search(
+            r"cir\.cast\s+(\w+)\s+(%[\w.]+)\s*:\s*(.+?)\s*->\s*(.+?)\s*$", op.header.strip()
+        )
         if m is None:
             raise UnsupportedConstruct(f"読み取れない cast: {op.header.strip()}")
         kind, _, src_text, dst_text = m.groups()
@@ -1119,19 +1121,45 @@ class Verifier:
 
     # ---- ポインタ --------------------------------------------------------
 
-    def op_cir_ptr_stride(self, op: Op, state: State):
+    def _strided_place(self, op: Op, state: State) -> tuple[Value, Place]:
         base = self.value_of(state, op.operands[0])
         idx = self.value_of(state, op.operands[1])
         place = base.expr
         assert isinstance(place, Place)
         off = idx.expr
         if isinstance(idx.ty, IntType) and idx.ty.width < 64:
-            off = z3.SignExt(64 - idx.ty.width, off) if idx.ty.signed else z3.ZeroExt(64 - idx.ty.width, off)
-        state.vals[op.results[0]] = Value(base.ty, Place(place.cell, place.offset + off))
+            off = (
+                z3.SignExt(64 - idx.ty.width, off)
+                if idx.ty.signed
+                else z3.ZeroExt(64 - idx.ty.width, off)
+            )
+        return base, Place(place.cell, place.offset + off)
+
+    def op_cir_ptr_stride(self, op: Op, state: State):
+        """ポインタ演算。
+
+        規格では、配列の要素か、その末尾のひとつ先までしかポインタを作れない。
+        その外側を作ること自体が未定義動作なので、参照外しを待たずに確かめる。
+        """
+        base, moved = self._strided_place(op, state)
+        cell = self.cells.get(moved.cell)
+        if cell is not None and cell.count is not None and not moved.is_null:
+            limit = z3.BitVecVal(cell.count, 64)
+            self.require(
+                state,
+                z3.And(z3.UGE(moved.offset, z3.BitVecVal(0, 64)), z3.ULE(moved.offset, limit)),
+                "pointer-range",
+                f"`{cell.name}`（要素数 {cell.count}）の範囲を越えたポインタを作っている",
+                op.header.strip(),
+            )
+        state.vals[op.results[0]] = Value(base.ty, moved)
         return None
 
     def op_cir_get_element(self, op: Op, state: State):
-        return self.op_cir_ptr_stride(op, state)
+        # 添字アクセスの範囲は、読み書きのところで確かめる。
+        base, moved = self._strided_place(op, state)
+        state.vals[op.results[0]] = Value(base.ty, moved)
+        return None
 
     def op_cir_base_class_addr(self, op: Op, state: State):
         """基底クラスの部分オブジェクトを指すポインタ。
@@ -1159,7 +1187,7 @@ class Verifier:
         def walk(op_list: list[Op]) -> None:
             for op in op_list:
                 if op.name == "cir.get_global":
-                    m = re.search(r"cir\.get_global\s+@([\w.$]+)\s*:\s*(\S+)", op.header)
+                    m = re.search(r"cir\.get_global\s+@([\w.$]+)\s*:\s*(.+?)\s*$", op.header)
                     if m and m.group(1) not in seen:
                         seen.add(m.group(1))
                         found.append((m.group(1), m.group(2)))
@@ -1170,7 +1198,7 @@ class Verifier:
         return found
 
     def op_cir_get_global(self, op: Op, state: State):
-        m = re.search(r"cir\.get_global\s+@([\w.$]+)\s*:\s*(\S+)", op.header)
+        m = re.search(r"cir\.get_global\s+@([\w.$]+)\s*:\s*(.+?)\s*$", op.header)
         if m is None:
             raise UnsupportedConstruct(f"読み取れない get_global: {op.header.strip()}")
         name = m.group(1)
@@ -1262,9 +1290,7 @@ class Verifier:
                 owned = state.owns.pop(args[0].expr.cell, None)
                 if owned is None:
                     continue
-                if state.held.get(owned) == "lock":
-                    del state.held[owned]
-                elif state.held.get(owned) == "memory":
+                if owned in state.held:
                     del state.held[owned]
                 continue
             target = self._resource_target(clause, args, bindings, result)
@@ -1313,21 +1339,22 @@ class Verifier:
 
         for clause in callee_spec.of_kind("allocates"):
             target = self._resource_target(clause, args, bindings, result)
-            state.held[target] = "memory"
+            state.held[target] = f"memory{clause.qualifier}"
 
         for clause in callee_spec.of_kind("frees"):
             if isinstance(clause.expr, spec_mod.Ref) and clause.expr.name == "owned":
                 if not args or not isinstance(args[0].expr, Place):
                     continue
                 owned = state.owns.pop(args[0].expr.cell, None)
-                if owned is not None and state.held.get(owned) == "memory":
+                if owned is not None and str(state.held.get(owned, "")).startswith("memory"):
                     del state.held[owned]
                     for ident, cell in self.cells.items():
                         if cell.name == owned:
                             state.dead.add(ident)
                 continue
             target, place = self._resource_target(clause, args, bindings, result, with_place=True)
-            if state.held.get(target) != "memory":
+            kind = state.held.get(target)
+            if kind is None or not kind.startswith("memory"):
                 self.require(
                     state,
                     z3.BoolVal(False),
@@ -1336,6 +1363,17 @@ class Verifier:
                     op.header.strip(),
                 )
                 continue
+            if clause.qualifier and kind != f"memory{clause.qualifier}":
+                # new[] を delete で、あるいはその逆で解放している。
+                got = kind[len("memory") :] or "[単体]"
+                self.require(
+                    state,
+                    z3.BoolVal(False),
+                    "mismatched-free",
+                    f"`{target}` は {got} として確保されたが、"
+                    f"{clause.qualifier or '[単体]'} として解放している",
+                    op.header.strip(),
+                )
             del state.held[target]
             if place is not None and not place.is_null:
                 # 解放したので、以降この記憶域に触るのは未定義動作。
@@ -1459,7 +1497,23 @@ class Verifier:
         return None
 
     def op_cir_trap(self, op: Op, state: State):
-        self.require(state, z3.BoolVal(False), "unreachable", "到達してはいけない箇所に到達した", op.header.strip())
+        if "implicit" in op.header:
+            # 値を返すはずの関数が、返さずに終わりに達している。
+            self.require(
+                state,
+                z3.BoolVal(False),
+                "missing-return",
+                "値を返さずに関数の終わりに達している",
+                op.header.strip(),
+            )
+        else:
+            self.require(
+                state,
+                z3.BoolVal(False),
+                "unreachable",
+                "到達してはいけない箇所に到達した",
+                op.header.strip(),
+            )
         state.status = "return"
         return None
 

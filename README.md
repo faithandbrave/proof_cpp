@@ -635,6 +635,11 @@ behaviour under which conditions (`LanguageModel` in `cirproof/target.py`).
 | Access to an object whose lifetime has ended | Undefined behaviour (scopes tracked through `cir.scope`) |
 | Returning a pointer to an object whose lifetime ends | Reported as undefined behaviour at the caller |
 | Integer promotion | Explicit as `cir.cast integral`, so the prover sees that the arithmetic happens in the promoted type |
+| Forming a pointer past the end of an array | Undefined behaviour (one past the end is allowed) |
+| Reaching the end of a value-returning function | Undefined behaviour (appears as `cir.trap implicit`) |
+| Access to freed storage | Undefined behaviour |
+| Double free, `new[]` released with `delete` | Undefined behaviour |
+| Access to shared data without its lock | A data race |
 
 Differences between language versions do show up in the results.
 `examples/shift.cpp` produces two counterexamples under C++17 — the left shift
@@ -724,6 +729,12 @@ written in both Japanese and English.
 | Example | Subject | Result |
 |---------|---------|--------|
 | `factorial.cpp` | Recursion depth | Detects a measure that does not fall, and one that breaks the lower bound |
+
+### 12-undefined
+
+| Example | Subject | Result |
+|---------|---------|--------|
+| `patterns.cpp` | Undefined behaviour, a catalogue | Integer arithmetic, storage, pointers and lifetime, dynamic storage and control flow, caught in one file |
 
 Regression tests:
 
