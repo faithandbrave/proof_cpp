@@ -167,6 +167,12 @@ ENTRIES: list[StdEntry] = [
         [("sets", "engaged")],
         "",
     ),
+    _entry(
+        r"^_ZN[KR]*St(?:3__1)?\d*(?:optional|expected|__optional_storage_base)I.*E5value",
+        "std::optional::value",
+        [("throws", "¬ engaged this")],
+        "値を持たないときは std::bad_optional_access を投げる",
+    ),
     # --- 連続した列の添字アクセス -------------------------------------------
     # operator[] は範囲外のとき未定義動作。at() は例外を投げるので対象外。
     _entry(
@@ -199,6 +205,12 @@ ENTRIES: list[StdEntry] = [
         "std::vector::empty",
         [("returns", "is_empty")],
         "",
+    ),
+    _entry(
+        r"^_ZNK?St(?:3__1)?\d*(?:vector|array|basic_string)I.*E2at",
+        "std::vector::at",
+        [("throws", "¬ (arg1 < size this)")],
+        "範囲外のときは std::out_of_range を投げる",
     ),
 ]
 

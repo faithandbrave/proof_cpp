@@ -145,6 +145,8 @@ class State:
     flags: dict[tuple[int, str], z3.BoolRef] = field(default_factory=dict)
     # 個数で表す状態。(記憶域, 状態名) -> 要素数など
     counters: dict[tuple[int, str], z3.ExprRef] = field(default_factory=dict)
+    # try の中にいる深さ。0 なら、ここで飛んだ例外は関数の外へ出ていく。
+    in_try: int = 0
     status: str = "run"  # run / return / break / continue
     retval: Value | None = None
 
@@ -161,6 +163,7 @@ class State:
             owns=dict(self.owns),
             flags=dict(self.flags),
             counters=dict(self.counters),
+            in_try=self.in_try,
             status=self.status,
             retval=self.retval,
         )
@@ -517,6 +520,14 @@ class Verifier:
         self.current_symbol = func.symbol
         self.entry_measures = []
         self.recursive_calls = 0
+        # この関数が「例外を投げない」と宣言しているか。
+        self.no_throw = bool(
+            fspec
+            and any(
+                isinstance(c.expr, spec_mod.Ref) and c.expr.name == "false"
+                for c in fspec.of_kind("throws")
+            )
+        )
         self.cells = {}
         self.global_cells = {}
         self.lock_edges = set()
@@ -1610,6 +1621,49 @@ class Verifier:
             st.dead |= expired
         return states
 
+    def op_cir_try(self, op: Op, state: State):
+        """例外を捕まえるスコープ。
+
+        noexcept の関数は本体がまるごと `cir.try` で包まれ、その catch は
+        `cir.eh.terminate` を呼ぶ。これは例外を捕まえるのではなく、飛んできたら
+        終了するという意味なので、捕まえたことにはしない。
+
+        ソースに書かれた try のほうは、本体を実行する。catch の中は、例外がどの
+        時点で飛んだかが分からないので検証していない。その旨は注意として出す。
+        """
+        catches = any(
+            o.name == "cir.eh.terminate" for r in op.regions[1:] for o in r.ops
+        )
+        if catches:
+            # noexcept による暗黙の try。例外はここで捕まらない。
+            return self.exec_ops(op.region(0), [state])
+
+        state.in_try += 1
+        try:
+            states = self.exec_ops(op.region(0), [state])
+        finally:
+            state.in_try -= 1
+        for st in states:
+            st.in_try = max(0, st.in_try - 1)
+        if len(op.regions) > 1:
+            self.warnings.append(
+                "`cir.try` の catch 節の中は検証していない（例外が飛んだ時点の状態が"
+                "定まらないため）"
+            )
+        return states
+
+    def op_cir_eh_terminate(self, op: Op, state: State):
+        # 例外がここへ飛んでくれば std::terminate が呼ばれる。到達するかどうかは
+        # 呼び出し側の `throws` の義務で見ているので、ここでは何もしない。
+        state.status = "return"
+        return None
+
+    def op_cir_begin_catch(self, op: Op, state: State):
+        return None
+
+    def op_cir_end_catch(self, op: Op, state: State):
+        return None
+
     def op_cir_cleanup_scope(self, op: Op, state: State):
         """デストラクタのためのスコープ。
 
@@ -1874,6 +1928,24 @@ class Verifier:
                 continue
             _, place = self._resource_target(clause, args, bindings, result, with_place=True)
             self.reset_storage(state, place)
+
+        # 例外が飛びうる呼び出し。自分が「投げない」と宣言していて、try の外なら、
+        # その例外は関数の外へ出てしまう。
+        if self.no_throw and state.in_try == 0:
+            for clause in callee_spec.of_kind("throws"):
+                condition = self.eval_spec(
+                    clause.expr, state, result, bindings=bindings, local_scope=False
+                )
+                self.obligations.append(
+                    Obligation(
+                        kind="throws",
+                        message=f"`{callee_spec.name}` が例外を投げる条件 "
+                        f"`{clause.source}` が成り立たない",
+                        condition=z3.Not(self._to_bool(condition)),
+                        path=state.path,
+                        detail=op.header.strip(),
+                    )
+                )
 
         # 呼び出し側の仮定: 呼び出し先の事後条件。
         for clause in callee_spec.of_kind("ensures"):

@@ -335,6 +335,32 @@ own; only together do they show that a deadlock is possible.
          Two threads acquiring in these orders can wait on each other.
 ```
 
+## Keeping exceptions inside the function
+
+`throws { condition }` declares when a function may throw. Writing
+`throws { false }` declares that it throws nothing, and any path along which an
+exception leaves it comes back as a counterexample.
+
+`std::optional::value` throws when no value is held, and `std::vector::at` throws
+out of range. Both are prescribed by the standard rather than undefined
+behaviour, but an exception escaping a function declared not to throw calls
+`std::terminate`.
+
+```
+── function unchecked_value ──   // return o.value();
+  [counterexample] exception: one escapes a function declared not to throw
+         `std::optional::value` throws when `¬ engaged this`, which is not ruled out
+         counterexample: o.engaged = false
+── function checked_value ──     // if (o.has_value()) { return o.value(); }
+  → proved
+```
+
+In ClangIR a `noexcept` function has its whole body wrapped in a `cir.try` whose
+catch calls `cir.eh.terminate`. That does not catch the exception; it ends the
+program when one arrives, so it is not treated as catching. A `try` written in
+the source is treated as catching, though what is inside its catch is not
+verified.
+
 ## Keeping floating point away from NaN
 
 Floating point arithmetic is solved under the rules of IEEE 754. NaN is not
@@ -619,6 +645,7 @@ There are seven kinds of clause.
 | `modifies { … }` | The storage this function writes; anything unlisted stays unchanged. A range, `p[0 .. n - 1]`, may be given |
 | `derives { … }` | What a returned reference or iterator was taken from |
 | `invalidates { … }` | The sequence this function changes, invalidating references taken from it |
+| `throws { … }` | When this function may throw; `false` declares that it does not |
 | `assume { … }` | An assumption about the environment: assumed, never proved |
 | `acquires { … }` | A lock this function acquires |
 | `releases { … }` | A lock this function releases |
@@ -812,6 +839,12 @@ written in both Japanese and English.
 |---------|---------|--------|
 | `factorial.cpp` | Recursion depth | Detects a measure that does not fall, and one that breaks the lower bound |
 
+### 15-exception
+
+| Example | Subject | Result |
+|---------|---------|--------|
+| `noexcept.cpp` | Exception propagation | Catches paths where `value()` or `at()` throws out of a function declared not to throw |
+
 ### 14-float
 
 | Example | Subject | Result |
@@ -860,7 +893,7 @@ Not supported at present:
   acquisition order and forgotten releases)
 - `long double` (only `float` and `double`)
 - Conversions between floating point and integers
-- Classes, writes through references, dynamic allocation, exceptions
+- The inside of a catch clause (the state at the point of the throw is not determined)
 - The size of the object a pointer parameter points to (treated as storage of
   unknown size, with no bounds checking)
 - `contract_assert` (it cannot be expressed as an annotation)

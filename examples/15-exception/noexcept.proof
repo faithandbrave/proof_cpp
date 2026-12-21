@@ -1,0 +1,21 @@
+-- `throws { false }` が「この関数は例外を投げない」という宣言になる。
+-- `throws { false }` declares that this function throws nothing.
+fn unchecked_value (o : optional) -> int {
+    throws { false }
+}
+
+fn checked_value (o : optional) -> int {
+    throws { false }
+}
+
+fn caught_value (o : optional) -> int {
+    throws { false }
+}
+
+fn unchecked_at (v : vector*) (i : size_t) -> int {
+    throws { false }
+}
+
+fn checked_at (v : vector*) (i : size_t) -> int {
+    throws { false }
+}

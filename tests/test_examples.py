@@ -244,6 +244,25 @@ CASES = [
         1,
         ["浮動小数点の減算の結果が NaN になる", "∞"],
     ),
+    # 例外を投げないと宣言した関数。
+    (
+        "15-exception/noexcept.cpp",
+        "c++17",
+        {"only": ["checked_value", "checked_at", "caught_value"]},
+        0,
+        ["成立した"],
+    ),
+    (
+        "15-exception/noexcept.cpp",
+        "c++17",
+        {"only": ["unchecked_value", "unchecked_at"]},
+        1,
+        [
+            "投げないと宣言した関数から例外が出ていく",
+            "`std::optional::value` が例外を投げる条件",
+            "`std::vector::at` が例外を投げる条件",
+        ],
+    ),
     # 未定義動作のパターン集。
     (
         "12-undefined/patterns.cpp",
