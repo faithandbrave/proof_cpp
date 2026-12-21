@@ -904,6 +904,17 @@ A successful proof means that, for every input satisfying the preconditions,
 - no undefined behaviour occurs inside the function, and
 - if the function returns, the postconditions hold (partial correctness).
 
+Where verification did not reach, the report says so and the exit status fails,
+even with no counterexample. A loop that could not be unrolled far enough and
+the catch clause of a `try` are the two cases. The `--emit-llvm` gate stays shut
+in that situation as well.
+
+```
+  [not verified] one path of `cir.for` does not finish within 8 unrollings.
+                 Give an invariant and a measure, or raise unroll
+  → not proved in full (verification did not reach everywhere)
+```
+
 Termination is proved only for loops that carry a `decreases` clause, and the
 report changes to total correctness only when every loop in the function has
 one. If a loop is unrolled with `unroll` instead of being given an invariant or a

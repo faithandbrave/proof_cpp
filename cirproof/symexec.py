@@ -534,6 +534,7 @@ class Verifier:
         self.stdlib_used = []
         self.loop_count = 0
         self.loops_with_measure = 0
+        self.gaps = []
         self.current_symbol = func.symbol
         self.entry_measures = []
         self.recursive_calls = 0
@@ -732,6 +733,7 @@ class Verifier:
             loop_count=self.loop_count,
             loops_with_measure=self.loops_with_measure,
             recursive_calls=self.recursive_calls,
+            gaps=sorted(set(self.gaps)),
             unchecked_calls=sorted(set(self.unchecked_calls)),
             lock_edges=set(self.lock_edges),
         )
@@ -1667,7 +1669,7 @@ class Verifier:
         for st in states:
             st.in_try = max(0, st.in_try - 1)
         if len(op.regions) > 1:
-            self.warnings.append(
+            self.gaps.append(
                 "`cir.try` の catch 節の中は検証していない（例外が飛んだ時点の状態が"
                 "定まらないため）"
             )
@@ -2093,9 +2095,9 @@ class Verifier:
                 break
 
         if actives:
-            self.warnings.append(
+            self.gaps.append(
                 f"`{op.name}` を {limit} 回展開しても終わらないパスがある。"
-                "`invariant` を与えるか `unroll` を増やすこと（この範囲の検証結果は限定的）。"
+                "`invariant` と `decreases` を与えるか、`unroll` を増やすこと"
             )
         return exits
 
@@ -2577,3 +2579,4 @@ class FunctionResult:
     loop_count: int = 0
     loops_with_measure: int = 0
     recursive_calls: int = 0
+    gaps: list[str] = field(default_factory=list)

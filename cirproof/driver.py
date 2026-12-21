@@ -526,10 +526,16 @@ def verify_function(
             + "、".join(sorted(set(missing)))
         )
 
+    for gap in result.gaps:
+        print(f"  [未検証] {gap}")
     for warning in result.warnings:
         print(f"  [注意] {warning}")
 
-    if not refuted and not unknown:
+    if refuted or unknown:
+        print("  → 証明できなかった")
+    elif result.gaps:
+        print("  → 証明しきれていない（検証が届いていない箇所がある）")
+    else:
         if result.warnings or missing:
             print("  → この関数の検証条件はすべて成立した（ただし上記の注意つき）")
         elif (result.loop_count > 0 and result.loops_with_measure == result.loop_count) or (
@@ -540,10 +546,9 @@ def verify_function(
             )
         else:
             print("  → 証明できた: 未定義動作が起きず、事後条件を満たす（部分正当性）")
-    else:
-        print("  → 証明できなかった")
+
     print()
-    return (1 if (refuted or unknown) else 0), result.lock_edges
+    return (1 if (refuted or unknown or result.gaps) else 0), result.lock_edges
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -257,9 +257,17 @@ CASES = [
     (
         "15-exception/noexcept.cpp",
         "c++17",
-        {"only": ["checked_value", "checked_at", "caught_value"]},
+        {"only": ["checked_value", "checked_at"]},
         0,
-        ["成立した"],
+        ["証明できた"],
+    ),
+    # try の catch 節は検証が届かないので、証明しきれていないと報告する。
+    (
+        "15-exception/noexcept.cpp",
+        "c++17",
+        {"only": ["caught_value"]},
+        1,
+        ["catch 節の中は検証していない", "証明しきれていない"],
     ),
     (
         "15-exception/noexcept.cpp",
