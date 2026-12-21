@@ -264,6 +264,33 @@ CASES = [
         ],
     ),
     ("06-concurrency/mutex.cpp", "c++17", {"only": ["good", "order_ab"], "check_all": True}, 0, ["証明できた"]),
+    # クラスの中でのロックの追跡と、関数をまたいだ取得順序。
+    (
+        "06-concurrency/class_locks.cpp",
+        "c++17",
+        {"check_all": True},
+        1,
+        [
+            "`this.n` は `this.m` が守っているが、ロックを保持しないまま",
+            # 一段はさんでも順序の辺が立つ。backward は right を保持したまま
+            # take_left を呼ぶ。
+            "left → right → left",
+            # 同じクラスの2つのオブジェクトを順に取る形。
+            "Account::guard → Account::guard",
+            "left を取る: backward、forward、take_left、use",
+            # guarded_by は `this` だけでなく引数のオブジェクトにも効く。
+            "`to.balance` は `to.guard` が守っているが",
+            # 同じオブジェクトを2つの引数に渡すと自己デッドロックになる。
+            "すでに保持している `this.guard` を再び取得している",
+        ],
+    ),
+    (
+        "06-concurrency/class_locks.cpp",
+        "c++17",
+        {"only": ["Counter::bump", "touch_right"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
     # std::unique_lock のタグ付き構築。
     (
         "06-concurrency/unique_lock.cpp",

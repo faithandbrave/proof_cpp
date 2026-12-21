@@ -366,11 +366,14 @@ class Parser:
         self.expect("{")
         while not self.at("}"):
             kind_tok = self.current
-            if kind_tok.kind != "ident" or kind_tok.text != "invariant":
+            if kind_tok.kind != "ident" or kind_tok.text not in ("invariant", "guarded_by"):
                 raise SpecError(
-                    f"{kind_tok.line} 行目: 型には `invariant` だけが書ける"
+                    f"{kind_tok.line} 行目: 型には `invariant` と `guarded_by` が書ける"
                 )
             self.pos += 1
+            if kind_tok.text == "guarded_by":
+                spec.clauses.extend(self.parse_guarded_by(kind_tok.line))
+                continue
             self.expect("{")
             start = self.pos
             expr = self.parse_expr()
@@ -380,6 +383,41 @@ class Parser:
             spec.clauses.append(Clause(kind="invariant", expr=expr, source=source))
         self.expect("}")
         return spec
+
+    def parse_guarded_by(self, line: int) -> list[Clause]:
+        """`guarded_by m { n, tail }` を、メンバごとの条項にほどく。
+
+        Clang の Thread Safety Analysis の `GUARDED_BY` と同じ考えで、
+        「このメンバは、このロックを保持しているあいだだけ触ってよい」と宣言する。
+        メンバへの属性は ClangIR がまだ扱えないため、仕様ファイルに書く。
+        """
+        lock_tok = self.current
+        if lock_tok.kind != "ident":
+            raise SpecError(f"{line} 行目: `guarded_by` のあとにロックのメンバ名が必要")
+        self.pos += 1
+        self.expect("{")
+        clauses: list[Clause] = []
+        while not self.at("}"):
+            member = self.current
+            if member.kind != "ident":
+                raise SpecError(f"{member.line} 行目: 守られるメンバの名前が必要")
+            self.pos += 1
+            clauses.append(
+                Clause(
+                    kind="guarded_by",
+                    expr=Ref(member.text),
+                    qualifier=lock_tok.text,
+                    source=f"{member.text} は {lock_tok.text} が守る",
+                    line=member.line,
+                )
+            )
+            if not self.accept(","):
+                break
+        self.expect("}")
+        self.accept(";")
+        if not clauses:
+            raise SpecError(f"{line} 行目: `guarded_by` に守られるメンバがない")
+        return clauses
 
     def parse_function(self) -> FunctionSpec:
         line = self.current.line

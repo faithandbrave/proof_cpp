@@ -95,8 +95,11 @@ class Cell:
     external: bool = False
     # この記憶域が属するスコープの深さ。スコープを抜けると寿命が尽きる。
     scope_depth: int = 0
-    # `guarded_by` で指定された、この記憶域を守るロックの名前。
+    # `guarded_by` で指定された、この記憶域を守るロックの名前。保持しているかを
+    # 照合するための綴りなので、報告にはそのまま出せないことがある。
     guarded_by: str | None = None
+    # 報告に出すときのロックの呼び名。
+    guarded_name: str | None = None
     # 確保関数が返した記憶域か。解放後のアクセスの報告を分けるために使う。
     heap: bool = False
     # 何番目の引数が指す記憶域か。関数をまたいでロックを同定するときに、
@@ -738,8 +741,8 @@ class Verifier:
                     state,
                     z3.BoolVal(False),
                     "unguarded-access",
-                    f"`{cell.name}` は `{cell.guarded_by}` が守っているが、"
-                    f"ロックを保持しないまま{what}している",
+                    f"`{cell.name}` は `{cell.guarded_name or cell.guarded_by}` が"
+                    f"守っているが、ロックを保持しないまま{what}している",
                     op.header.strip(),
                 )
         if place.is_null:
@@ -976,6 +979,11 @@ class Verifier:
         # 型の不変条件を入口で仮定する。private メンバは外から壊せないので、
         # 公開メンバ関数を一通り検証すれば保たれる、という論証の前半にあたる。
         tspec, record_text = self._this_type_spec(func)
+        # メンバを守るロックは、`this` だけでなく引数で渡されたオブジェクトにも
+        # 効く。`transfer(Account& to)` が `to.balance` を触るなら、`to.guard` を
+        # 保持しているかが問われる。
+        for st in states:
+            self._apply_param_guards(st)
         if tspec is not None:
             for st in states:
                 place = self._this_place(st, func)
@@ -2388,6 +2396,56 @@ class Verifier:
         label = self.resource_label(value.expr, viewed)
         self.lock_decls[label] = self.lock_declaration(value.expr, viewed) or label
         return (label, value.expr) if with_place else label
+
+    def _apply_param_guards(self, state: State) -> None:
+        """引数で渡されたオブジェクトのメンバに、守るロックを結びつける。"""
+        for ident, cell in list(self.cells.items()):
+            if cell.param_index is None:
+                continue
+            record = self._record_name(cell.declared_ty)
+            if record is None:
+                continue
+            tspec = self.type_specs.get(record) or self.type_specs.get(
+                record.rsplit("::", 1)[-1]
+            )
+            if tspec is None:
+                continue
+            self._apply_member_guards(state, Place(ident, _zero_offset()), tspec)
+
+    def _guard_label(self, owner: Cell, member: str) -> str:
+        """ロックのメンバを、保持集合に入るのと同じ綴りで指す。
+
+        名前が分かっているメンバは `this.guard` の形になる。先頭のメンバだけは
+        名前が読めず `this+0` になるので、名前の表に無ければそこだとみなす。
+        先頭以外のメンバはアクセスのたびにオフセットの計算が出て、そこから名前が
+        読めるため、名前の表に無いということは先頭だということである。
+        """
+        for (record, offset), name in self.member_names.items():
+            if record == owner.declared_ty and name == member:
+                return f"{owner.name}.{member}" if offset else f"{owner.name}+{offset}"
+        return f"{owner.name}+0"
+
+    def _apply_member_guards(
+        self, state: State, place: Place, tspec: spec_mod.TypeSpec
+    ) -> None:
+        """`guarded_by` を宣言したメンバに、守るロックを結びつける。
+
+        メンバへの属性は ClangIR がまだ扱えない（`emitLValueForField: AnnotateAttr`
+        が未実装）ため、宣言は仕様ファイルの型の節に書く。
+        """
+        owner = self.cell_of(place)
+        if owner is None:
+            return
+        for clause in tspec.of_kind("guarded_by"):
+            if not isinstance(clause.expr, spec_mod.Ref):
+                continue
+            ident = self.member_cell_for(state, place, clause.expr.name)
+            if ident is None:
+                # 翻訳単位のどの関数もこのメンバに触れていないと、並び順が
+                # 分からず記憶域を作れない。触れていなければ競合も起きない。
+                continue
+            self.cells[ident].guarded_by = self._guard_label(owner, clause.qualifier)
+            self.cells[ident].guarded_name = f"{owner.name}.{clause.qualifier}"
 
     def _record_call_site(self, state: State, symbol: str, args: list[Value]) -> None:
         """呼び出しの時点で保持しているロックと、実引数のロックを控える。

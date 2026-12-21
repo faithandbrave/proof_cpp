@@ -508,8 +508,8 @@ def report_lock_order(facts: dict[str, LockFacts]) -> int:
     for name in sorted(callers):
         print(f"    {name} を取る: " + "、".join(sorted(callers[name])))
 
-    cycle = find_lock_cycle(lock_edges)
-    if cycle is not None:
+    cycles = find_lock_cycles(lock_edges)
+    for cycle in cycles:
         print("  [反例] デッドロック: ロックの取得順序に循環がある")
         print("         " + " → ".join(cycle))
         if len(cycle) == 2 and cycle[0] == cycle[1]:
@@ -526,7 +526,7 @@ def report_lock_order(facts: dict[str, LockFacts]) -> int:
             )
             print("         ロックの取得順序を1つに揃えること。")
         failures += 1
-    elif lock_edges:
+    if not cycles and lock_edges:
         print("  → 取得順序に循環はない（この翻訳単位の範囲で）")
         for before, after in sorted(lock_edges):
             print(f"    {before} → {after}")
@@ -636,6 +636,28 @@ def resolve_lock_order(
 
     acquired_by = {sym: {_qualify(n, sym) for n in names} for sym, names in reach.items()}
     return edges, acquired_by
+
+
+def find_lock_cycles(edges: set[tuple[str, str]]) -> list[list[str]]:
+    """取得順序のグラフから、互いに独立な循環を見つける。
+
+    循環は1つとは限らない。1つ直せば済むかのように見せると、残りが隠れる。
+    見つけた循環に含まれる節点を順に除いて、別の循環を探し直す。
+    """
+    cycles: list[list[str]] = []
+    remaining = set(edges)
+    while True:
+        found = find_lock_cycle(remaining)
+        if found is None:
+            return cycles
+        cycles.append(found)
+        # 見つけた循環の節点を外して、残りを探す。
+        dropped = set(found)
+        remaining = {
+            (before, after)
+            for before, after in remaining
+            if before not in dropped and after not in dropped
+        }
 
 
 def find_lock_cycle(edges: set[tuple[str, str]]) -> list[str] | None:

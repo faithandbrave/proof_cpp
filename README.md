@@ -499,6 +499,65 @@ What is caught is the structure that invites it.
 
 In [`examples/06-concurrency/mutex.cpp`](examples/06-concurrency/mutex.cpp), `order_ab` and `order_ba` are each correct on their own; only together do they show that a deadlock is possible.
 
+### Tracking locks inside a class
+
+A deadlock is not decided by any one function.
+It is decided by which functions take which locks in which order, and by which threads may call them.
+Every function here is treated as callable from any thread.
+Nothing narrows the callers, so "several threads calling a class's functions as they please" is exactly what the check assumes.
+
+Locks taken inside a callee never appear in the caller's held set.
+Left at that, a cycle with a single function in between goes unnoticed.
+So for each function the set of locks it takes transitively is computed as a fixpoint over the call graph, and edges are drawn from whatever was held at the call.
+The held set is finite, so the iteration terminates even with mutual recursion.
+
+In [`examples/06-concurrency/class_locks.cpp`](examples/06-concurrency/class_locks.cpp), `backward` holds `right` and calls `take_left`.
+The held set shows only `right`, but the callee takes `left`, so the real order is `right` then `left`, which closes a cycle with `forward`.
+
+A lock carries two names.
+The instance name tells objects apart inside one function (`q.left`, `this.guard`); the declaration name identifies the same lock across functions (`Pair::left`).
+Forgotten releases and double acquisitions are judged by instance, since taking `a.m` and then `b.m` is no double lock.
+Acquisition order is judged by declaration, because the case worth catching is two threads calling the same function on different objects -- the familiar account transfer shows up as a self-loop on `Account::guard`.
+
+```
+── lock acquisition order ──
+    takes Account::guard: Account::transfer, use
+    takes left: backward, forward, take_left, use
+    takes right: backward, forward, touch_right, use
+  [counterexample] deadlock: the acquisition order has a cycle
+         Account::guard → Account::guard
+         Two locks of the same declaration are taken in a row. On separate
+         objects that is correct in itself, but two threads calling it with
+         the pair swapped wait on each other.
+  [counterexample] deadlock: the acquisition order has a cycle
+         left → right → left
+```
+
+The lock that guards a class member is declared in the type section of the spec file.
+The same idea as `GUARDED_BY` in Clang's Thread Safety Analysis: the member may be touched only while that lock is held.
+Unlike a variable, it cannot be written as an attribute, because ClangIR does not yet handle one on a member (`emitLValueForField: AnnotateAttr` is not implemented).
+
+```
+type Counter {
+    guarded_by m { n }
+}
+```
+
+The declaration applies not only to `this` but to any object of that type passed in as an argument.
+If `transfer(Account& to)` touches `to.balance`, then `to.guard` must be held.
+Its own lock guards nothing over there.
+
+```
+── function Account::peek_other ──
+  [counterexample] data race: access to shared data without the lock
+         `to.balance` is guarded by `to.guard`, but read without holding the lock
+```
+
+A mutex is always a class, so access to a member lock does not become `cir.get_member` in CIR: it comes out as byte offset arithmetic.
+The name is in none of the ops, but the `loc` on `cir.ptr_stride` points at the member's own declaration, which is where it is read from.
+Only the first member gets no offset arithmetic, so there is nothing left to read its name from and it is shown by offset, as `Counter::@0`.
+Put the lock anywhere but first and the name comes through.
+
 ```
 ── function early_return ──
   [counterexample] forgotten lock release
@@ -998,6 +1057,7 @@ Their comments are written in both Japanese and English.
 |---------|---------|--------|
 | [`mutex.cpp`](examples/06-concurrency/mutex.cpp) | Locks | Forgotten release, double acquisition, stray release, cycle in the order |
 | [`data_race.cpp`](examples/06-concurrency/data_race.cpp) | Shared data | Whether a `guarded_by` variable is touched without its lock |
+| [`class_locks.cpp`](examples/06-concurrency/class_locks.cpp) | Locks in a class | A member guarded by a lock, an order with a call in between, two objects of the same class |
 | [`thread_lifetime.cpp`](examples/06-concurrency/thread_lifetime.cpp) | Thread lifetime | A local handed to a detached thread is refuted; joining, and static storage, are proved |
 | [`unique_lock.cpp`](examples/06-concurrency/unique_lock.cpp) | Tagged construction | A lock merely constructed with `defer_lock` is not mistaken for one held |
 | [`recursive.cpp`](examples/06-concurrency/recursive.cpp) | Recursive mutexes | Balances the levels, distinct from acquiring a plain mutex twice |

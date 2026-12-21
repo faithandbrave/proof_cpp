@@ -507,6 +507,66 @@ unsigned shared_counter guarded_by(m);
 [`examples/06-concurrency/mutex.cpp`](examples/06-concurrency/mutex.cpp) の `order_ab` と `order_ba` は、それぞれ単体では正しい。
 2つを合わせて初めてデッドロックしうることが分かる。
 
+### クラスの中でのロックの追跡
+
+デッドロックは、関数ひとつを見ても決まらない。
+どの関数がどの順にロックを取るか、そしてそれがどのスレッドから呼ばれうるかで決まる。
+ここでは、どの関数もどのスレッドから呼ばれうるものとして扱う。
+呼び出し側を限定していないので、「複数のスレッドが、あるクラスの関数を思い思いに呼ぶ」という使われ方がそのまま検査の前提になる。
+
+呼び出し先が内部で取るロックは、呼び出し側の保持集合には現れない。
+そのままでは、一段はさんだだけの循環を取り逃がす。
+そこで関数ごとに「この関数を呼ぶと推移的にどのロックを取るか」を呼び出しグラフ上の不動点として求め、呼び出しの時点で保持していたロックとの間に辺を張る。
+保持集合は有限なので、相互再帰があっても繰り返しは止まる。
+
+[`examples/06-concurrency/class_locks.cpp`](examples/06-concurrency/class_locks.cpp) の `backward` は `right` を保持したまま `take_left` を呼ぶ。
+保持集合に見えるのは `right` だけだが、呼び先が `left` を取るので実質は `right` → `left` であり、`forward` と合わせて循環になる。
+
+ロックには2通りの呼び名を与えている。
+関数の中でオブジェクトを区別するインスタンスの呼び名（`q.left`、`this.guard`）と、関数をまたいで同じロックを指す宣言の呼び名（`Pair::left`）である。
+解放忘れと二重取得はインスタンスで見る。
+`a.m` と `b.m` を順に取るのは二重取得ではないからである。
+取得順序は宣言で見る。
+別々のスレッドが別々のオブジェクトに対して同じ関数を呼ぶ場合を捉えたいためで、口座振替で有名な形は `Account::guard` → `Account::guard` の自己ループとして出る。
+
+```
+── ロックの取得順序 ──
+    Account::guard を取る: Account::transfer、use
+    left を取る: backward、forward、take_left、use
+    right を取る: backward、forward、touch_right、use
+  [反例] デッドロック: ロックの取得順序に循環がある
+         Account::guard → Account::guard
+         同じ宣言のロックを2つ続けて取っている。別々のオブジェクトなら
+         それ自体は正しいが、2つのスレッドが逆の組で呼ぶと待ち合わせる。
+  [反例] デッドロック: ロックの取得順序に循環がある
+         left → right → left
+```
+
+クラスのメンバを守るロックは、仕様ファイルの型の節に宣言する。
+Clang の Thread Safety Analysis の `GUARDED_BY` と同じ考えで、そのメンバはそのロックを保持しているあいだだけ触ってよい。
+メンバに付けた `guarded_by` 属性を ClangIR がまだ扱えない（`emitLValueForField: AnnotateAttr` が未実装）ため、変数と違って注釈では書けない。
+
+```
+type Counter {
+    guarded_by m { n }
+}
+```
+
+この宣言は `this` だけでなく、引数で渡された同じ型のオブジェクトにも効く。
+`transfer(Account& to)` が `to.balance` を触るなら、`to.guard` を保持しているかが問われる。
+自分のロックでは相手のメンバを守れない。
+
+```
+── 関数 Account::peek_other ──
+  [反例] データ競合: ロックを持たない共有データへのアクセス
+         `to.balance` は `to.guard` が守っているが、ロックを保持しないまま読み出ししている
+```
+
+ミューテックスは必ずクラス型なので、メンバのロックへのアクセスは CIR では `cir.get_member` にならず、バイトオフセットの計算として出る。
+名前はどの演算にも入っていないが、`cir.ptr_stride` に付いた `loc` がメンバの宣言位置を指しているので、そこから読んでいる。
+先頭のメンバだけはオフセットの計算が出ないため名前を読む手がかりがなく、`Counter::@0` のようにオフセットで表示する。
+ロックを先頭に置かなければ名前のまま出る。
+
 ```
 ── 関数 early_return ──
   [反例] ロックの解放忘れ
@@ -1013,6 +1073,7 @@ size_t の幅        : 64 bit
 |----|------|------|
 | [`mutex.cpp`](examples/06-concurrency/mutex.cpp) | ロック | 解放忘れ・二重取得・不正な解放・取得順序の循環 |
 | [`data_race.cpp`](examples/06-concurrency/data_race.cpp) | 共有データ | `guarded_by` の変数に、ロックを持たずに触っていないか |
+| [`class_locks.cpp`](examples/06-concurrency/class_locks.cpp) | クラスの中のロック | ロックが守るメンバ、一段はさんだ取得順序、同じクラスの2つのオブジェクト |
 | [`thread_lifetime.cpp`](examples/06-concurrency/thread_lifetime.cpp) | スレッドの寿命 | 切り離したスレッドへローカルを渡していれば反例。join する形と静的記憶域は証明できる |
 | [`unique_lock.cpp`](examples/06-concurrency/unique_lock.cpp) | タグ付き構築 | `defer_lock` で構築しただけの状態を、取得済みと取り違えない |
 | [`recursive.cpp`](examples/06-concurrency/recursive.cpp) | 再帰ミューテックス | 段数の釣り合いを見る。ふつうのミューテックスの二重取得とは区別する |

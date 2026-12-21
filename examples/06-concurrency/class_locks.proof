@@ -1,0 +1,16 @@
+-- どのメンバを、どのロックが守るか。
+-- Which lock guards which member.
+--
+-- Clang の Thread Safety Analysis の `GUARDED_BY` と同じ考えで、「このメンバは
+-- このロックを保持しているあいだだけ触ってよい」と宣言する。メンバに付けた
+-- `guarded_by` 属性は ClangIR がまだ扱えない（`emitLValueForField: AnnotateAttr`
+-- が未実装）ため、宣言はここに書く。
+-- The same idea as GUARDED_BY in Clang's Thread Safety Analysis. An attribute on
+-- the member itself is not yet handled by ClangIR, so the declaration lives here.
+type Counter {
+    guarded_by m { n }
+}
+
+type Account {
+    guarded_by guard { balance }
+}
