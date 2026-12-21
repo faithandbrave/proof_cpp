@@ -867,6 +867,12 @@ written in both Japanese and English.
 |---------|---------|--------|
 | `factorial.cpp` | Recursion depth | Detects a measure that does not fall, and one that breaks the lower bound |
 
+### 16-struct
+
+| Example | Subject | Result |
+|---------|---------|--------|
+| `member.cpp` | Member-by-member tracking | Catches a partly initialised struct, and returning a pointer to a member |
+
 ### 15-exception
 
 | Example | Subject | Result |
@@ -927,7 +933,7 @@ report notes it.
 
 Not supported at present:
 
-- Access to class members (`cir.get_member`) and destructor bodies
+- Destructor bodies (the calls are followed; what is inside is not verified)
 - Threads themselves (lock checking covers only the static properties:
   acquisition order and forgotten releases)
 - `long double` (only `float` and `double`)

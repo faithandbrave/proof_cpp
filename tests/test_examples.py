@@ -280,6 +280,21 @@ CASES = [
             "`std::vector::at` が例外を投げる条件",
         ],
     ),
+    # 構造体のメンバごとの追跡。
+    (
+        "16-struct/member.cpp",
+        "c++17",
+        {"only": ["fully_initialised", "from_reference"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "16-struct/member.cpp",
+        "c++17",
+        {"only": ["partly_initialised", "member_of_local"], "check_all": True},
+        1,
+        ["不定値の読み出し", "ポインタを返している"],
+    ),
     # 未定義動作のパターン集。
     (
         "12-undefined/patterns.cpp",

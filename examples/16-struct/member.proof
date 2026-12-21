@@ -1,0 +1,6 @@
+fn fully_initialised () -> int {
+    ensures { result ≡ 3 }
+}
+
+fn from_reference (p : Point*) -> int {
+}

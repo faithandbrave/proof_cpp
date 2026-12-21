@@ -196,6 +196,8 @@ class Verifier:
         # 仮定に変える（モジュラ検証）。
         self.specs: dict[str, spec_mod.FunctionSpec] = specs or {}
         self.global_cells: dict[str, int] = {}
+        # 構造体のメンバごとの記憶域。(親の記憶域, メンバの番号) -> 記憶域
+        self.member_cells: dict[tuple[int, int], int] = {}
         # ロックの取得順序。(先に保持していたロック, 次に取ったロック)
         self.lock_edges: set[tuple[str, str]] = set()
         self.assumed_calls: list[str] = []
@@ -548,6 +550,7 @@ class Verifier:
         )
         self.cells = {}
         self.global_cells = {}
+        self.member_cells = {}
         self.lock_edges = set()
         self._counter = 0
         self._loop_counter = 0
@@ -1356,6 +1359,67 @@ class Verifier:
         state.vals[op.results[0]] = Value(base.ty, moved)
         return None
 
+    def op_cir_get_member(self, op: Op, state: State):
+        """構造体のメンバを指すポインタ。
+
+        メンバごとに別の記憶域として扱う。こうすると、どのメンバが初期化済みか、
+        どのメンバが書き換えられたかを個別に追える。
+        """
+        m = re.search(
+            r'cir\.get_member\s+(%[\w.]+)\[(\d+)\]\s*\{name = "([^"]*)"\}'
+            r".*->\s*(!cir\.ptr<.*?)\s*$",
+            op.header.strip(),
+        )
+        if m is None:
+            raise UnsupportedConstruct(f"読み取れない get_member: {op.header.strip()}")
+        index = int(m.group(2))
+        name = m.group(3)
+        ptr_ty = self.ty(m.group(4))
+        if not isinstance(ptr_ty, PtrType):
+            raise UnsupportedConstruct(f"メンバの型が読めない: {op.header.strip()}")
+
+        base = self.value_of(state, op.operands[0])
+        if not isinstance(base.expr, Place):
+            raise UnsupportedConstruct("メンバを取り出す先がオブジェクトでない")
+        parent = self.cells[base.expr.cell]
+
+        key = (base.expr.cell, index)
+        cell = self.member_cells.get(key)
+        if cell is None:
+            pointee = ptr_ty.pointee
+            if isinstance(pointee, ArrayType):
+                cell = self.new_cell(
+                    f"{parent.name}.{name}",
+                    pointee.element,
+                    pointee.count,
+                    external=parent.external,
+                )
+            else:
+                cell = self.new_cell(
+                    f"{parent.name}.{name}", pointee, 1, external=parent.external
+                )
+            self.member_cells[key] = cell
+            # 親が初期化済みとして扱われているなら、メンバもそれに従う。
+            initialized = parent.external or bool(
+                z3.is_true(z3.simplify(z3.Select(state.init[base.expr.cell], base.expr.offset)))
+            )
+            self.alloc_state_cell(state, cell, initialized=initialized)
+            # 親の寿命に従う。
+            self.cells[cell].scope_depth = parent.scope_depth
+            if base.expr.cell in state.dead:
+                state.dead.add(cell)
+        elif cell not in state.data and cell not in state.ptr_data:
+            self.alloc_state_cell(state, cell, initialized=parent.external)
+
+        # 親の寿命が尽きていれば、メンバもそうである。
+        if base.expr.cell in state.dead:
+            state.dead.add(cell)
+
+        state.vals[op.results[0]] = Value(
+            ptr_ty, Place(cell, _zero_offset(), base.expr.origin, base.expr.version)
+        )
+        return None
+
     def op_cir_base_class_addr(self, op: Op, state: State):
         """基底クラスの部分オブジェクトを指すポインタ。
 
@@ -1636,6 +1700,12 @@ class Verifier:
             ident
             for ident, cell in self.cells.items()
             if cell.scope_depth >= depth and not cell.external
+        }
+        # メンバの記憶域も、親と同じスコープで寿命が尽きる。
+        expired |= {
+            member
+            for (parent, _), member in self.member_cells.items()
+            if parent in expired
         }
         for st in states:
             # スコープを抜けたら、内側で宣言された名前は見えなくなる。
