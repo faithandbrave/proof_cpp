@@ -91,6 +91,18 @@ class Let(Expr):
 
 
 @dataclass
+class Quant(Expr):
+    """`∀ i. 式` と `∃ i. 式`。有界量化は `0 ≤ i × i < n → …` の形で書く。"""
+
+    kind: str  # "∀" または "∃"
+    var: str
+    body: Expr
+
+    def __str__(self) -> str:
+        return f"{self.kind} {self.var}. {self.body}"
+
+
+@dataclass
 class Member(Expr):
     """`s.count`。構造体のメンバを指す。"""
 
@@ -188,7 +200,7 @@ _TOKEN_RE = re.compile(
   | (?P<ident>[A-Za-z_][A-Za-z_0-9']*)
   | (?P<op>
         ::|<<|>>|<=|>=|==|!=|&&|\|\||->|\.\.|
-        [≤≥≡≢∧∨¬→×λ]|
+        [≤≥≡≢∧∨¬→×λ∀∃]|
         [-+*/%<>!?:;,(){}=\[\].\\&]
     )
     """,
@@ -207,6 +219,8 @@ _NORMALIZE = {
     "!": "¬",
     "->": "→",
     "\\": "λ",
+    "forall": "∀",
+    "exists": "∃",
 }
 
 
@@ -417,6 +431,23 @@ class Parser:
     # 式 -------------------------------------------------------------------
 
     def parse_expr(self) -> Expr:
+        # `∀ i. 式` / `∃ i. 式`。ASCII では forall / exists と書ける。
+        for sign in ("∀", "∃"):
+            if self.at(sign) or (self.current.kind == "ident" and self.current.text in
+                                 ("forall", "exists") and _NORMALIZE[self.current.text] == sign):
+                self.pos += 1
+                names: list[str] = []
+                while self.current.kind == "ident":
+                    names.append(self.current.text)
+                    self.pos += 1
+                if not names:
+                    raise SpecError(f"{self.current.line} 行目: {sign} の変数名が必要")
+                self.expect(".")
+                body = self.parse_expr()
+                for vname in reversed(names):
+                    body = Quant(sign, vname, body)
+                return body
+
         if self.at("λ"):
             self.pos += 1
             names: list[str] = []

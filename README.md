@@ -13,6 +13,131 @@ C++ source ──clang -fclangir──▶ ClangIR ──[ proof_cpp ]──▶ L
                            contracts (pre/post) knowledge of the target environment
 ```
 
+## Requirements
+
+- A Clang built with ClangIR enabled
+- Python 3.10 or later, and Z3
+
+The driver option `-fclangir` has been present since LLVM 21, but CIR generation is still filling in, so this verifier targets the next release, LLVM 24.
+It was tested with `clang version 24.0.0git`.
+LLVM releases every six months (23.1.0 was released on 2026-08-25), so LLVM 24 is expected in the first half of 2027.
+Until then, build the `main` branch.
+
+ClangIR is disabled by default (`CLANG_ENABLE_CIR` is `OFF`), so enable it at build time.
+MLIR is pulled in as a dependency and does not have to be listed among the projects.
+
+```sh
+cmake -S llvm -B build -G Ninja \
+  -DLLVM_ENABLE_PROJECTS=clang \
+  -DCLANG_ENABLE_CIR=ON \
+  -DCMAKE_BUILD_TYPE=Release
+ninja -C build clang
+```
+
+On the Python side:
+
+```sh
+python3 -m venv .venv
+./.venv/bin/pip install z3-solver
+```
+
+Point the tool at the compiler with the environment variable `PROOF_CPP_CLANG`, or with `--clang`.
+
+```sh
+export PROOF_CPP_CLANG=/path/to/llvm/build/bin/clang++
+```
+
+Instead of the environment variable you may write it in `.env.local` at the root of the repository; that file is a local setting and is not committed.
+With neither, `clang++` from `PATH` is used.
+
+```sh
+echo 'PROOF_CPP_CLANG=/path/to/llvm/build/bin/clang++' > .env.local
+```
+
+If the compiler you point at has ClangIR disabled, the tool says so and stops.
+
+## Usage
+
+### Installing
+
+```sh
+git clone https://github.com/faithandbrave/proof_cpp.git
+cd proof_cpp
+python3 -m venv .venv
+.venv/bin/pip install -e .          # .[dev] to run the lint as well
+```
+
+Point it at a clang built with ClangIR through `PROOF_CPP_CLANG` or `--clang`.
+
+```sh
+export PROOF_CPP_CLANG=/path/to/clang++
+```
+
+### Trying it
+
+Put a `.proof` of the same name beside the function to be proved.
+
+```cpp
+// midpoint.cpp
+int midpoint_naive(int lo, int hi) { return (lo + hi) / 2; }
+int midpoint_safe(int lo, int hi) { return lo + (hi - lo) / 2; }
+```
+
+```
+-- midpoint.proof
+fn midpoint_naive (lo : int) (hi : int) -> int {
+    requires { 0 ≤ lo × lo ≤ hi }
+    ensures  { lo ≤ result × result ≤ hi }
+}
+
+fn midpoint_safe (lo : int) (hi : int) -> int {
+    requires { 0 ≤ lo × lo ≤ hi }
+    ensures  { lo ≤ result × result ≤ hi }
+}
+```
+
+```sh
+./verify midpoint.cpp
+```
+
+The naive one overflows at `lo + hi` and is refuted; `lo + (hi - lo) / 2` is
+proved. Every symbol has an ASCII spelling (`<=` for `≤`, `&&` for `×`, `==`
+for `≡`).
+
+### Running it
+
+```sh
+./verify examples/01-integer/midpoint.cpp              # picks up the .proof file of the same name
+./verify examples/01-integer/add.cpp --env             # also print the assumed environment
+./verify examples/01-integer/shift.cpp --std c++20     # choose the language version
+./verify examples/01-integer/undefined_behavior.cpp --all   # also check functions without contracts for UB
+./verify foo.cpp -X=-Iinclude               # pass an argument to the compiler (for proof_assert)
+./verify foo.cpp --only f --only g          # restrict to certain functions
+./verify foo.cpp --unroll 16                # unroll a loop instead of giving an invariant
+./verify foo.cpp --emit-llvm foo.ll         # emit LLVM IR only if the proof succeeds
+```
+
+Example run (the real output is in Japanese; translated here):
+
+```
+$ ./verify examples/01-integer/midpoint.cpp
+── function midpoint_naive  [_Z14midpoint_naiveii] ────────
+  contracts from: specification file
+  verification conditions: 2 (proved 0 / refuted 2 / unknown 0)
+  [counterexample] undefined behaviour: signed integer overflow
+         overflow in signed integer addition (!s32i)
+         at: %5 = cir.add nsw %3, %4 : !s32i
+         counterexample: hi = 2147483646, lo = 1610612737
+  [counterexample] postcondition
+         postcondition `result == ( lo + hi ) / 2`
+         counterexample: hi = 1610615102, lo = 1610614977
+  → not proved
+
+── function midpoint_safe  [_Z13midpoint_safeii] ──────────
+  verification conditions: 4 (proved 4 / refuted 0 / unknown 0)
+  → proved: no undefined behaviour, postconditions hold (partial correctness)
+```
+
 ## Why between ClangIR and LLVM IR?
 
 Most of the information needed to reason about undefined behaviour is lost on the way down to LLVM IR.
@@ -573,80 +698,6 @@ Contiguous sequences work the same way: what `size()` returned is remembered as 
          `std::vector::operator[]` requires `arg1 < size this` to hold before the call
          counterexample: v.size = 13211731719356416, i = 13211731719356416
 ── function checked ──         // if (i < v.size()) { return v[i]; }
-  → proved: no undefined behaviour, postconditions hold (partial correctness)
-```
-
-## Requirements
-
-- A Clang built with ClangIR enabled
-- Python 3.10 or later, and Z3
-
-The driver option `-fclangir` has been present since LLVM 21, but CIR generation is still filling in, so this verifier targets the next release, LLVM 24.
-It was tested with `clang version 24.0.0git`.
-LLVM releases every six months (23.1.0 was released on 2026-08-25), so LLVM 24 is expected in the first half of 2027.
-Until then, build the `main` branch.
-
-ClangIR is disabled by default (`CLANG_ENABLE_CIR` is `OFF`), so enable it at build time.
-MLIR is pulled in as a dependency and does not have to be listed among the projects.
-
-```sh
-cmake -S llvm -B build -G Ninja \
-  -DLLVM_ENABLE_PROJECTS=clang \
-  -DCLANG_ENABLE_CIR=ON \
-  -DCMAKE_BUILD_TYPE=Release
-ninja -C build clang
-```
-
-On the Python side:
-
-```sh
-python3 -m venv .venv
-./.venv/bin/pip install z3-solver
-```
-
-Point the tool at the compiler with the environment variable `PROOF_CPP_CLANG`, or with `--clang`.
-
-```sh
-export PROOF_CPP_CLANG=/path/to/llvm/build/bin/clang++
-```
-
-Instead of the environment variable you may write it in `.env.local` at the root of the repository; that file is a local setting and is not committed.
-With neither, `clang++` from `PATH` is used.
-
-```sh
-echo 'PROOF_CPP_CLANG=/path/to/llvm/build/bin/clang++' > .env.local
-```
-
-If the compiler you point at has ClangIR disabled, the tool says so and stops.
-
-## Usage
-
-```sh
-./verify examples/01-integer/midpoint.cpp              # picks up the .proof file of the same name
-./verify examples/01-integer/add.cpp --env             # also print the assumed environment
-./verify examples/01-integer/shift.cpp --std c++20     # choose the language version
-./verify examples/01-integer/undefined_behavior.cpp --all   # also check functions without contracts for UB
-./verify foo.cpp --emit-llvm foo.ll         # emit LLVM IR only if the proof succeeds
-```
-
-Example run (the real output is in Japanese; translated here):
-
-```
-$ ./verify examples/01-integer/midpoint.cpp
-── function midpoint_naive  [_Z14midpoint_naiveii] ────────
-  contracts from: specification file
-  verification conditions: 2 (proved 0 / refuted 2 / unknown 0)
-  [counterexample] undefined behaviour: signed integer overflow
-         overflow in signed integer addition (!s32i)
-         at: %5 = cir.add nsw %3, %4 : !s32i
-         counterexample: hi = 2147483646, lo = 1610612737
-  [counterexample] postcondition
-         postcondition `result == ( lo + hi ) / 2`
-         counterexample: hi = 1610615102, lo = 1610614977
-  → not proved
-
-── function midpoint_safe  [_Z13midpoint_safeii] ──────────
-  verification conditions: 4 (proved 4 / refuted 0 / unknown 0)
   → proved: no undefined behaviour, postconditions hold (partial correctness)
 ```
 

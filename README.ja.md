@@ -13,6 +13,130 @@ C++ ソース ──clang -fclangir──▶ ClangIR ──[ proof_cpp ]──�
                               契約 (pre/post)  ターゲット環境の知識
 ```
 
+## 必要なもの
+
+- ClangIR を有効にした Clang
+- Python 3.10 以降と Z3
+
+ClangIR を使うドライバオプション `-fclangir` は LLVM 21 から入っているが、CIR の生成自体がまだ揃っていくところなので、この検証器は次のリリースである LLVM 24 を対象にしている。
+動作確認は `clang version 24.0.0git` で行った。
+LLVM のリリースは半年ごとで（23.1.0 は 2026-08-25）、LLVM 24 は 2027 年前半の見込みである。
+それまでは main ブランチをビルドして使う。
+
+ClangIR はビルド時に既定で無効 (`CLANG_ENABLE_CIR` が `OFF`) なので、有効にしてビルドする。
+MLIR は依存として自動的に引き込まれるため、プロジェクトに並べなくてよい。
+
+```sh
+cmake -S llvm -B build -G Ninja \
+  -DLLVM_ENABLE_PROJECTS=clang \
+  -DCLANG_ENABLE_CIR=ON \
+  -DCMAKE_BUILD_TYPE=Release
+ninja -C build clang
+```
+
+Python 側:
+
+```sh
+python3 -m venv .venv
+./.venv/bin/pip install z3-solver
+```
+
+clang の場所は環境変数 `PROOF_CPP_CLANG` か `--clang` で指定する。
+
+```sh
+export PROOF_CPP_CLANG=/path/to/llvm/build/bin/clang++
+```
+
+環境変数の代わりに、リポジトリ直下の `.env.local` に書いてもよい（手元用の設定なのでリポジトリには含めない）。
+どちらも無ければ `PATH` 上の `clang++` を使う。
+
+```sh
+echo 'PROOF_CPP_CLANG=/path/to/llvm/build/bin/clang++' > .env.local
+```
+
+ClangIR が無効な clang を指していると、その旨を伝えて止まる。
+
+## 使い方
+
+### 入れる
+
+```sh
+git clone https://github.com/faithandbrave/proof_cpp.git
+cd proof_cpp
+python3 -m venv .venv
+.venv/bin/pip install -e .          # lint も回すなら .[dev]
+```
+
+ClangIR 入りの clang の場所は、`PROOF_CPP_CLANG` 環境変数か `--clang` で渡す。
+
+```sh
+export PROOF_CPP_CLANG=/path/to/clang++
+```
+
+### 試す
+
+証明したい関数の隣に、同じ名前の `.proof` を置く。
+
+```cpp
+// midpoint.cpp
+int midpoint_naive(int lo, int hi) { return (lo + hi) / 2; }
+int midpoint_safe(int lo, int hi) { return lo + (hi - lo) / 2; }
+```
+
+```
+-- midpoint.proof
+fn midpoint_naive (lo : int) (hi : int) -> int {
+    requires { 0 ≤ lo × lo ≤ hi }
+    ensures  { lo ≤ result × result ≤ hi }
+}
+
+fn midpoint_safe (lo : int) (hi : int) -> int {
+    requires { 0 ≤ lo × lo ≤ hi }
+    ensures  { lo ≤ result × result ≤ hi }
+}
+```
+
+```sh
+./verify midpoint.cpp
+```
+
+素朴なほうは `lo + hi` が桁あふれするので反例が出て、`lo + (hi - lo) / 2` は証明できる。
+記号は ASCII でも書ける（`≤` は `<=`、`×` は `&&`、`≡` は `==`）。
+
+### 実行の仕方
+
+```sh
+./verify examples/01-integer/midpoint.cpp              # 同名の .proof を自動で読む
+./verify examples/01-integer/add.cpp --env             # 前提にしている環境も表示する
+./verify examples/01-integer/shift.cpp --std c++20     # 言語バージョンを変える
+./verify examples/01-integer/undefined_behavior.cpp --all   # 契約が無い関数も UB 検査する
+./verify foo.cpp --emit-llvm foo.ll         # 証明が通ったときだけ LLVM IR を出す
+./verify foo.cpp -X=-Iinclude               # コンパイラへ引数を渡す（proof_assert を使うとき）
+./verify foo.cpp --only f --only g          # 関数を絞る
+./verify foo.cpp --unroll 16                # 不変条件の代わりにループを展開する回数
+```
+
+実行例:
+
+```
+$ ./verify examples/01-integer/midpoint.cpp
+── 関数 midpoint_naive  [_Z14midpoint_naiveii] ────────────
+  契約の出どころ: 仕様ファイル
+  検証条件: 2 件（証明 0 / 反例 2 / 不明 0）
+  [反例] 未定義動作: 符号付き整数のオーバーフロー
+         符号付き整数の加算によるオーバーフロー（!s32i）
+         該当: %5 = cir.add nsw %3, %4 : !s32i
+         反例: hi = 2147483646, lo = 1610612737
+  [反例] 事後条件
+         事後条件 `result == ( lo + hi ) / 2`
+         反例: hi = 1610615102, lo = 1610614977
+  → 証明できなかった
+
+── 関数 midpoint_safe  [_Z13midpoint_safeii] ──────────────
+  検証条件: 4 件（証明 4 / 反例 0 / 不明 0）
+  → 証明できた: 未定義動作が起きず、事後条件を満たす（部分正当性）
+```
+
 ## なぜ ClangIR と LLVM IR の間なのか
 
 未定義動作の証明に必要な情報は、LLVM IR へ降りる過程でほとんど失われる。
@@ -594,80 +718,6 @@ void manual_early_return(int x)         // → 反例: x = -1
          `std::vector::operator[]` の事前条件 `arg1 < size this` を呼び出し前に満たす
          反例: v.size = 13211731719356416, i = 13211731719356416
 ── 関数 checked ──             // if (i < v.size()) { return v[i]; }
-  → 証明できた: 未定義動作が起きず、事後条件を満たす（部分正当性）
-```
-
-## 必要なもの
-
-- ClangIR を有効にした Clang
-- Python 3.10 以降と Z3
-
-ClangIR を使うドライバオプション `-fclangir` は LLVM 21 から入っているが、CIR の生成自体がまだ揃っていくところなので、この検証器は次のリリースである LLVM 24 を対象にしている。
-動作確認は `clang version 24.0.0git` で行った。
-LLVM のリリースは半年ごとで（23.1.0 は 2026-08-25）、LLVM 24 は 2027 年前半の見込みである。
-それまでは main ブランチをビルドして使う。
-
-ClangIR はビルド時に既定で無効 (`CLANG_ENABLE_CIR` が `OFF`) なので、有効にしてビルドする。
-MLIR は依存として自動的に引き込まれるため、プロジェクトに並べなくてよい。
-
-```sh
-cmake -S llvm -B build -G Ninja \
-  -DLLVM_ENABLE_PROJECTS=clang \
-  -DCLANG_ENABLE_CIR=ON \
-  -DCMAKE_BUILD_TYPE=Release
-ninja -C build clang
-```
-
-Python 側:
-
-```sh
-python3 -m venv .venv
-./.venv/bin/pip install z3-solver
-```
-
-clang の場所は環境変数 `PROOF_CPP_CLANG` か `--clang` で指定する。
-
-```sh
-export PROOF_CPP_CLANG=/path/to/llvm/build/bin/clang++
-```
-
-環境変数の代わりに、リポジトリ直下の `.env.local` に書いてもよい（手元用の設定なのでリポジトリには含めない）。
-どちらも無ければ `PATH` 上の `clang++` を使う。
-
-```sh
-echo 'PROOF_CPP_CLANG=/path/to/llvm/build/bin/clang++' > .env.local
-```
-
-ClangIR が無効な clang を指していると、その旨を伝えて止まる。
-
-## 使い方
-
-```sh
-./verify examples/01-integer/midpoint.cpp              # 同名の .proof を自動で読む
-./verify examples/01-integer/add.cpp --env             # 前提にしている環境も表示する
-./verify examples/01-integer/shift.cpp --std c++20     # 言語バージョンを変える
-./verify examples/01-integer/undefined_behavior.cpp --all   # 契約が無い関数も UB 検査する
-./verify foo.cpp --emit-llvm foo.ll         # 証明が通ったときだけ LLVM IR を出す
-```
-
-実行例:
-
-```
-$ ./verify examples/01-integer/midpoint.cpp
-── 関数 midpoint_naive  [_Z14midpoint_naiveii] ────────────
-  契約の出どころ: 仕様ファイル
-  検証条件: 2 件（証明 0 / 反例 2 / 不明 0）
-  [反例] 未定義動作: 符号付き整数のオーバーフロー
-         符号付き整数の加算によるオーバーフロー（!s32i）
-         該当: %5 = cir.add nsw %3, %4 : !s32i
-         反例: hi = 2147483646, lo = 1610612737
-  [反例] 事後条件
-         事後条件 `result == ( lo + hi ) / 2`
-         反例: hi = 1610615102, lo = 1610614977
-  → 証明できなかった
-
-── 関数 midpoint_safe  [_Z13midpoint_safeii] ──────────────
-  検証条件: 4 件（証明 4 / 反例 0 / 不明 0）
   → 証明できた: 未定義動作が起きず、事後条件を満たす（部分正当性）
 ```
 
