@@ -15,3 +15,10 @@
 #  define post(...) __attribute__((annotate("post:" #__VA_ARGS__)))
 #  define invariant(...) __attribute__((annotate("invariant:" #__VA_ARGS__)))
 #endif
+
+// ロックの取得と解放。C++ の契約にはない拡張で、ミューテックスの解放忘れと
+// ロック順序の逆転を検査するために使う。
+#if !defined(acquires)
+#  define acquires(...) __attribute__((annotate("acquires:" #__VA_ARGS__)))
+#  define releases(...) __attribute__((annotate("releases:" #__VA_ARGS__)))
+#endif

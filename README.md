@@ -5,7 +5,9 @@ English | [日本語](README.ja.md)
 proof_cpp reads C++ functions at the ClangIR (CIR) level and uses an SMT solver
 (Z3) to prove that they are free of undefined behaviour and that they satisfy
 the contracts written in a separate file. Only when the proof succeeds does it
-lower the translation unit to LLVM IR through the same path.
+lower the translation unit to LLVM IR through the same path. The notation for
+contracts follows Rattle and AnTT, the proof assistant its contracts are written
+in.
 
 ```
 C++ source ──clang -fclangir──▶ ClangIR ──[ proof_cpp ]──▶ LLVM IR ──▶ machine code
@@ -117,6 +119,87 @@ audited. Whether you chose to validate the input (`apply_checked`) or to state
 the external guarantee as an assumption (`apply_trusted`) is visible both in the
 source and in the report.
 
+## Pointer validity and lifetime
+
+ClangIR keeps scopes as `cir.scope` and destructor calls as `cir.cleanup.scope`,
+and distinguishes null through `cir.const #cir.ptr<null>`. The verifier
+therefore tracks whether each piece of storage is alive and checks validity at
+every dereference.
+
+```
+$ ./verify examples/lifetime.cpp --all
+── function dangling ──
+  [counterexample] undefined behaviour: returning a pointer to an object whose lifetime ends
+         returning a pointer to `x`, local to the function
+── function use_after_scope ──
+  [counterexample] undefined behaviour: access to an object whose lifetime has ended
+         read of `y`, whose lifetime has ended
+── function ok_scope ──
+  → proved: no undefined behaviour, postconditions hold (partial correctness)
+```
+
+A pointer parameter is treated as something the caller may pass null for. Paths
+are split between pointing at valid storage and being null, so `deref` in
+`examples/pointer.cpp` is refuted.
+
+```
+  [counterexample] undefined behaviour: dereference of a null pointer
+         counterexample: p = nullptr
+```
+
+To get it through, either narrow it with a precondition or rule it out in the
+function; both are proved.
+
+```
+fn deref_safe (p : int*) -> int {
+    requires { p ≢ nullptr }
+}
+```
+
+```cpp
+int deref_checked(int* p)   // proved with no contract
+{
+    if (p == nullptr) { return 0; }
+    return *p;
+}
+```
+
+## Mutexes and deadlock
+
+Acquiring and releasing a lock is written with `acquires` / `releases`, an
+extension that C++ contracts do not have. `lock` and `unlock` have no body, so
+only the annotations reach the verifier.
+
+```cpp
+struct Mutex {
+    void lock() acquires(this);
+    void unlock() releases(this);
+};
+```
+
+For each function, the set of held locks is tracked and four things are checked.
+
+| Check | What it means |
+|-------|---------------|
+| Forgotten release | A lock is still held on leaving the function, including along early-return paths |
+| Double acquisition | A lock already held is acquired again (self-deadlock) |
+| Stray release | A lock that is not held is released |
+| Cycle in the order | Acquisition order is collected from every function in the translation unit and the directed graph is searched for a cycle |
+
+In `examples/mutex.cpp`, `order_ab` and `order_ba` are each correct on their
+own; only together do they show that a deadlock is possible.
+
+```
+── function early_return ──
+  [counterexample] forgotten lock release
+         a lock is still held on leaving the function: a
+         counterexample: x = -1
+── lock acquisition order ──
+  [counterexample] deadlock: the acquisition order has a cycle
+         a → b → a
+         Two threads acquiring in these orders can wait on each other.
+```
+
 ## Requirements
 
 - A Clang built with ClangIR enabled
@@ -199,35 +282,64 @@ $ ./verify examples/midpoint.cpp
 
 ### In a separate file (.proof)
 
-Leave the C++ source untouched and put `foo.proof` next to `foo.cpp`.
+Leave the C++ source untouched and put `foo.proof` next to `foo.cpp`. The notation
+follows Rattle and [AnTT](https://github.com/anthropics/rattle), the proof
+assistant its contracts are written in: clauses are braced, as in
+`requires { ... }`, and expressions apply functions by juxtaposition, as AnTT
+does.
 
 ```
-fn sum_to(int n) -> int {
-    requires 0 <= n && n <= 1000;
+-- the sum of 0 up to n-1
+fn sum_to (n : int) -> int {
+    requires { 0 ≤ n × n ≤ 1000 }
 
-    invariant 0 <= i && i <= n;
-    invariant s == i * (i - 1) / 2;
+    invariant { 0 ≤ i × i ≤ n }
+    invariant { s ≡ i * (i - 1) / 2 }
 
-    ensures   result == n * (n - 1) / 2;
+    ensures   { result ≡ n * (n - 1) / 2 }
 }
 ```
 
-There are five kinds of clause.
+There are seven kinds of clause.
 
 | Clause | Meaning |
 |--------|---------|
-| `requires` | Precondition, assumed on entry |
-| `ensures` | Postcondition; the return value is referred to as `result` |
-| `invariant` | Loop invariant; with several loops, number them as `invariant 1: ...` |
-| `assume` | An assumption about the environment: assumed, never proved |
-| `unroll` | How many times to unroll a loop, instead of giving an invariant |
+| `requires { … }` | Precondition, assumed on entry |
+| `ensures { … }` | Postcondition; the return value is `result`, or bind it with `λ r. …` |
+| `invariant { … }` | Loop invariant; with several loops, number them as `invariant 1 { … }` |
+| `assume { … }` | An assumption about the environment: assumed, never proved |
+| `acquires { … }` | A lock this function acquires |
+| `releases { … }` | A lock this function releases |
+| `unroll N` | How many times to unroll a loop, instead of giving an invariant |
+
+Both the AnTT spelling and an ASCII spelling are accepted; ASCII is easier to
+type when the contract goes in the C++ source.
+
+| AnTT | ASCII | Meaning |
+|------|-------|---------|
+| `≡` | `==` | equal |
+| `≢` | `!=` | not equal |
+| `≤` | `<=` | at most (`≥` is `>=`) |
+| `×` | `&&` | and (`∧` also works) |
+| `∨` | `\|\|` | or |
+| `¬` | `!` | not |
+| `→` | `->` | implies |
+| `λ x. e` | `\x. e` | function |
+
+AnTT has no `≥` or `>`; the idiom is to write `b ≤ a`. This verifier accepts
+both, but the examples follow AnTT and write `0 < whole`.
+
+Functions are applied by juxtaposition: `abs x`, `max a b`,
+`cond (0 < x) (r ≡ x) (r ≡ 0)`. Available are `abs` / `min` / `max` / `cond`,
+along with `let x = e in f` and `if c then a else b`.
 
 Integers in these expressions are read as mathematical integers that do not
-overflow. Writing `a + b <= INT_MAX` therefore means "the (non-overflowing) sum
-of a and b fits in an int". The available constants (`INT_MAX`, `SIZE_MAX`,
-`CHAR_BIT` and so on) are derived from the target environment. `abs`, `min` and
-`max` are available. In loop invariants you may refer to the local variables
-visible at that point by name, because ClangIR keeps them as `cir.alloca "i"`.
+overflow. Writing `a + b ≤ intMax` therefore means "the (non-overflowing) sum of
+a and b fits in an int". The available constants (`intMax`, `sizeMax`, `charBit`
+and so on; the `INT_MAX` spelling works too) are derived from the target
+environment. In loop invariants you may refer to the local variables visible at
+that point by name, because ClangIR keeps them as `cir.alloca "i"`. For pointers,
+`p ≢ nullptr` and `*p` can be written.
 
 ### In the C++ source (pre / post)
 
@@ -239,7 +351,7 @@ verifier reads them.
 
 ```cpp
 int average(int a, int b)
-    pre(a >= 0) pre(b >= 0)
+    pre(0 <= a) pre(0 <= b)
     post(r: r == (a + b) / 2)
 {
     return a / 2 + b / 2 + (a % 2 + b % 2) / 2;
@@ -288,6 +400,9 @@ behaviour under which conditions (`LanguageModel` in `cirproof/target.py`).
 | Overflow of a signed left shift | Undefined behaviour up to C++17; modulo 2^N from C++20 |
 | Reading an indeterminate value | Undefined behaviour up to C++23; erroneous behaviour in C++26 (P2795R5) |
 | Out-of-bounds array access | Undefined behaviour |
+| Dereference of a null pointer | Undefined behaviour |
+| Access to an object whose lifetime has ended | Undefined behaviour (scopes tracked through `cir.scope`) |
+| Returning a pointer to an object whose lifetime ends | Reported as undefined behaviour at the caller |
 | Integer promotion | Explicit as `cir.cast integral`, so the prover sees that the arithmetic happens in the promoted type |
 
 Differences between language versions do show up in the results.
@@ -309,6 +424,9 @@ of a negative value and its overflow — but is proved under C++20.
 | `shift.cpp` | Left shift | The result depends on the language version |
 | `contract_in_source.cpp` | In-source contracts | `pre` / `post` read through ClangIR |
 | `pipeline.cpp` | Verification across functions | The caller that fails to forward preconditions is refuted |
+| `lifetime.cpp` | Pointer lifetime | Detects dangling, null and uninitialised pointers |
+| `pointer.cpp` | Pointer parameters | Checked on the assumption that null may be passed |
+| `mutex.cpp` | Locks | Forgotten release, double acquisition, stray release, cycle in the order |
 | `input_validation.cpp` | External input | Points out missing validation and makes the trust boundary explicit |
 | `undefined_behavior.cpp` | No contracts | Checks undefined behaviour only, and reports counterexamples |
 
@@ -336,7 +454,11 @@ report notes it.
 
 Not supported at present:
 
-- Calls to functions taking pointer parameters (the callee could write through them)
+- Calls to functions taking pointer parameters (the callee could write through
+  them; functions declaring only `acquires` / `releases` are allowed)
+- Access to class members (`cir.get_member`) and destructor bodies
+- Threads themselves (lock checking covers only the static properties:
+  acquisition order and forgotten releases)
 - Floating point
 - Classes, writes through references, dynamic allocation, exceptions
 - Termination (partial correctness only)

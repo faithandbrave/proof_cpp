@@ -172,7 +172,7 @@ class Environment:
         def umax(bits: int) -> int:
             return (1 << bits) - 1
 
-        return {
+        table = {
             "CHAR_BIT": char_bit,
             "SCHAR_MIN": smin(char_bit),
             "SCHAR_MAX": smax(char_bit),
@@ -193,6 +193,32 @@ class Environment:
             "PTRDIFF_MIN": smin(size_w),
             "PTRDIFF_MAX": smax(size_w),
         }
+
+        # AnTT や Haskell の流儀に合わせた綴りでも引けるようにする。
+        camel = {
+            "CHAR_BIT": "charBit",
+            "SCHAR_MIN": "scharMin",
+            "SCHAR_MAX": "scharMax",
+            "UCHAR_MAX": "ucharMax",
+            "SHRT_MIN": "shortMin",
+            "SHRT_MAX": "shortMax",
+            "USHRT_MAX": "ushortMax",
+            "INT_MIN": "intMin",
+            "INT_MAX": "intMax",
+            "UINT_MAX": "uintMax",
+            "LONG_MIN": "longMin",
+            "LONG_MAX": "longMax",
+            "ULONG_MAX": "ulongMax",
+            "LLONG_MIN": "llongMin",
+            "LLONG_MAX": "llongMax",
+            "ULLONG_MAX": "ullongMax",
+            "SIZE_MAX": "sizeMax",
+            "PTRDIFF_MIN": "ptrdiffMin",
+            "PTRDIFF_MAX": "ptrdiffMax",
+        }
+        for upper, lower in camel.items():
+            table[lower] = table[upper]
+        return table
 
     def describe(self) -> list[str]:
         return self.target.describe() + self.language.describe()

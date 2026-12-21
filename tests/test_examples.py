@@ -52,6 +52,42 @@ CASES = [
     ),
     ("input_validation.cpp", "c++17", {"only": ["pick_raw"], "check_all": True}, 1,
      ["範囲外アクセス", "read_byte() の戻り値"]),
+    # ポインタの有効性と寿命。
+    ("lifetime.cpp", "c++17", {"only": ["ok_scope"], "check_all": True}, 0, ["証明できた"]),
+    (
+        "lifetime.cpp",
+        "c++17",
+        {"check_all": True},
+        1,
+        [
+            "関数内の `x` を指すポインタを返している",
+            "寿命が尽きた `y` への読み出し",
+            "null ポインタの読み出し",
+        ],
+    ),
+    ("pointer.cpp", "c++17", {"only": ["deref"]}, 1, ["null ポインタの参照外し", "p = nullptr"]),
+    (
+        "pointer.cpp",
+        "c++17",
+        {"only": ["deref_safe", "deref_checked", "add_to"]},
+        0,
+        ["証明できた"],
+    ),
+    # ミューテックスの解放忘れとロック順序。
+    (
+        "mutex.cpp",
+        "c++17",
+        {"check_all": True},
+        1,
+        [
+            "ロックの解放忘れ",
+            "すでに保持している `a` を再び取得している",
+            "保持していない `a` を解放している",
+            "デッドロック: ロックの取得順序に循環がある",
+            "a → b → a",
+        ],
+    ),
+    ("mutex.cpp", "c++17", {"only": ["good", "order_ab"], "check_all": True}, 0, ["証明できた"]),
     # 契約なしの未定義動作検査。
     (
         "undefined_behavior.cpp",

@@ -1,5 +1,5 @@
-fn add_short(short a, short b) -> int {
-    // 事前条件は要らない。整数昇格が ClangIR の cir.cast integral として
-    // 残っているため、int での加算であることを証明器が見て取れる。
-    ensures result == a + b;
+fn add_short (a : short) (b : short) -> int {
+    -- 事前条件は要らない。整数昇格が ClangIR の cir.cast integral として
+    -- 残っているため、int での加算であることを証明器が見て取れる。
+    ensures { result ≡ a + b }
 }

@@ -177,6 +177,10 @@ def format_model(model: z3.ModelRef) -> str:
     items = []
     for decl in sorted(model.decls(), key=lambda d: d.name()):
         name = decl.name()
+        if name.startswith("null."):
+            if z3.is_true(model[decl]):
+                items.append(f"{name[len('null.'):]} = nullptr")
+            continue
         if name.startswith("call."):
             # 外部関数の戻り値（＝外部から来た値）は反例として意味があるので出す。
             name = demangle(name[len("call.") :].split("!")[0]) + "() の戻り値"
@@ -206,8 +210,14 @@ KIND_LABEL = {
     "uninitialized-read": "未定義動作: 不定値の読み出し",
     "erroneous-read": "エラー性動作: 不定値の読み出し (C++26)",
     "out-of-bounds": "未定義動作: 範囲外アクセス",
+    "null-dereference": "未定義動作: null ポインタの参照外し",
+    "dangling": "未定義動作: 寿命が尽きたオブジェクトへのアクセス",
+    "dangling-return": "未定義動作: 寿命が尽きるオブジェクトへのポインタを返している",
     "unreachable": "未定義動作: 到達不能コードへの到達",
     "call-precondition": "呼び出し先の事前条件",
+    "lock-leak": "ロックの解放忘れ",
+    "double-lock": "ロックの二重取得",
+    "bad-unlock": "保持していないロックの解放",
     "spec-arith": "仕様の式が意味を持つ条件",
     "ensures": "事後条件",
     "invariant-entry": "ループ不変条件（初回到達）",
@@ -319,11 +329,67 @@ def verify_file(
         return 2
 
     failures = 0
+    lock_edges: set[tuple[str, str]] = set()
     for func, fspec in targets:
-        failures += verify_function(
+        bad, edges = verify_function(
             module, env, func, fspec, unroll=unroll, timeout_ms=timeout_ms, specs=specs_by_symbol
         )
+        failures += bad
+        lock_edges |= edges
+
+    cycle = find_lock_cycle(lock_edges)
+    if cycle is not None:
+        print("── ロックの取得順序 " + "─" * 40)
+        print("  [反例] デッドロック: ロックの取得順序に循環がある")
+        print("         " + " → ".join(cycle))
+        print(
+            "         別々のスレッドがこの順序で取得すると、互いの解放を待ち合わせうる。"
+        )
+        print("         ロックの取得順序を1つに揃えること。")
+        print()
+        failures += 1
+    elif lock_edges:
+        print("── ロックの取得順序 " + "─" * 40)
+        print("  → 取得順序に循環はない（この翻訳単位の範囲で）")
+        for before, after in sorted(lock_edges):
+            print(f"    {before} → {after}")
+        print()
+
     return 1 if failures else 0
+
+
+def find_lock_cycle(edges: set[tuple[str, str]]) -> list[str] | None:
+    """ロックの取得順序の有向グラフから、循環を1つ見つける。"""
+    graph: dict[str, set[str]] = {}
+    for before, after in edges:
+        graph.setdefault(before, set()).add(after)
+        graph.setdefault(after, set())
+
+    state: dict[str, int] = {}  # 0: 未訪問, 1: 探索中, 2: 完了
+    stack: list[str] = []
+
+    def visit(node: str) -> list[str] | None:
+        state[node] = 1
+        stack.append(node)
+        for nxt in sorted(graph.get(node, ())):
+            if state.get(nxt, 0) == 1:
+                # 探索中の節点へ戻った。そこからが循環。
+                start = stack.index(nxt)
+                return stack[start:] + [nxt]
+            if state.get(nxt, 0) == 0:
+                found = visit(nxt)
+                if found is not None:
+                    return found
+        stack.pop()
+        state[node] = 2
+        return None
+
+    for node in sorted(graph):
+        if state.get(node, 0) == 0:
+            found = visit(node)
+            if found is not None:
+                return found
+    return None
 
 
 def verify_function(
@@ -335,7 +401,7 @@ def verify_function(
     unroll: int,
     timeout_ms: int,
     specs: dict[str, spec_mod.FunctionSpec] | None = None,
-) -> int:
+) -> tuple[int, set[tuple[str, str]]]:
     label = fspec.name if fspec else demangle(func.symbol)
     print(f"── 関数 {label}  [{func.symbol}] " + "─" * max(0, 46 - len(label) - len(func.symbol)))
 
@@ -345,7 +411,7 @@ def verify_function(
     except UnsupportedConstruct as exc:
         print(f"  [未対応] {exc}")
         print()
-        return 1
+        return 1, set()
 
     if fspec and fspec.clauses:
         origins = {c.origin for c in fspec.clauses}
@@ -411,7 +477,7 @@ def verify_function(
     else:
         print("  → 証明できなかった")
     print()
-    return 1 if (refuted or unknown) else 0
+    return (1 if (refuted or unknown) else 0), result.lock_edges
 
 
 def main(argv: list[str] | None = None) -> int:

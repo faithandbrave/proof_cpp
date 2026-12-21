@@ -1,5 +1,5 @@
-fn at(int i) -> int {
-    requires 0 <= i && i < 4;
+fn at (i : int) -> int {
+    requires { 0 ≤ i × i < 4 }
 
-    ensures  result == 10 * (i + 1);
+    ensures  { result ≡ 10 * (i + 1) }
 }

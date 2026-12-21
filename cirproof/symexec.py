@@ -39,12 +39,24 @@ class UnsupportedConstruct(Exception):
 # --- 値と場所 --------------------------------------------------------------
 
 
+# null ポインタを表すセル番号。実在の記憶域ではない。
+NULL_CELL = -1
+
+
 @dataclass(frozen=True)
 class Place:
     """ポインタ値。記憶域セルとその中のオフセットで表す。"""
 
     cell: int
     offset: z3.ExprRef  # BitVec(64)
+
+    @property
+    def is_null(self) -> bool:
+        return self.cell == NULL_CELL
+
+
+def null_place() -> Place:
+    return Place(NULL_CELL, z3.BitVecVal(0, 64))
 
 
 @dataclass(frozen=True)
@@ -62,6 +74,8 @@ class Cell:
     elem_ty: Type
     count: int | None  # 要素数。None は大きさ不明（外部の記憶域）
     external: bool = False
+    # この記憶域が属するスコープの深さ。スコープを抜けると寿命が尽きる。
+    scope_depth: int = 0
 
 
 IDX = z3.BitVecSort(64)
@@ -99,7 +113,12 @@ class State:
     vals: dict[str, Value] = field(default_factory=dict)
     data: dict[int, z3.ExprRef] = field(default_factory=dict)  # cell -> Array(idx, bv)
     init: dict[int, z3.ExprRef] = field(default_factory=dict)  # cell -> Array(idx, bool)
+    # ポインタを格納する記憶域。ポインタは Z3 の値ではなく場所なので別に持つ。
+    # cell -> {オフセット: 指している場所}
+    ptr_data: dict[int, dict[int, Place]] = field(default_factory=dict)
     names: dict[str, int] = field(default_factory=dict)  # 変数名 -> cell
+    dead: set[int] = field(default_factory=set)  # 寿命が尽きた記憶域
+    held: set[str] = field(default_factory=set)  # 保持しているロック
     status: str = "run"  # run / return / break / continue
     retval: Value | None = None
 
@@ -109,7 +128,10 @@ class State:
             vals=dict(self.vals),
             data=dict(self.data),
             init=dict(self.init),
+            ptr_data={k: dict(v) for k, v in self.ptr_data.items()},
             names=dict(self.names),
+            dead=set(self.dead),
+            held=set(self.held),
             status=self.status,
             retval=self.retval,
         )
@@ -138,6 +160,9 @@ class Verifier:
         # 呼び出し先の契約。呼び出し側では、事前条件を証明義務に、事後条件を
         # 仮定に変える（モジュラ検証）。
         self.specs: dict[str, spec_mod.FunctionSpec] = specs or {}
+        self.global_cells: dict[str, int] = {}
+        # ロックの取得順序。(先に保持していたロック, 次に取ったロック)
+        self.lock_edges: set[tuple[str, str]] = set()
         self.assumed_calls: list[str] = []
         # 契約が無いまま呼んだ関数。(シンボル, 本体が無いか)
         self.unchecked_calls: list[tuple[str, bool]] = []
@@ -147,8 +172,9 @@ class Verifier:
         self.warnings: list[str] = []
         self._counter = 0
         self._loop_counter = 0
+        self.scope_depth = 0
         self.spec_width = self._choose_spec_width()
-        self.entry_values: dict[str, Value] = {}
+        self.entry_ssa: dict[str, str] = {}
         self.fspec: spec_mod.FunctionSpec | None = None
         self._result_names: set[str] = {"result"}
 
@@ -172,8 +198,18 @@ class Verifier:
 
     def new_cell(self, name: str, elem_ty: Type, count: int | None, *, external: bool = False) -> int:
         ident = len(self.cells)
-        self.cells[ident] = Cell(ident, name, elem_ty, count, external)
+        self.cells[ident] = Cell(
+            ident, name, elem_ty, count, external, scope_depth=self.scope_depth
+        )
         return ident
+
+    @staticmethod
+    def _offset_key(offset) -> int | None:
+        """オフセットが具体値ならその値を返す。記号なら None。"""
+        simplified = z3.simplify(offset)
+        if z3.is_bv_value(simplified):
+            return simplified.as_long()
+        return None
 
     def bv_sort(self, ty: Type) -> z3.SortRef:
         if isinstance(ty, IntType):
@@ -219,7 +255,25 @@ class Verifier:
 
     def alloc_state_cell(self, state: State, cell: int, *, initialized: bool) -> None:
         c = self.cells[cell]
-        sort = self.bv_sort(c.elem_ty)
+        if isinstance(c.elem_ty, PtrType):
+            # ポインタは「指している場所」そのものを持つ。
+            state.ptr_data[cell] = {}
+            state.init[cell] = z3.K(IDX, z3.BoolVal(initialized))
+            state.data[cell] = z3.Array(
+                self.fresh(f"mem.{c.name}"), IDX, z3.BitVecSort(self.env.target.pointer_width)
+            )
+            if c.external and initialized:
+                # 外部の記憶域にあるポインタの指す先も、大きさ不明の記憶域とする。
+                target = self.new_cell(f"*{c.name}", c.elem_ty.pointee, None, external=True)
+                self.alloc_state_cell(state, target, initialized=True)
+                state.ptr_data[cell][0] = Place(target, _zero_offset())
+            return
+        try:
+            sort = self.bv_sort(c.elem_ty)
+        except UnsupportedConstruct:
+            # 構造体など、まだ値としては扱わない型。場所としてだけ使う。
+            state.init[cell] = z3.K(IDX, z3.BoolVal(initialized))
+            return
         data = z3.Array(self.fresh(f"mem.{c.name}"), IDX, sort)
         state.data[cell] = data
         state.init[cell] = z3.K(IDX, z3.BoolVal(initialized))
@@ -237,6 +291,29 @@ class Verifier:
             raw = z3.If(raw, z3.BitVecVal(1, 8), z3.BitVecVal(0, 8))
         state.data[place.cell] = z3.Store(state.data[place.cell], place.offset, raw)
         state.init[place.cell] = z3.Store(state.init[place.cell], place.offset, z3.BoolVal(True))
+
+    def check_access(self, state: State, place: Place, op: Op, what: str) -> bool:
+        """参照外しできる場所かを検査する。続行してよければ True。"""
+        if place.is_null:
+            self.require(
+                state,
+                z3.BoolVal(False),
+                "null-dereference",
+                f"null ポインタの{what}",
+                op.header.strip(),
+            )
+            return False
+        if place.cell in state.dead:
+            cell = self.cells[place.cell]
+            self.require(
+                state,
+                z3.BoolVal(False),
+                "dangling",
+                f"寿命が尽きた `{cell.name}` への{what}",
+                op.header.strip(),
+            )
+            return False
+        return True
 
     def check_bounds(self, state: State, place: Place, op: Op) -> None:
         cell = self.cells[place.cell]
@@ -276,49 +353,108 @@ class Verifier:
         self.assumed_calls = []
         self.unchecked_calls = []
         self.cells = {}
+        self.global_cells = {}
+        self.lock_edges = set()
         self._counter = 0
         self._loop_counter = 0
+        self.scope_depth = 0
         self._result_names = {"result"}
 
         state = State()
-        entry_values: dict[str, Value] = {}
+        # 仕様で使う引数名から、その SSA 値への対応。値はパスごとに変わりうる
+        # （ポインタ引数は null の場合と有効な場合に分かれる）ので、名前だけを持つ。
+        self.entry_ssa: dict[str, str] = {}
 
         # 引数を記号値として用意する。仕様ファイルに引数名が無い場合は、CIR の
         # alloca 名（ソースの変数名が残っている）から引数名を復元する。
         param_names = [n for n in (fspec.param_names if fspec else []) if n]
         inferred = self._infer_param_names(func)
+        pointer_params: list[tuple[str, PtrType, str]] = []
         for index, (ssa, tytext) in enumerate(func.params):
             ty = self.ty(tytext)
             if index < len(param_names):
                 pname = param_names[index]
             else:
                 pname = inferred.get(ssa) or f"arg{index}"
+            self.entry_ssa[pname] = ssa
             if isinstance(ty, IntType):
-                expr = z3.BitVec(f"{pname}", ty.width)
-                value = Value(ty, expr)
+                state.vals[ssa] = Value(ty, z3.BitVec(f"{pname}", ty.width))
             elif isinstance(ty, BoolType):
-                value = Value(ty, z3.Bool(f"{pname}"))
+                state.vals[ssa] = Value(ty, z3.Bool(f"{pname}"))
             elif isinstance(ty, PtrType):
-                # 指す先は大きさ不明の外部記憶域とする。
-                cell = self.new_cell(pname, ty.pointee, None, external=True)
-                self.alloc_state_cell(state, cell, initialized=True)
-                value = Value(ty, Place(cell, _zero_offset()))
+                pointer_params.append((ssa, ty, pname))
             else:
                 raise UnsupportedConstruct(f"引数の型 {ty} には対応していない")
-            state.vals[ssa] = value
-            entry_values[pname] = value
 
-        self.entry_values = entry_values
         self.fspec = fspec
+
+        # 本体で使われるグローバル変数の記憶域を用意する。
+        for gname, gtype in self._collect_globals(func.body):
+            ptr_ty = self.ty(gtype)
+            pointee = ptr_ty.pointee if isinstance(ptr_ty, PtrType) else ptr_ty
+            if isinstance(pointee, ArrayType):
+                cell = self.new_cell(gname, pointee.element, pointee.count, external=True)
+            else:
+                cell = self.new_cell(gname, pointee, 1, external=True)
+            self.global_cells[gname] = cell
+            self.alloc_state_cell(state, cell, initialized=True)
+
+        # ポインタ引数は、呼び出し元が null を渡しうる。有効な記憶域を指す場合と
+        # null の場合に分けて、どちらでも問題が起きないことを確かめる。
+        # 事前条件に `p != nullptr` と書けば、null のパスはそこで落ちる。
+        states = [state]
+        for ssa, ty, pname in pointer_params:
+            branched: list[State] = []
+            for st in states:
+                valid = st.fork()
+                cell = self.new_cell(pname, ty.pointee, None, external=True)
+                self.alloc_state_cell(valid, cell, initialized=True)
+                valid.vals[ssa] = Value(ty, Place(cell, _zero_offset()))
+                branched.append(valid)
+
+                as_null = st.fork()
+                as_null.vals[ssa] = Value(ty, null_place())
+                # どの引数が null のパスなのかを反例に出すための印。
+                as_null.pc.append(z3.Bool(f"null.{pname}"))
+                branched.append(as_null)
+            states = branched
 
         # 事前条件を仮定する。
         if fspec:
-            for clause in fspec.of_kind("requires"):
-                state.pc.append(self.eval_spec(clause.expr, state, None))
-            for clause in fspec.of_kind("assume"):
-                state.pc.append(self.eval_spec(clause.expr, state, None))
+            kept: list[State] = []
+            for st in states:
+                # 前の節で矛盾したパスでは、後続の節を評価しない。`p != nullptr`
+                # を書いておけば、そのあとの `*p` は有効なパスでだけ評価される。
+                for clause in fspec.of_kind("requires") + fspec.of_kind("assume"):
+                    if not self._satisfiable(st.pc):
+                        break
+                    st.pc.append(self.eval_spec(clause.expr, st, None))
+                if self._satisfiable(st.pc):
+                    kept.append(st)
+            states = kept
 
-        finals = self.exec_ops(func.body, [state])
+        finals = self.exec_ops(func.body, states)
+
+        # 関数を抜けるときにロックが残っていないかを調べる。自分で `acquires` を
+        # 宣言している関数は、その分を持ったまま返ってよい。
+        declared = set()
+        if fspec:
+            for clause in fspec.of_kind("acquires"):
+                try:
+                    declared.add(self._lock_target(clause, [], {}))
+                except UnsupportedConstruct:
+                    pass
+        for st in finals:
+            leftover = st.held - declared
+            if leftover:
+                self.require(
+                    st,
+                    z3.BoolVal(False),
+                    "lock-leak",
+                    "関数を抜けるときにロックを保持したままになっている: "
+                    + "、".join(sorted(leftover)),
+                    "",
+                )
 
         # 事後条件を各パスで確かめる。
         if fspec:
@@ -345,6 +481,7 @@ class Verifier:
             warnings=list(self.warnings),
             assumed_calls=sorted(set(self.assumed_calls)),
             unchecked_calls=sorted(set(self.unchecked_calls)),
+            lock_edges=set(self.lock_edges),
         )
 
     # -- 演算列の実行 ------------------------------------------------------
@@ -401,37 +538,85 @@ class Verifier:
         value = self.value_of(state, op.operands[0])
         ptr = self.value_of(state, op.operands[1])
         assert isinstance(ptr.expr, Place)
-        self.check_bounds(state, ptr.expr, op)
-        self.store_mem(state, ptr.expr, value)
+        place = ptr.expr
+        if not self.check_access(state, place, op, "書き込み"):
+            return None
+        self.check_bounds(state, place, op)
+
+        if isinstance(value.expr, Place):
+            # ポインタを書き込む。
+            key = self._offset_key(place.offset)
+            if key is None:
+                raise UnsupportedConstruct("添字が記号のポインタ配列への書き込みには対応していない")
+            state.ptr_data.setdefault(place.cell, {})[key] = value.expr
+            state.init[place.cell] = z3.Store(state.init[place.cell], place.offset, z3.BoolVal(True))
+            return None
+
+        self.store_mem(state, place, value)
         return None
 
     def op_cir_load(self, op: Op, state: State):
         ptr = self.value_of(state, op.operands[0])
         assert isinstance(ptr.expr, Place), f"ポインタでない値から読み出している: {op.header}"
         place = ptr.expr
+        if not self.check_access(state, place, op, "読み出し"):
+            # 続行できないので、未知の値を置いて先へ進む。
+            self._put_unknown(op, state)
+            return None
         cell = self.cells[place.cell]
         self.check_bounds(state, place, op)
 
+        ty = cell.elem_ty
+        if isinstance(ty, PtrType):
+            key = self._offset_key(place.offset)
+            if key is None:
+                raise UnsupportedConstruct("添字が記号のポインタ配列の読み出しには対応していない")
+            table = state.ptr_data.get(place.cell, {})
+            if key not in table:
+                self.require(
+                    state,
+                    z3.BoolVal(False),
+                    self._uninitialized_kind(),
+                    f"未初期化のポインタ `{cell.name}` を読み出している",
+                    op.header.strip(),
+                )
+                state.vals[op.results[0]] = Value(ty, null_place())
+                return None
+            state.vals[op.results[0]] = Value(ty, table[key])
+            return None
+
         # 不定値の読み出しを検出する。
         if not cell.external:
-            kind = (
-                "uninitialized-read"
-                if self.env.language.uninitialized_read_is_ub
-                else "erroneous-read"
-            )
             self.require(
                 state,
                 z3.Select(state.init[place.cell], place.offset),
-                kind,
+                self._uninitialized_kind(),
                 f"未初期化の `{cell.name}` を読み出している",
                 op.header.strip(),
             )
 
-        ty = cell.elem_ty
-        if isinstance(ty, PtrType):
-            raise UnsupportedConstruct("ポインタ値の読み出しは Place の再構成が必要")
         state.vals[op.results[0]] = self.load_mem(state, place, ty)
         return None
+
+    def _uninitialized_kind(self) -> str:
+        return (
+            "uninitialized-read"
+            if self.env.language.uninitialized_read_is_ub
+            else "erroneous-read"
+        )
+
+    def _put_unknown(self, op: Op, state: State) -> None:
+        """検査に失敗した読み出しの結果に、未知の値を置いて先へ進む。"""
+        if not op.results:
+            return
+        m = re.search(r",\s*(\S+)\s*$", op.header.strip())
+        ty = self.ty(m.group(1)) if m else None
+        if isinstance(ty, IntType):
+            state.vals[op.results[0]] = Value(ty, z3.BitVec(self.fresh("unknown"), ty.width))
+        elif isinstance(ty, PtrType):
+            state.vals[op.results[0]] = Value(ty, null_place())
+        else:
+            state.vals[op.results[0]] = Value(BoolType(), z3.Bool(self.fresh("unknown")))
 
     def op_cir_const(self, op: Op, state: State):
 
@@ -447,6 +632,10 @@ class Verifier:
             return None
         if "#false" in header or "#cir.bool<false>" in header:
             state.vals[op.results[0]] = Value(BoolType(), z3.BoolVal(False))
+            return None
+        m = re.search(r"#cir\.ptr<null>\s*:\s*(\S+)", header)
+        if m:
+            state.vals[op.results[0]] = Value(self.ty(m.group(1)), null_place())
             return None
         raise UnsupportedConstruct(f"未対応の定数: {header.strip()}")
 
@@ -771,15 +960,115 @@ class Verifier:
     def op_cir_get_element(self, op: Op, state: State):
         return self.op_cir_ptr_stride(op, state)
 
+    # ---- グローバル変数 --------------------------------------------------
+
+    def _collect_globals(self, ops: list[Op]) -> list[tuple[str, str]]:
+        """本体に現れる `cir.get_global` を集める。"""
+        found: list[tuple[str, str]] = []
+        seen: set[str] = set()
+
+        def walk(op_list: list[Op]) -> None:
+            for op in op_list:
+                if op.name == "cir.get_global":
+                    m = re.search(r"cir\.get_global\s+@([\w.$]+)\s*:\s*(\S+)", op.header)
+                    if m and m.group(1) not in seen:
+                        seen.add(m.group(1))
+                        found.append((m.group(1), m.group(2)))
+                for region in op.regions:
+                    walk(region.ops)
+
+        walk(ops)
+        return found
+
+    def op_cir_get_global(self, op: Op, state: State):
+        m = re.search(r"cir\.get_global\s+@([\w.$]+)\s*:\s*(\S+)", op.header)
+        if m is None:
+            raise UnsupportedConstruct(f"読み取れない get_global: {op.header.strip()}")
+        name = m.group(1)
+        ptr_ty = self.ty(m.group(2))
+        assert isinstance(ptr_ty, PtrType)
+        cell = self.global_cells[name]
+        state.vals[op.results[0]] = Value(ptr_ty, Place(cell, _zero_offset()))
+        return None
+
+    # ---- ロックの状態 ----------------------------------------------------
+
+    def _lock_target(self, clause: spec_mod.Clause, args: list[Value], bindings: dict[str, Value]) -> str:
+        """`acquires(this)` などが指しているロックの名前を求める。"""
+        expr = clause.expr
+        if isinstance(expr, spec_mod.Ref):
+            if expr.name == "this":
+                if not args:
+                    raise UnsupportedConstruct("`this` を指定したが引数がない")
+                value = args[0]
+            elif expr.name in bindings:
+                value = bindings[expr.name]
+            else:
+                raise UnsupportedConstruct(f"ロックの指定 `{expr.name}` を解決できない")
+            if not isinstance(value.expr, Place):
+                raise UnsupportedConstruct("ロックの指定がオブジェクトを指していない")
+            return self.cells[value.expr.cell].name
+        raise UnsupportedConstruct("ロックの指定は変数名か this で書くこと")
+
+    def _apply_lock_effects(
+        self,
+        op: Op,
+        state: State,
+        callee_spec: spec_mod.FunctionSpec,
+        args: list[Value],
+        bindings: dict[str, Value],
+    ) -> None:
+        for clause in callee_spec.of_kind("acquires"):
+            target = self._lock_target(clause, args, bindings)
+            if target in state.held:
+                self.require(
+                    state,
+                    z3.BoolVal(False),
+                    "double-lock",
+                    f"すでに保持している `{target}` を再び取得している（自己デッドロック）",
+                    op.header.strip(),
+                )
+                continue
+            # いま保持しているロックより後に取る、という順序を記録する。
+            for already in state.held:
+                self.lock_edges.add((already, target))
+            state.held.add(target)
+
+        for clause in callee_spec.of_kind("releases"):
+            target = self._lock_target(clause, args, bindings)
+            if target not in state.held:
+                self.require(
+                    state,
+                    z3.BoolVal(False),
+                    "bad-unlock",
+                    f"保持していない `{target}` を解放している",
+                    op.header.strip(),
+                )
+                continue
+            state.held.discard(target)
+
     # ---- 制御フロー ------------------------------------------------------
 
     def op_cir_scope(self, op: Op, state: State):
         saved = dict(state.names)
-        states = self.exec_ops(op.region(0), [state])
+        self.scope_depth += 1
+        depth = self.scope_depth
+        try:
+            states = self.exec_ops(op.region(0), [state])
+        finally:
+            self.scope_depth -= 1
+
+        # このスコープで作られた記憶域は、ここで寿命が尽きる。
+        expired = {
+            ident
+            for ident, cell in self.cells.items()
+            if cell.scope_depth >= depth and not cell.external
+        }
         for st in states:
             # スコープを抜けたら、内側で宣言された名前は見えなくなる。
             st.names = {k: v for k, v in st.names.items() if k in saved}
-            st.names.update({k: v for k, v in saved.items()})
+            st.names.update(saved)
+            st.dead |= expired
         return states
 
     def op_cir_if(self, op: Op, state: State):
@@ -836,6 +1125,18 @@ class Verifier:
         state.status = "return"
         if op.operands:
             state.retval = self.value_of(state, op.operands[0])
+            place = state.retval.expr
+            if isinstance(place, Place) and not place.is_null:
+                cell = self.cells[place.cell]
+                if not cell.external:
+                    self.require(
+                        state,
+                        z3.BoolVal(False),
+                        "dangling-return",
+                        f"関数内の `{cell.name}` を指すポインタを返している"
+                        "（呼び出し元では寿命が尽きている）",
+                        op.header.strip(),
+                    )
         return None
 
     def op_cir_trap(self, op: Op, state: State):
@@ -864,7 +1165,10 @@ class Verifier:
         callee_spec = self.specs.get(symbol)
         callee = self.module.funcs.get(symbol)
 
-        if any(isinstance(a.ty, PtrType) for a in args):
+        lock_only = callee_spec is not None and (
+            callee_spec.of_kind("acquires") or callee_spec.of_kind("releases")
+        )
+        if any(isinstance(a.ty, PtrType) for a in args) and not lock_only:
             raise UnsupportedConstruct(
                 f"`{symbol}` へのポインタ引数の受け渡しには対応していない"
                 "（呼び出し先が指す先を書き換えうるため）"
@@ -887,7 +1191,16 @@ class Verifier:
             self.unchecked_calls.append((symbol, callee is None or not callee.body))
             return None
 
-        bindings = self._callee_bindings(symbol, callee, callee_spec, args)
+        # 仮引数名が要るのは、事前・事後条件を評価するときだけ。
+        needs_bindings = bool(
+            callee_spec.of_kind("requires") or callee_spec.of_kind("ensures")
+        )
+        bindings = (
+            self._callee_bindings(symbol, callee, callee_spec, args) if needs_bindings else {}
+        )
+
+        # ロックの取得・解放を状態に反映する。
+        self._apply_lock_effects(op, state, callee_spec, args, bindings)
 
         # 呼び出し側の義務: 呼び出し先の事前条件を満たすこと。
         for clause in callee_spec.of_kind("requires"):
@@ -1135,6 +1448,7 @@ class Verifier:
         *,
         bindings: dict[str, Value] | None = None,
         local_scope: bool = True,
+        env: dict[str, object] | None = None,
     ):
         """仕様の式を評価する。
 
@@ -1144,35 +1458,64 @@ class Verifier:
         ビットベクタに揃えている。
         """
         node = expr
-        recur = lambda e: self.eval_spec(e, state, retval, bindings=bindings, local_scope=local_scope)
+        env = dict(env or {})
+        recur = lambda e, extra=None: self.eval_spec(
+            e,
+            state,
+            retval,
+            bindings=bindings,
+            local_scope=local_scope,
+            env={**env, **(extra or {})},
+        )
+
+        if isinstance(node, spec_mod.Lambda):
+            # `ensures { λ r. ... }` の形。束縛する相手は戻り値。
+            if retval is None:
+                raise UnsupportedConstruct("λ を書けるのは、戻り値を束縛する事後条件だけ")
+            return recur(node.body, {node.param: self._value_to_bv(retval)})
+
+        if isinstance(node, spec_mod.Let):
+            return recur(node.body, {node.name: recur(node.value)})
 
         if isinstance(node, spec_mod.Num):
             return z3.BitVecVal(node.value, self.spec_width)
 
         if isinstance(node, spec_mod.Ref):
+            if node.name in env:
+                return env[node.name]
             return self._lookup_spec_name(node.name, state, retval, bindings, local_scope)
 
         if isinstance(node, spec_mod.Unary):
-            if node.op == "!":
+            if node.op == "¬":
                 return z3.Not(self._to_bool(recur(node.operand)))
+            if node.op == "*":
+                return self._spec_deref(recur(node.operand), state)
             inner = self._to_bv(recur(node.operand))
             return -inner if node.op == "-" else inner
 
         if isinstance(node, spec_mod.Binary):
             op = node.op
-            if op in ("&&", "||"):
+            if op in ("×", "∨", "→"):
                 lhs = self._to_bool(recur(node.lhs))
                 rhs = self._to_bool(recur(node.rhs))
-                return z3.And(lhs, rhs) if op == "&&" else z3.Or(lhs, rhs)
+                if op == "×":
+                    return z3.And(lhs, rhs)
+                if op == "∨":
+                    return z3.Or(lhs, rhs)
+                return z3.Implies(lhs, rhs)
 
             lhs = recur(node.lhs)
             rhs = recur(node.rhs)
-            if op in ("==", "!="):
+            if op in ("≡", "≢"):
+                if isinstance(lhs, Value) or isinstance(rhs, Value):
+                    # ポインタの比較。場所が同じかどうかで決まる。
+                    same = self._places_equal(lhs, rhs)
+                    return same if op == "≡" else z3.Not(same)
                 if z3.is_bool(lhs) or z3.is_bool(rhs):
                     l, r = self._to_bool(lhs), self._to_bool(rhs)
                 else:
                     l, r = self._to_bv(lhs), self._to_bv(rhs)
-                return (l == r) if op == "==" else (l != r)
+                return (l == r) if op == "≡" else (l != r)
 
             l, r = self._to_bv(lhs), self._to_bv(rhs)
             table = {
@@ -1184,9 +1527,9 @@ class Verifier:
                 "<<": lambda: l << r,
                 ">>": lambda: l >> r,
                 "<": lambda: l < r,
-                "<=": lambda: l <= r,
+                "≤": lambda: l <= r,
                 ">": lambda: l > r,
-                ">=": lambda: l >= r,
+                "≥": lambda: l >= r,
             }
             if op not in table:
                 raise UnsupportedConstruct(f"仕様で未対応の演算子 `{op}`")
@@ -1207,9 +1550,43 @@ class Verifier:
             if node.name in ("min", "max") and len(args) == 2:
                 a, b = self._to_bv(args[0]), self._to_bv(args[1])
                 return z3.If(a < b, a, b) if node.name == "min" else z3.If(a < b, b, a)
+            if node.name == "cond" and len(args) == 3:
+                return z3.If(self._to_bool(args[0]), args[1], args[2])
             raise UnsupportedConstruct(f"仕様で未対応の関数 `{node.name}`")
 
         raise UnsupportedConstruct(f"仕様で未対応の式 {node}")
+
+    def _spec_deref(self, target, state: State):
+        """仕様に書かれた `*p`。ポインタの指す先の値を読む。"""
+        if not (isinstance(target, Value) and isinstance(target.expr, Place)):
+            raise UnsupportedConstruct("`*` を書けるのはポインタに対してだけ")
+        place = target.expr
+        if place.is_null:
+            raise UnsupportedConstruct(
+                "仕様が null ポインタを参照外ししている"
+                "（`p != nullptr` を先に書くこと）"
+            )
+        cell = self.cells[place.cell]
+        if isinstance(cell.elem_ty, PtrType):
+            key = self._offset_key(place.offset)
+            table = state.ptr_data.get(place.cell, {})
+            if key is None or key not in table:
+                raise UnsupportedConstruct("仕様から読めないポインタの指す先")
+            return Value(cell.elem_ty, table[key])
+        return self._value_to_bv(self.load_mem(state, place, cell.elem_ty))
+
+    @staticmethod
+    def _places_equal(lhs, rhs):
+        """仕様に書かれたポインタ比較を評価する。"""
+        def as_place(value):
+            if isinstance(value, Value) and isinstance(value.expr, Place):
+                return value.expr
+            raise UnsupportedConstruct("ポインタと比較できるのは、ポインタか nullptr だけ")
+
+        a, b = as_place(lhs), as_place(rhs)
+        if a.cell != b.cell:
+            return z3.BoolVal(False)
+        return z3.simplify(a.offset == b.offset)
 
     def _spec_div(self, l, r, op: str, state: State):
         """仕様の除算・剰余。
@@ -1261,13 +1638,18 @@ class Verifier:
     ):
         consts = self.env.constants()
         if bindings and name in bindings:
-            return self._value_to_bv(bindings[name])
+            value = bindings[name]
+            if isinstance(value.expr, Place):
+                return value
+            return self._value_to_bv(value)
         if name in self._result_names:
             if retval is None:
                 raise UnsupportedConstruct("`result` は事後条件でのみ使える")
             return self._value_to_bv(retval)
         if name in ("true", "false"):
             return z3.BoolVal(name == "true")
+        if name in ("nullptr", "NULL"):
+            return Value(PtrType(VoidType()), null_place())
         if name in consts:
             return z3.BitVecVal(consts[name], self.spec_width)
 
@@ -1279,8 +1661,13 @@ class Verifier:
             place = Place(cell, _zero_offset())
             return self._value_to_bv(self.load_mem(state, place, c.elem_ty))
 
-        if local_scope and name in self.entry_values:
-            return self._value_to_bv(self.entry_values[name])
+        if local_scope and name in self.entry_ssa:
+            ssa = self.entry_ssa[name]
+            if ssa in state.vals:
+                value = state.vals[ssa]
+                if isinstance(value.expr, Place):
+                    return value  # ポインタは場所のまま運ぶ
+                return self._value_to_bv(value)
 
         raise UnsupportedConstruct(f"仕様の識別子 `{name}` を解決できない")
 
@@ -1317,3 +1704,4 @@ class FunctionResult:
     warnings: list[str]
     assumed_calls: list[str] = field(default_factory=list)
     unchecked_calls: list[tuple[str, bool]] = field(default_factory=list)
+    lock_edges: set[tuple[str, str]] = field(default_factory=set)

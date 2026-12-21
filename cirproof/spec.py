@@ -1,16 +1,28 @@
 """関数契約を記述する仕様ファイル (`.proof`) の構文解析。
 
-仕様は C++ ソースとは別のファイルに書く。書式は次のとおり。
+仕様は C++ ソースとは別のファイルに書く。記法は Rattle と、その契約を書く証明
+支援系 AnTT に寄せてある。節は `requires { ... }` のようにカッコで囲み、式は
+AnTT と同じく関数適用を並置で書く。
 
-    fn add(int a, int b) -> int {
-        requires  a + b >= INT_MIN;
-        requires  a + b <= INT_MAX;
-        ensures   result == a + b;
+    -- 2つの int を足す関数の契約
+    fn add (a : int) (b : int) -> int {
+        requires { intMin ≤ a + b × a + b ≤ intMax }
+        ensures  { result ≡ a + b }
     }
 
-式の中の整数は数学的な整数（桁あふれのない整数）として解釈する。`INT_MAX` の
-ような定数はターゲット環境から供給される。ループを含む関数では `invariant` で
-ループ不変条件を与えるか、`unroll` で展開回数を指定する。
+記号は AnTT の綴りと ASCII の綴りの両方を受け付ける。
+
+    ≡ ==      等しい
+    ≢ !=      等しくない
+    ≤ <=      以下         ≥ >=  以上
+    × ∧ &&    かつ         ∨ ||  または
+    ¬ !       でない       →     ならば
+    λ x. e    関数         let x = e in f
+
+式の中の整数は数学的な整数（桁あふれのない整数）として解釈する。`intMax` の
+ような定数はターゲット環境から供給される（`INT_MAX` と書いてもよい）。ループを
+含む関数では `invariant` でループ不変条件を与えるか、`unroll` で展開回数を指定
+する。
 """
 
 from __future__ import annotations
@@ -54,6 +66,19 @@ class Cond(Expr):
     cond: Expr
     then: Expr
     otherwise: Expr
+
+
+@dataclass
+class Lambda(Expr):
+    param: str
+    body: Expr
+
+
+@dataclass
+class Let(Expr):
+    name: str
+    value: Expr
+    body: Expr
 
 
 @dataclass
@@ -111,13 +136,31 @@ class SpecError(Exception):
 _TOKEN_RE = re.compile(
     r"""
     (?P<ws>\s+)
-  | (?P<comment>//[^\n]*|/\*.*?\*/)
+  | (?P<comment>--[^\n]*|//[^\n]*|/\*.*?\*/)
   | (?P<number>0[xX][0-9a-fA-F]+|\d+)
-  | (?P<ident>[A-Za-z_\\][A-Za-z_0-9]*)
-  | (?P<op><<|>>|<=|>=|==|!=|&&|\|\||[-+*/%<>!?:;,(){}=\[\]])
+  | (?P<ident>[A-Za-z_][A-Za-z_0-9']*)
+  | (?P<op>
+        <<|>>|<=|>=|==|!=|&&|\|\||->|
+        [≤≥≡≢∧∨¬→×λ]|
+        [-+*/%<>!?:;,(){}=\[\].\\]
+    )
     """,
     re.VERBOSE | re.DOTALL,
 )
+
+# AnTT の綴りへ正規化する。検証器は正規化後の綴りだけを見る。
+_NORMALIZE = {
+    "==": "≡",
+    "!=": "≢",
+    "<=": "≤",
+    ">=": "≥",
+    "&&": "×",
+    "∧": "×",
+    "||": "∨",
+    "!": "¬",
+    "->": "→",
+    "\\": "λ",
+}
 
 
 @dataclass
@@ -140,6 +183,8 @@ def tokenize(text: str) -> list[Token]:
         if kind in ("ws", "comment"):
             line += value.count("\n")
         else:
+            if kind == "op":
+                value = _NORMALIZE.get(value, value)
             tokens.append(Token(kind, value, line))
         pos = m.end()
     tokens.append(Token("eof", "", line))
@@ -148,15 +193,18 @@ def tokenize(text: str) -> list[Token]:
 
 # --- 構文解析 --------------------------------------------------------------
 
+# 優先順位の低いものから並べる。`→` だけ右結合。
 _BINARY_LEVELS: list[tuple[str, ...]] = [
-    ("||",),
-    ("&&",),
-    ("==", "!="),
-    ("<", "<=", ">", ">="),
+    ("→",),
+    ("∨",),
+    ("×",),
+    ("≡", "≢", "≤", "<", "≥", ">"),
     ("<<", ">>"),
     ("+", "-"),
     ("*", "/", "%"),
 ]
+
+_CLAUSE_KINDS = ("requires", "ensures", "invariant", "assume", "acquires", "releases")
 
 
 class Parser:
@@ -207,26 +255,29 @@ class Parser:
         self.pos += 1
         name = name_tok.text
 
+        # 仮引数は `(n : int)` の形で、いくつでも並べられる。
         params: list[tuple[str, str]] = []
-        self.expect("(")
-        while not self.at(")"):
-            words: list[str] = []
-            while self.current.kind == "ident" or self.current.text in ("*", "&", "[", "]"):
-                words.append(self.current.text)
+        while self.at("("):
+            self.expect("(")
+            while not self.at(")"):
+                pname_tok = self.current
+                if pname_tok.kind != "ident":
+                    raise SpecError(f"{pname_tok.line} 行目: 引数名が必要")
                 self.pos += 1
-            if not words:
-                raise SpecError(f"{self.current.line} 行目: 引数宣言が読み取れない")
-            if len(words) == 1:
-                params.append((words[0], ""))
-            else:
-                params.append((" ".join(words[:-1]), words[-1]))
-            if not self.accept(","):
-                break
-        self.expect(")")
+                self.expect(":")
+                words: list[str] = []
+                while not (self.at(")") or self.at(",")):
+                    words.append(self.current.text)
+                    self.pos += 1
+                if not words:
+                    raise SpecError(f"{self.current.line} 行目: 引数の型が必要")
+                params.append((" ".join(words), pname_tok.text))
+                if not self.accept(","):
+                    break
+            self.expect(")")
 
         return_type = None
-        if self.accept("-"):
-            self.expect(">")
+        if self.accept("→"):
             words = []
             while self.current.kind == "ident" or self.current.text in ("*", "&"):
                 words.append(self.current.text)
@@ -250,27 +301,31 @@ class Parser:
                     raise SpecError(f"{spec_line} 行目: unroll には回数を書く")
                 self.pos += 1
                 spec.unroll = int(num.text, 0)
-                self.expect(";")
+                self.accept(";")
                 continue
 
-            if kind not in ("requires", "ensures", "invariant", "assume"):
+            if kind not in _CLAUSE_KINDS:
                 raise SpecError(
                     f"{spec_line} 行目: 未知の節 {kind!r}"
-                    "（requires / ensures / invariant / assume / unroll のいずれか）"
+                    "（" + " / ".join(_CLAUSE_KINDS) + " / unroll のいずれか）"
                 )
 
+            # `invariant 1 { ... }` のようにループ番号を指定できる。
             label = None
-            if kind == "invariant":
-                # `invariant 0: ...` のようにループ番号を指定できる。
-                if self.current.kind == "number" and self.tokens[self.pos + 1].text == ":":
-                    label = self.current.text
-                    self.pos += 2
+            if kind == "invariant" and self.current.kind == "number":
+                label = self.current.text
+                self.pos += 1
+                self.accept(":")
 
+            self.expect("{")
             start = self.pos
             expr = self.parse_expr()
             source = " ".join(t.text for t in self.tokens[start : self.pos])
-            self.expect(";")
-            spec.clauses.append(Clause(kind=kind, expr=expr, label=label, source=source, line=spec_line))
+            self.expect("}")
+            self.accept(";")
+            spec.clauses.append(
+                Clause(kind=kind, expr=expr, label=label, source=source, line=spec_line)
+            )
 
         self.expect("}")
         return spec
@@ -278,52 +333,102 @@ class Parser:
     # 式 -------------------------------------------------------------------
 
     def parse_expr(self) -> Expr:
-        return self.parse_conditional()
+        if self.at("λ"):
+            self.pos += 1
+            names: list[str] = []
+            while self.current.kind == "ident":
+                names.append(self.current.text)
+                self.pos += 1
+            if not names:
+                raise SpecError(f"{self.current.line} 行目: λ の引数名が必要")
+            self.expect(".")
+            body = self.parse_expr()
+            for pname in reversed(names):
+                body = Lambda(pname, body)
+            return body
 
-    def parse_conditional(self) -> Expr:
-        cond = self.parse_binary(0)
-        if self.accept("?"):
+        if self.at("let"):
+            self.pos += 1
+            name_tok = self.current
+            if name_tok.kind != "ident":
+                raise SpecError(f"{name_tok.line} 行目: let の変数名が必要")
+            self.pos += 1
+            # 型注釈は読み飛ばす（`let x : int = e in f`）。
+            if self.accept(":"):
+                while not self.at("="):
+                    self.pos += 1
+            self.expect("=")
+            value = self.parse_expr()
+            if not self.accept("in"):
+                raise SpecError(f"{self.current.line} 行目: let には `in` が必要")
+            return Let(name_tok.text, value, self.parse_expr())
+
+        if self.at("if"):
+            self.pos += 1
+            cond = self.parse_expr()
+            if not self.accept("then"):
+                raise SpecError(f"{self.current.line} 行目: if には `then` が必要")
             then = self.parse_expr()
-            self.expect(":")
-            otherwise = self.parse_conditional()
-            return Cond(cond, then, otherwise)
-        return cond
+            if not self.accept("else"):
+                raise SpecError(f"{self.current.line} 行目: if には `else` が必要")
+            return Cond(cond, then, self.parse_expr())
+
+        return self.parse_binary(0)
 
     def parse_binary(self, level: int) -> Expr:
         if level >= len(_BINARY_LEVELS):
             return self.parse_unary()
         ops = _BINARY_LEVELS[level]
+
+        if ops == ("→",):
+            # 含意は右結合。
+            lhs = self.parse_binary(level + 1)
+            if self.current.kind == "op" and self.at("→"):
+                self.pos += 1
+                return Binary("→", lhs, self.parse_binary(level))
+            return lhs
+
         node = self.parse_binary(level + 1)
-        while self.current.text in ops and self.current.kind == "op":
+        while self.current.kind == "op" and self.current.text in ops:
             op = self.current.text
             self.pos += 1
-            rhs = self.parse_binary(level + 1)
-            node = Binary(op, node, rhs)
+            node = Binary(op, node, self.parse_binary(level + 1))
         return node
 
     def parse_unary(self) -> Expr:
         tok = self.current
-        if tok.kind == "op" and tok.text in ("-", "+", "!"):
+        if tok.kind == "op" and tok.text in ("-", "+", "¬", "*"):
             self.pos += 1
             return Unary(tok.text, self.parse_unary())
-        return self.parse_primary()
+        return self.parse_application()
 
-    def parse_primary(self) -> Expr:
+    def parse_application(self) -> Expr:
+        """関数適用は AnTT と同じく並置で書く（`abs x`、`max a b`）。"""
+        head = self.parse_atom()
+        args: list[Expr] = []
+        while self._starts_atom():
+            args.append(self.parse_atom())
+        if not args:
+            return head
+        if isinstance(head, Ref):
+            return Call(head.name, args)
+        raise SpecError("関数適用の先頭には名前を書くこと")
+
+    def _starts_atom(self) -> bool:
+        tok = self.current
+        if tok.kind == "number":
+            return True
+        if tok.kind == "ident":
+            return tok.text not in ("in", "then", "else", "let", "if")
+        return tok.kind == "op" and tok.text == "("
+
+    def parse_atom(self) -> Expr:
         tok = self.current
         if tok.kind == "number":
             self.pos += 1
             return Num(int(tok.text, 0))
         if tok.kind == "ident":
             self.pos += 1
-            if self.at("("):
-                self.expect("(")
-                args: list[Expr] = []
-                while not self.at(")"):
-                    args.append(self.parse_expr())
-                    if not self.accept(","):
-                        break
-                self.expect(")")
-                return Call(tok.text, args)
             return Ref(tok.text)
         if self.accept("("):
             inner = self.parse_expr()
@@ -345,6 +450,8 @@ _CONTRACT_KINDS = {
     "ensures": "ensures",
     "invariant": "invariant",
     "assume": "assume",
+    "acquires": "acquires",
+    "releases": "releases",
 }
 
 

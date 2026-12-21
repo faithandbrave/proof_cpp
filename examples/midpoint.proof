@@ -1,10 +1,12 @@
-fn midpoint_naive(int lo, int hi) -> int {
-    requires 0 <= lo && lo <= hi;
-    ensures  result == (lo + hi) / 2;
+fn midpoint_naive (lo : int) (hi : int) -> int {
+    requires { 0 ≤ lo × lo ≤ hi }
+
+    ensures  { result ≡ (lo + hi) / 2 }
 }
 
-fn midpoint_safe(int lo, int hi) -> int {
-    requires 0 <= lo && lo <= hi;
-    ensures  result == (lo + hi) / 2;
-    ensures  lo <= result && result <= hi;
+fn midpoint_safe (lo : int) (hi : int) -> int {
+    requires { 0 ≤ lo × lo ≤ hi }
+
+    ensures  { result ≡ (lo + hi) / 2 }
+    ensures  { lo ≤ result × result ≤ hi }
 }

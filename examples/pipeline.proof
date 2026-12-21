@@ -1,19 +1,19 @@
-fn percentage(int part, int whole) -> int {
-    requires whole > 0;
-    requires 0 <= part && part <= whole;
-    requires whole <= 21474836;        // part * 100 が桁あふれしない範囲
+fn percentage (part : int) (whole : int) -> int {
+    requires { 0 < whole }
+    requires { 0 ≤ part × part ≤ whole }
+    requires { whole ≤ 21474836 }        -- part * 100 が桁あふれしない範囲
 
-    ensures  0 <= result && result <= 100;
+    ensures  { 0 ≤ result × result ≤ 100 }
 }
 
-fn report(int part, int whole) -> int {
-    // 事前条件を何も課していないので、percentage の事前条件を満たせない。
-    ensures 0 <= result && result <= 100;
+fn report (part : int) (whole : int) -> int {
+    -- 事前条件を何も課していないので、percentage の事前条件を満たせない。
+    ensures { 0 ≤ result × result ≤ 100 }
 }
 
-fn safe_report(int part, int whole) -> int {
-    requires whole > 0 && whole <= 21474836;
-    requires 0 <= part && part <= whole;
+fn safe_report (part : int) (whole : int) -> int {
+    requires { 0 < whole × whole ≤ 21474836 }
+    requires { 0 ≤ part × part ≤ whole }
 
-    ensures  0 <= result && result <= 100;
+    ensures  { 0 ≤ result × result ≤ 100 }
 }
