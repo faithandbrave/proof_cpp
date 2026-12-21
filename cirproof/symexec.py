@@ -192,6 +192,10 @@ class Verifier:
         # ループの数と、そのうち停止性の測度が与えられたものの数。
         self.loop_count = 0
         self.loops_with_measure = 0
+        # いま検証している関数のシンボルと、その入口での停止性の測度。
+        self.current_symbol: str | None = None
+        self.entry_measures: list[tuple[spec_mod.Clause, object]] = []
+        self.recursive_calls = 0
         # 契約が無いまま呼んだ関数。(シンボル, 本体が無いか)
         self.unchecked_calls: list[tuple[str, bool]] = []
 
@@ -448,6 +452,9 @@ class Verifier:
         self.stdlib_used = []
         self.loop_count = 0
         self.loops_with_measure = 0
+        self.current_symbol = func.symbol
+        self.entry_measures = []
+        self.recursive_calls = 0
         self.cells = {}
         self.global_cells = {}
         self.lock_edges = set()
@@ -540,6 +547,14 @@ class Verifier:
                     kept.append(st)
             states = kept
 
+        # 再帰の停止性のために、入口での測度を控えておく。
+        if fspec and states:
+            for clause in fspec.of_kind("decreases"):
+                if clause.label is None:
+                    self.entry_measures.append(
+                        (clause, self.eval_spec(clause.expr, states[0], None))
+                    )
+
         finals = self.exec_ops(func.body, states)
 
         # 関数を抜けるときにロックが残っていないかを調べる。自分で `acquires` を
@@ -616,6 +631,7 @@ class Verifier:
             stdlib_used=sorted(set(self.stdlib_used)),
             loop_count=self.loop_count,
             loops_with_measure=self.loops_with_measure,
+            recursive_calls=self.recursive_calls,
             unchecked_calls=sorted(set(self.unchecked_calls)),
             lock_edges=set(self.lock_edges),
         )
@@ -1519,6 +1535,36 @@ class Verifier:
                 raise
             bindings = {}
 
+        # 自分自身を呼んでいるなら、測度が減ることを確かめる。これで再帰が
+        # 有限で終わることが言える。
+        if symbol == self.current_symbol and self.entry_measures:
+            self.recursive_calls += 1
+            call_bindings = bindings or self._callee_bindings(
+                symbol, callee, callee_spec, args
+            )
+            for clause, entry_value in self.entry_measures:
+                here = self.eval_spec(
+                    clause.expr, state, None, bindings=call_bindings, local_scope=False
+                )
+                self.obligations.append(
+                    Obligation(
+                        kind="decreases-bound",
+                        message=f"再帰の測度 `{clause.source}` が 0 以上である",
+                        condition=self._to_bv(entry_value) >= 0,
+                        path=state.path,
+                        detail=f"{clause.line} 行目",
+                    )
+                )
+                self.obligations.append(
+                    Obligation(
+                        kind="decreases",
+                        message=f"再帰呼び出しで測度 `{clause.source}` が減る",
+                        condition=self._to_bv(here) < self._to_bv(entry_value),
+                        path=state.path,
+                        detail=f"{clause.line} 行目",
+                    )
+                )
+
         # 資源の取得・解放を状態に反映する。
         self._apply_resource_effects(op, state, callee_spec, args, bindings, result)
 
@@ -2079,3 +2125,4 @@ class FunctionResult:
     stdlib_used: list[str] = field(default_factory=list)
     loop_count: int = 0
     loops_with_measure: int = 0
+    recursive_calls: int = 0

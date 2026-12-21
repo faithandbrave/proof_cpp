@@ -1,0 +1,27 @@
+fn digit_sum (n : int) -> int {
+    requires { 0 ≤ n }
+
+    -- 再帰の測度。呼び出しごとに減り、0 を下回らない。
+    -- The measure for the recursion: it falls at each call and never goes
+    -- below zero.
+    decreases { n }
+
+    -- 戻り値の範囲。桁の和は元の数を超えない。この形なら、再帰呼び出しの結果に
+    -- 同じことを仮定して、足し算が桁あふれしないことを示せる。
+    -- The range of the result: the digit sum never exceeds the number itself.
+    -- In this form the same can be assumed of the recursive call, which shows
+    -- the addition does not overflow.
+    ensures { 0 ≤ result × result ≤ n }
+}
+
+fn no_progress (n : int) -> int {
+    requires { 0 ≤ n × n ≤ 100 }
+
+    decreases { n }
+}
+
+fn even_only (n : int) -> int {
+    requires { 0 ≤ n × n ≤ 100 }
+
+    decreases { n }
+}

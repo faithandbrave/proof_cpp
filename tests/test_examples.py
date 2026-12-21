@@ -70,6 +70,15 @@ CASES = [
         1,
         ["測度 `n - i` が反復で減る", "測度 `n` が 0 以上である"],
     ),
+    # 再帰が有限で終わることの証明。
+    ("11-recursion/factorial.cpp", "c++17", {"only": ["digit_sum"]}, 0, ["全正当性"]),
+    (
+        "11-recursion/factorial.cpp",
+        "c++17",
+        {"only": ["no_progress", "even_only"]},
+        1,
+        ["再帰呼び出しで測度 `n` が減る"],
+    ),
     # ポインタの有効性と寿命。
     ("04-pointer/lifetime.cpp", "c++17", {"only": ["ok_scope"], "check_all": True}, 0, ["証明できた"]),
     (

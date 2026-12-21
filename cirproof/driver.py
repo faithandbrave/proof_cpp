@@ -487,7 +487,9 @@ def verify_function(
     if not refuted and not unknown:
         if result.warnings or missing:
             print("  → この関数の検証条件はすべて成立した（ただし上記の注意つき）")
-        elif result.loop_count > 0 and result.loops_with_measure == result.loop_count:
+        elif (result.loop_count > 0 and result.loops_with_measure == result.loop_count) or (
+            result.loop_count == 0 and result.recursive_calls > 0
+        ):
             print(
                 "  → 証明できた: 未定義動作が起きず、必ず停止し、事後条件を満たす（全正当性）"
             )

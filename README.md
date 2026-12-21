@@ -194,6 +194,32 @@ time and steps over zero, so the lower bound fails.
   [counterexample] termination (lower bound of the measure)
 ```
 
+## Proving that a recursion ends
+
+`decreases` applies to self-calls as well as to loops. Checking that the measure
+falls across the call and never goes below zero shows that the recursion has
+finite depth.
+
+```
+fn digit_sum (n : int) -> int {
+    requires { 0 ≤ n }
+    decreases { n }
+    ensures  { 0 ≤ result × result ≤ n }
+}
+```
+
+The postcondition may also be assumed of the recursive call. Phrasing it as "the
+digit sum never exceeds the number itself" is what lets the addition be shown
+not to overflow at the same time.
+
+```
+── function digit_sum ──
+  → proved: no undefined behaviour, always terminates, postconditions hold (total correctness)
+```
+
+`no_progress`, which forgets to reduce its argument, fails the decrease;
+`even_only`, which reduces by two, steps over zero and fails the lower bound.
+
 ## Pointer validity and lifetime
 
 ClangIR keeps scopes as `cir.scope` and destructor calls as `cir.cleanup.scope`,
@@ -510,7 +536,7 @@ There are seven kinds of clause.
 | `requires { … }` | Precondition, assumed on entry |
 | `ensures { … }` | Postcondition; the return value is `result`, or bind it with `λ r. …` |
 | `invariant { … }` | Loop invariant; with several loops, number them as `invariant 1 { … }` |
-| `decreases { … }` | A measure for termination: proved to decrease and to stay at or above zero |
+| `decreases { … }` | A measure for termination: proved to fall across loop iterations and self-calls, and to stay at or above zero |
 | `modifies { … }` | The storage this function writes; anything unlisted stays unchanged |
 | `assume { … }` | An assumption about the environment: assumed, never proved |
 | `acquires { … }` | A lock this function acquires |
@@ -692,6 +718,12 @@ written in both Japanese and English.
 | Example | Subject | Result |
 |---------|---------|--------|
 | `vector.cpp` | Subscripting | Detects a missing check, an empty sequence, and an off-by-one boundary |
+
+### 11-recursion
+
+| Example | Subject | Result |
+|---------|---------|--------|
+| `factorial.cpp` | Recursion depth | Detects a measure that does not fall, and one that breaks the lower bound |
 
 Regression tests:
 
