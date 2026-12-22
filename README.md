@@ -75,7 +75,7 @@ export PROOF_CPP_CLANG=/path/to/clang++
 
 ### Trying it
 
-Put a `.proof` of the same name beside the function to be proved.
+The proof does not go in the C++ source. Write it in a separate `.proof` file of the same name as the source, in the same directory.
 
 ```cpp
 // midpoint.cpp
@@ -970,7 +970,7 @@ Contiguous sequences work the same way: what `size()` returned is remembered as 
 
 ### In a separate file (.proof)
 
-Leave the C++ source untouched and put `foo.proof` next to `foo.cpp`. The
+Leave the C++ source untouched and write the contract in a separate file, `foo.proof`, in the same directory as `foo.cpp`. The
 extension may also be `.antt`, which is what files of Rattle's proof assistant
 AnTT use.
 The notation follows Rattle and [AnTT](https://github.com/anthropics/rattle), the proof assistant its contracts are written in: clauses are braced, as in `requires { ... }`, and expressions apply functions by juxtaposition, as AnTT does.
