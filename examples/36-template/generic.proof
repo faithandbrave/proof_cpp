@@ -1,0 +1,66 @@
+-- 実引数を書かない契約は、実体化されたものすべてに当たる。引数の型は `auto` と
+-- 書いて、どの実体にも当たるようにする。
+-- A contract without template arguments attaches to every instantiation. The
+-- parameter types are written `auto` so that it fits each of them.
+fn twice (v : auto) -> auto {
+    requires { -1073741824 ≤ v × v ≤ 1073741823 }
+    ensures  { result ≡ 2 * v }
+}
+
+-- 呼び出し側も、実体化された関数の事前条件を満たす義務を負う。
+-- A caller owes the precondition of the instantiation it calls.
+fn twice_int (v : int) -> int {
+    requires { -1000 ≤ v × v ≤ 1000 }
+}
+
+fn twice_long (v : long) -> long {
+    requires { -1000 ≤ v × v ≤ 1000 }
+}
+
+-- 型の不変条件。`Ring<int, 4>` と実引数まで書けば、その実体だけに当たる。
+-- The type invariant. Written with its template arguments, it attaches to that
+-- instantiation only.
+type Ring<int, 4> {
+    invariant { 0 ≤ len_ × len_ ≤ 4 }
+}
+
+-- 構築子。クラステンプレートでも `Ring<int, 4>::Ring` と書ける。事後条件が
+-- ないと、構築した直後の要素数が呼び出し側に伝わらない。
+-- The constructor, written `Ring<int, 4>::Ring`. Without its postcondition the
+-- caller does not learn the length right after construction.
+fn Ring<int, 4>::Ring (this : Ring<int, 4>*) -> void {
+    modifies { this }
+    ensures  { this.len_ ≡ 0 }
+}
+
+fn Ring<int, 4>::size (this : Ring<int, 4>*) const -> int {
+    ensures { result ≡ this.len_ }
+}
+
+fn Ring<int, 4>::full (this : Ring<int, 4>*) const -> bool {
+    ensures { result ≡ (this.len_ ≡ 4) }
+}
+
+fn Ring<int, 4>::push (this : Ring<int, 4>*) (v : int) -> void {
+    requires { this.len_ < 4 }
+    modifies { this }
+    ensures  { this.len_ ≡ old (this.len_) + 1 }
+}
+
+fn Ring<int, 4>::at (this : Ring<int, 4>*) (i : int) const -> int {
+    requires { 0 ≤ i × i < this.len_ }
+}
+
+-- ループ不変条件で、積んだ個数と反復回数を結びつける。これがないと、抜けた
+-- あとに 1 つ以上入っていることを言えず、`at(0)` の事前条件を満たせない。
+-- The loop invariant ties the number pushed to the iteration count. Without it
+-- nothing says the ring is non-empty on exit, and `at(0)` cannot be called.
+fn fill_ring () -> int {
+    invariant { 0 ≤ i × i ≤ 4 × r.len_ ≡ i }
+    decreases { 4 - i }
+}
+
+fn overfill_ring () -> int {
+    invariant { 0 ≤ i × i ≤ 5 }
+    decreases { 5 - i }
+}

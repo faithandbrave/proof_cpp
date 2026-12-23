@@ -17,7 +17,14 @@ import z3
 from cirproof import stdlib
 from cirproof.cirtypes import ArrayType, BoolType, IntType, PtrType, parse_type
 from cirproof.driver import _unknown_hint, format_model
-from cirproof.parse import _parse_func, _parse_global, demangle, extract_return_type
+from cirproof.parse import (
+    _parse_func,
+    _parse_global,
+    canonical_name,
+    demangle,
+    extract_return_type,
+    strip_template_args,
+)
 from cirproof.spec import SpecError, parse_spec_file
 from cirproof.target import Environment, LanguageModel, TargetInfo
 
@@ -159,6 +166,39 @@ class DemangleTest(unittest.TestCase):
         """const メンバ関数は N のあとに K が付く。"""
         self.assertEqual(demangle("_ZNK3Buf3getEv"), "Buf::get")
         self.assertEqual(demangle("_ZN3Buf3setEi"), "Buf::set")
+
+    def test_template(self) -> None:
+        """テンプレートは実体化した綴りへ戻す。契約からこの名前で指す。"""
+        self.assertEqual(demangle("_Z3addIiET_S0_S0_"), "add<int>")
+        self.assertEqual(demangle("_ZNK3BoxIiE5twiceEv"), "Box<int>::twice")
+        self.assertEqual(demangle("_ZN3BoxIlE7doubledEl"), "Box<long>::doubled")
+        self.assertEqual(demangle("_ZN4PairIiLi3EE3getEv"), "Pair<int, 3>::get")
+        self.assertEqual(demangle("_ZN3FooIPKcE3barEv"), "Foo<const char*>::bar")
+        self.assertEqual(demangle("_ZN1AIN2ns1BEE1fEv"), "A<ns::B>::f")
+        # クラステンプレートの構築子・破棄子は、実引数を外した名前で呼ぶ。
+        self.assertEqual(demangle("_ZN3BoxIiEC1Ei"), "Box<int>::Box")
+        self.assertEqual(demangle("_ZN3BoxIiED1Ev"), "Box<int>::~Box")
+        # メンバ関数テンプレート。
+        self.assertEqual(
+            demangle("_ZNK7CounterIiE6scaledIiEEiT_"), "Counter<int>::scaled<int>"
+        )
+
+    def test_unreadable(self) -> None:
+        """読めない綴りは、マングル名のまま返す。"""
+        symbol = "_ZNSt3__16vectorIiNS_9allocatorIiEEE9push_backEOi"
+        self.assertEqual(demangle(symbol), symbol)
+
+
+class TemplateNameTest(unittest.TestCase):
+    """契約に書いた名前と、実体化した名前の突き合わせ。"""
+
+    def test_strip(self) -> None:
+        self.assertEqual(strip_template_args("Box<int>::twice"), "Box::twice")
+        self.assertEqual(strip_template_args("A<B<int>>::f"), "A::f")
+        self.assertEqual(strip_template_args("add"), "add")
+
+    def test_canonical(self) -> None:
+        self.assertEqual(canonical_name("Pair<int, long>::get"), "Pair<int,long>::get")
 
 
 class TypeInvariantTest(unittest.TestCase):

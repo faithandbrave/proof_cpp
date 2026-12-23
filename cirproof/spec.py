@@ -351,22 +351,60 @@ class Parser:
                 specs.append(self.parse_function())
         return specs
 
-    def parse_type(self) -> TypeSpec:
-        line = self.current.line
-        self.expect("type")
-        name_tok = self.current
-        if name_tok.kind != "ident":
-            raise SpecError(f"{line} 行目: 型の名前が必要")
+    def template_suffix(self) -> str:
+        """`<int>` のようなテンプレート実引数を、綴りのまま読む。
+
+        実体化された関数しか ClangIR に現れないので、契約も `Box<int>::twice`
+        のように実引数まで書いて指せるようにする。`Vec<Box<int>>` の `>>` は
+        1 つのトークンになるので、深さを 2 つ閉じたものとして数える。
+        """
+        depth = 0
+        text = ""
+        while True:
+            tok = self.current
+            if tok.kind == "eof":
+                raise SpecError(f"{tok.line} 行目: テンプレート実引数が閉じていない")
+            self.pos += 1
+            # マングル名から戻した綴り（`Ring<int, 4>`）に揃える。報告に出る
+            # 名前を 1 つにしておくため。
+            text += ", " if tok.text == "," else tok.text
+            if tok.text == "<":
+                depth += 1
+            elif tok.text == ">":
+                depth -= 1
+            elif tok.text == ">>":
+                depth -= 2
+            if depth <= 0:
+                break
+        if depth < 0:
+            raise SpecError(f"{self.current.line} 行目: `>` が多い")
+        return text
+
+    def qualified_name(self, what: str) -> str:
+        """`geo::clamp_to` や `Box<int>::twice` のような名前を読む。"""
+        tok = self.current
+        if tok.kind != "ident":
+            raise SpecError(f"{tok.line} 行目: {what}が必要")
         self.pos += 1
-        parts = [name_tok.text]
+        parts = [tok.text]
+        if self.at("<"):
+            parts[-1] += self.template_suffix()
         while self.at("::"):
             self.pos += 1
             part = self.current
             if part.kind != "ident":
                 raise SpecError(f"{part.line} 行目: `::` のあとに名前が必要")
             self.pos += 1
-            parts.append(part.text)
-        spec = TypeSpec(name="::".join(parts), line=line)
+            name = part.text
+            if self.at("<"):
+                name += self.template_suffix()
+            parts.append(name)
+        return "::".join(parts)
+
+    def parse_type(self) -> TypeSpec:
+        line = self.current.line
+        self.expect("type")
+        spec = TypeSpec(name=self.qualified_name("型の名前"), line=line)
 
         self.expect("{")
         while not self.at("}"):
@@ -469,20 +507,10 @@ class Parser:
         if not (self.accept("fn") or self.accept("function")):
             raise SpecError(f"{line} 行目: `fn` で始まる関数仕様が必要")
 
-        name_tok = self.current
-        if name_tok.kind != "ident":
-            raise SpecError(f"{line} 行目: 関数名が必要")
-        self.pos += 1
-        # 名前空間やクラスの中の関数は `geo::clamp_to` のように書く。
-        parts = [name_tok.text]
-        while self.at("::"):
-            self.pos += 1
-            part = self.current
-            if part.kind != "ident":
-                raise SpecError(f"{part.line} 行目: `::` のあとに名前が必要")
-            self.pos += 1
-            parts.append(part.text)
-        name = "::".join(parts)
+        # 名前空間やクラスの中の関数は `geo::clamp_to` のように書く。テンプレート
+        # は実体化したものが `add<int>` / `Box<int>::twice` として現れる。実引数を
+        # 書かなければ、実体化したものすべてに当たる。
+        name = self.qualified_name("関数名")
 
         # 仮引数は `(n : int)` の形で、いくつでも並べられる。
         params: list[tuple[str, str]] = []
@@ -495,8 +523,20 @@ class Parser:
                 self.pos += 1
                 self.expect(":")
                 words: list[str] = []
-                while not (self.at(")") or self.at(",")):
-                    words.append(self.current.text)
+                # `Ring<int, 4>*` のように、テンプレート実引数のなかにも `,` が
+                # 来る。深さを数えて、引数の切れ目と区別する。
+                depth = 0
+                while not (depth == 0 and (self.at(")") or self.at(","))):
+                    if self.current.kind == "eof":
+                        raise SpecError(f"{self.current.line} 行目: `)` が必要")
+                    text = self.current.text
+                    if text == "<":
+                        depth += 1
+                    elif text == ">":
+                        depth -= 1
+                    elif text == ">>":
+                        depth -= 2
+                    words.append(text)
                     self.pos += 1
                 if not words:
                     raise SpecError(f"{self.current.line} 行目: 引数の型が必要")

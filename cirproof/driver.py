@@ -24,7 +24,15 @@ import z3
 from . import spec as spec_mod
 from . import stdlib
 from .cirtypes import BoolType, FloatType, IntType, parse_type
-from .parse import Func, Module, Op, demangle, parse_module
+from .parse import (
+    Func,
+    Module,
+    Op,
+    canonical_name,
+    demangle,
+    parse_module,
+    strip_template_args,
+)
 from .symexec import Obligation, UnsupportedConstruct, Verifier
 from .target import Environment, LanguageModel, TargetInfo
 
@@ -268,7 +276,22 @@ def match_functions(
     そのまま書くこともできる。同じ名前が複数あるとき（オーバーロード）は、
     const 修飾、引数の個数、引数の型の順に絞る。
     """
-    candidates = [f for sym, f in module.funcs.items() if demangle(sym) == name or sym == name]
+    # テンプレートは実体化したものだけが ClangIR に現れる。契約に実引数まで
+    # 書けば（`add<int>`）そのひとつに、書かなければ（`add`）実体化したものすべて
+    # に当たる。あとの絞り込みで引数の型を見るので、型を書き分ければ実体ごとに
+    # 別の契約を与えられる。
+    wanted = canonical_name(name)
+    candidates = [
+        f
+        for sym, f in module.funcs.items()
+        if sym == name or canonical_name(demangle(sym)) == wanted
+    ]
+    if not candidates:
+        candidates = [
+            f
+            for sym, f in module.funcs.items()
+            if canonical_name(strip_template_args(demangle(sym))) == wanted
+        ]
     if not candidates:
         return []
     if len(candidates) > 1 and is_const is not None:
@@ -297,6 +320,24 @@ def match_functions(
             )
         candidates = narrowed
     return candidates
+
+
+def _template_hint(name: str, module: Module) -> str:
+    """テンプレートの契約が当たらなかったときの案内。
+
+    実体化された関数しか ClangIR に現れない。呼び出すコードが同じ翻訳単位に
+    ないテンプレートは、契約を書いても当たらない。
+    """
+    bare = canonical_name(strip_template_args(name))
+    if "<" not in name and not any(
+        canonical_name(strip_template_args(demangle(sym))) == bare for sym in module.funcs
+    ):
+        return ""
+    return (
+        "。テンプレートは実体化したものだけが ClangIR に現れる。"
+        "呼び出すコードを同じ翻訳単位に置くか、"
+        "`template class Box<int>;` のように明示的実体化を書くこと"
+    )
 
 
 class SignatureMismatch(Exception):
@@ -369,7 +410,9 @@ def _types_agree(func: Func, wanted: list[str], module: Module) -> bool:
         if shape is None and plain.split():
             shape = _TYPE_SHAPES.get(plain.split()[-1])
         if shape is None:
-            continue  # 知らない型は判断材料にしない
+            # `auto` と書けば、その引数の型は問わない。テンプレートの実体化を
+            # まとめて指すための綴り。知らない型も同じく判断材料にしない。
+            continue
         try:
             ty = parse_type(cir_text, module.aliases)
         except Exception:
@@ -639,6 +682,11 @@ def verify_file(
     # 契約を書いたのに照合できなかった名前。綴りの誤りなら、その契約は一行も
     # 検証されないまま素通りする。いちばん危ない向きの誤りなので控えておく。
     unmatched: list[str] = []
+    # 1 つの関数に 2 つの契約が当たった組。テンプレートに実引数を書いた契約と
+    # 書かない契約を両方置くと起こる。どちらが効いたのか見出しからは分からない
+    # ので、誤りとして報告する。
+    conflicts: list[str] = []
+    claimed: dict[str, spec_mod.FunctionSpec] = {}
     for fspec in file_specs:
         try:
             matched = match_functions(
@@ -657,6 +705,7 @@ def verify_file(
                 fspec.name, sorted({demangle(sym) for sym in module.funcs}), n = 3
             )
             hint = f"。近い名前: {'、'.join(f'`{c}`' for c in close)}" if close else ""
+            hint += _template_hint(fspec.name, module)
             unmatched.append(fspec.name)
             print(
                 f"[警告] 仕様に書かれた関数 `{fspec.name}` が、この翻訳単位の "
@@ -679,6 +728,15 @@ def verify_file(
                 func.annotations, fspec.name, fspec.params
             )
             merged = spec_mod.merge_specs(fspec, source_spec)
+            before = claimed.get(func.symbol)
+            if before is not None and before is not fspec:
+                conflicts.append(
+                    f"`{demangle(func.symbol)}` に {before.line} 行目の "
+                    f"`{before.name}` と {fspec.line} 行目の `{fspec.name}` の"
+                    "両方が当たっている"
+                )
+                continue
+            claimed[func.symbol] = fspec
             if not delegates_to_sibling(module, func):
                 targets.append((func, merged))
             used_symbols.add(func.symbol)
@@ -816,6 +874,15 @@ def verify_file(
     # 関数だけを書く場所なので、照合できない名前は綴りの誤りとみなして失敗に
     # する。`-s` で明示したものは、ライブラリ全体の契約を渡す使い方があるので
     # 警告にとどめる（`--strict-spec` で失敗にできる）。
+    if conflicts:
+        print(
+            "同じ関数に契約が 2 つ当たっている: "
+            + "、".join(conflicts)
+            + "。テンプレートの実引数を書くか書かないかを、どちらかに揃えること",
+            file=sys.stderr,
+        )
+        failures += len(conflicts)
+
     if unmatched and (spec_is_default or strict_spec):
         print(
             "契約を書いたのに照合できなかった関数がある: "
@@ -1060,6 +1127,19 @@ def infer_effect_specs(
                         origin="inferred",
                     )
                 )
+                if result.writes_nothing:
+                    # 外から届く記憶域に何も書いていない。呼び出し側は、この
+                    # 関数を越えて記憶域の中身を覚えていられる。const の
+                    # メンバ関数を呼ぶたびにメンバの値が分からなくなる、
+                    # という形を避けるのに要る。
+                    clauses.append(
+                        spec_mod.Clause(
+                            kind="readonly",
+                            expr=spec_mod.Ref("this"),
+                            source="記憶域に書かない",
+                            origin="inferred",
+                        )
+                    )
             if not clauses:
                 continue
             existing = specs.get(symbol)
@@ -1257,6 +1337,14 @@ def verify_function(
     report: list[dict] | None = None,
 ) -> tuple[int, LockFacts | None]:
     label = fspec.name if fspec else demangle(func.symbol)
+    # テンプレートの実引数を書かない契約は、実体化したものすべてに当たる。
+    # どの実体の話なのかが分からないと反例が読めないので、見出しには実体の
+    # 名前を出す。
+    actual = demangle(func.symbol)
+    if fspec is not None and actual != label:
+        wanted = canonical_name(label)
+        if wanted in (canonical_name(actual), canonical_name(strip_template_args(actual))):
+            label = actual
     print(f"── 関数 {label}  [{func.symbol}] " + "─" * max(0, 46 - len(label) - len(func.symbol)))
 
     verifier = Verifier(

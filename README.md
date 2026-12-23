@@ -321,6 +321,50 @@ is obliged to establish it.
 
 The whole of it is in [`examples/29-class/`](examples/29-class/).
 
+### A contract on a template
+
+Only instantiations appear in ClangIR, never the template itself, so only
+instantiations can be proved. A function template is named `add<int>` and a
+member function of a class template `Box<int>::twice`.
+
+```
+-- attaches to that one instantiation
+fn twice<int> (v : int) -> int {
+    requires { -1073741824 ≤ v × v ≤ 1073741823 }
+    ensures  { result ≡ 2 * v }
+}
+```
+
+Written without its template arguments, a contract attaches to every
+instantiation. The parameter types are then written `auto` so that it fits each
+of them.
+
+```
+-- attaches to every instantiation, at int and at long alike
+fn twice (v : auto) -> auto {
+    requires { -1073741824 ≤ v × v ≤ 1073741823 }
+    ensures  { result ≡ 2 * v }
+}
+```
+
+Writing both forms puts two contracts on one function, and the report would not
+say which of them took effect, so that is refused as an error.
+
+A class template works the same way: `type Ring<int, 4>` attaches to that
+instantiation and `type Ring` to all of them. A non-type template argument is
+written as its value. The constructor is `Ring<int, 4>::Ring` and the
+destructor `Ring<int, 4>::~Ring`.
+
+A template that nothing in this translation unit calls is never instantiated,
+so no contract attaches to it. To verify a class's whole API, write an explicit
+instantiation.
+
+```cpp
+template class Ring<int, 4>;   // every member function appears in ClangIR
+```
+
+The whole of it is in [`examples/36-template/`](examples/36-template/).
+
 ## Verification across function boundaries
 
 Function calls are not inlined; they are replaced by the callee's contract.
@@ -1427,6 +1471,12 @@ Their comments are written in both Japanese and English.
 |---------|---------|--------|
 | [`guard.cpp`](examples/34-raii/guard.cpp) | A guard holding a file | `owns` and `frees(owned)` prove it is released on every path; closing by hand leaks on the early return |
 
+### 36-template
+
+| Example | Subject | Result |
+|---------|---------|--------|
+| [`generic.cpp`](examples/36-template/generic.cpp) | A function template and a class template | One contract for `twice` covers the int and the long instantiation. An explicit instantiation verifies the whole API of `Ring<int, 4>`. Pushing without checking goes out of range on the fifth one |
+
 Tests:
 
 ```sh
@@ -1522,6 +1572,7 @@ Not impossible in principle, but outside this design, which symbolically execute
 - The correctness of memory ordering (`memory_order_acquire` / `release`). That needs a model of reordering and visibility
 - Thread interleaving as such, which needs the interleavings enumerated. Lock checking works precisely because a cycle in the acquisition order, a forgotten release and an unguarded access are all settled statically, without enumerating interleavings
 - Priority inversion, which needs a model of the scheduler and of priorities
+- A template itself, as opposed to an instantiation of it. ClangIR holds only instantiations, so only instantiations can be proved; parameter types written `auto` let one contract attach to all of them (see [A contract on a template](#a-contract-on-a-template))
 
 ### What is merely unimplemented
 

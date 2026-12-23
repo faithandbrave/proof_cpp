@@ -108,38 +108,264 @@ _REGION_LABELS = {
 }
 
 
-def demangle(symbol: str) -> str:
-    """Itanium ABI のマングル名から関数名を取り出す（単純な形のみ）。"""
-    if not symbol.startswith("_Z"):
-        return symbol
-    rest = symbol[2:]
-    nested = rest.startswith("N")
-    if nested:
-        rest = rest[1:]
-        # const / volatile メンバ関数は N のあとに K / V が付く。
-        rest = rest.lstrip("KV")
-    parts: list[str] = []
-    while rest and rest[0].isdigit():
-        m = re.match(r"(\d+)", rest)
+class _MangleError(Exception):
+    """マングル名のうち、この実装が読めない綴りに当たった。"""
+
+
+# Itanium ABI の組み込み型の綴り。テンプレート実引数を `Box<int>` のように
+# 読める形へ戻すために要る。
+# The builtin type codes of the Itanium ABI, needed to render a template
+# argument list back into a readable form such as `Box<int>`.
+_BUILTIN_TYPES = {
+    "v": "void", "w": "wchar_t", "b": "bool", "c": "char", "a": "signed char",
+    "h": "unsigned char", "s": "short", "t": "unsigned short", "i": "int",
+    "j": "unsigned int", "l": "long", "m": "unsigned long", "x": "long long",
+    "y": "unsigned long long", "n": "__int128", "o": "unsigned __int128",
+    "f": "float", "d": "double", "e": "long double", "g": "__float128",
+    "z": "...", "Dn": "std::nullptr_t", "Di": "char32_t", "Ds": "char16_t",
+    "Du": "char8_t", "Da": "auto", "Dc": "decltype(auto)", "Dh": "_Float16",
+}
+
+
+class _Demangler:
+    """Itanium ABI のマングル名から、人が読める関数名を組み立てる。
+
+    必要なのは名前だけなので、引数の型は読み飛ばす。テンプレートの実引数は
+    `Box<int>::twice` のように綴りへ戻す。これが無いと、クラステンプレートの
+    メンバ関数を契約から名前で指せない。
+
+    読めない綴り（置換 `S_`、ラムダ、関数型など）に当たったら _MangleError を
+    投げる。呼び出し側はマングル名をそのまま使う。
+    """
+
+    def __init__(self, text: str) -> None:
+        self.s = text
+        self.i = 0
+
+    # --- 読み取りの道具 ---
+
+    def eof(self) -> bool:
+        return self.i >= len(self.s)
+
+    def peek(self) -> str:
+        return "" if self.eof() else self.s[self.i]
+
+    def take(self, text: str) -> bool:
+        if self.s.startswith(text, self.i):
+            self.i += len(text)
+            return True
+        return False
+
+    def expect(self, text: str) -> None:
+        if not self.take(text):
+            raise _MangleError(f"{text!r} が必要: {self.s[self.i :]!r}")
+
+    def source_name(self) -> str:
+        m = re.compile(r"(\d+)").match(self.s, self.i)
+        if m is None:
+            raise _MangleError(f"名前の長さが読めない: {self.s[self.i :]!r}")
         length = int(m.group(1))
         start = m.end()
-        name = rest[start : start + length]
+        if start + length > len(self.s):
+            raise _MangleError("名前が途中で切れている")
+        self.i = start + length
+        name = self.s[start : start + length]
+        self.abi_tags()
+        return name
+
+    def abi_tags(self) -> None:
+        """`B11n240000qe17` のような ABI タグを読み飛ばす。"""
+        while self.peek() == "B":
+            save = self.i
+            self.i += 1
+            m = re.compile(r"(\d+)").match(self.s, self.i)
+            if m is None:
+                self.i = save
+                return
+            self.i = m.end() + int(m.group(1))
+
+    # --- 名前 ---
+
+    def name(self) -> str:
+        """`_Z` のあとの名前を読む。"""
+        if self.take("N"):
+            return self.nested_name()
+        if self.take("Z"):
+            raise _MangleError("局所スコープの名前は読まない")
+        parts = [self.component()]
+        return "::".join(part for part in parts if part)
+
+    def nested_name(self) -> str:
+        """`N [CV] <要素>+ E` を読む。"""
+        while self.peek() in "KVRO":
+            self.i += 1
+        parts: list[str] = []
+        while not self.take("E"):
+            if self.eof():
+                raise _MangleError("入れ子の名前が閉じていない")
+            parts.append(self.component(parts))
         # libc++ の inline namespace (std::__1) は省いて読みやすくする。
-        if name != "__1":
-            parts.append(name)
-        rest = rest[start + length :]
-        if not nested:
-            break
-    if nested and parts:
-        # 構築子と破棄子は名前の代わりに C1/C2/C3、D0/D1/D2 が並ぶ。読める名前が
-        # ないと `.proof` から指せないので、クラス名から組み立てる。同じ関数が
-        # 複数の実体として出るので、契約はそのすべてに当てる（match_function）。
-        m = re.match(r"(C[123]|D[012])", rest)
+        return "::".join(part for part in parts if part and part != "__1")
+
+    def component(self, parts: list[str] | None = None) -> str:
+        """名前の 1 要素。構築子・破棄子・演算子・テンプレートも読む。"""
+        if self.take("St"):
+            return "std"
+        if self.peek() == "S":
+            raise _MangleError("置換 (S_) は読まない")
+        if self.peek() == "T":
+            raise _MangleError("テンプレート仮引数の参照は読まない")
+        m = re.compile(r"(C[1234]|D[0125])").match(self.s, self.i)
         if m is not None:
-            parts.append(
-                parts[-1] if m.group(1).startswith("C") else f"~{parts[-1]}"
-            )
-    return "::".join(parts) if parts else symbol
+            # 構築子と破棄子は名前の代わりに C1/C2/C3、D0/D1/D2 が並ぶ。読める
+            # 名前がないと `.proof` から指せないので、クラス名から組み立てる。
+            self.i = m.end()
+            self.abi_tags()
+            owner = parts[-1] if parts else ""
+            if not owner:
+                raise _MangleError("構築子・破棄子の持ち主が分からない")
+            base = owner.split("<", 1)[0]
+            return base if m.group(1).startswith("C") else f"~{base}"
+        if self.peek() == "L":
+            # 内部リンケージの名前。`L` のあとに長さ付きの名前が続く。
+            self.i += 1
+            return self.templated(self.source_name())
+        if self.peek().isdigit():
+            return self.templated(self.source_name())
+        op = _OPERATOR_NAMES.get(self.s[self.i : self.i + 2])
+        if op is not None:
+            self.i += 2
+            self.abi_tags()
+            return self.templated(op)
+        raise _MangleError(f"読めない名前: {self.s[self.i :]!r}")
+
+    def templated(self, name: str) -> str:
+        """名前のあとにテンプレート実引数が続いていれば付ける。"""
+        if self.peek() != "I":
+            return name
+        return f"{name}<{self.template_args()}>"
+
+    def template_args(self) -> str:
+        self.expect("I")
+        args: list[str] = []
+        while not self.take("E"):
+            if self.eof():
+                raise _MangleError("テンプレート実引数が閉じていない")
+            args.append(self.template_arg())
+        if not args:
+            raise _MangleError("テンプレート実引数が空")
+        return ", ".join(args)
+
+    def template_arg(self) -> str:
+        if self.take("J"):
+            # 引数パック。中身をそのまま並べる。
+            args = []
+            while not self.take("E"):
+                if self.eof():
+                    raise _MangleError("引数パックが閉じていない")
+                args.append(self.template_arg())
+            return ", ".join(args)
+        if self.take("L"):
+            # 型なしのテンプレート実引数 (`Li3E` = 3)。
+            self.type_name()
+            m = re.compile(r"(n?[0-9a-f]*)").match(self.s, self.i)
+            if m is None:
+                raise _MangleError("定数の値が読めない")
+            self.i = m.end()
+            self.expect("E")
+            value = m.group(1)
+            return ("-" + value[1:]) if value.startswith("n") else value
+        if self.take("X"):
+            raise _MangleError("式のテンプレート実引数は読まない")
+        return self.type_name()
+
+    # --- 型 ---
+
+    def type_name(self) -> str:
+        """テンプレート実引数に出てくる型を綴りへ戻す。"""
+        for code in ("Dn", "Di", "Ds", "Du", "Da", "Dc", "Dh"):
+            if self.take(code):
+                return _BUILTIN_TYPES[code]
+        ch = self.peek()
+        if ch in _BUILTIN_TYPES:
+            self.i += 1
+            return _BUILTIN_TYPES[ch]
+        if self.take("P"):
+            return self.type_name() + "*"
+        if self.take("R"):
+            return self.type_name() + "&"
+        if self.take("O"):
+            return self.type_name() + "&&"
+        if self.take("K"):
+            return "const " + self.type_name()
+        if self.take("V"):
+            return "volatile " + self.type_name()
+        if self.take("A"):
+            m = re.compile(r"(\d*)_").match(self.s, self.i)
+            if m is None:
+                raise _MangleError("配列の要素数が読めない")
+            self.i = m.end()
+            return f"{self.type_name()}[{m.group(1)}]"
+        if self.take("N"):
+            return self.nested_name()
+        if ch.isdigit():
+            return self.templated(self.source_name())
+        raise _MangleError(f"読めない型: {self.s[self.i :]!r}")
+
+
+# 演算子のオーバーロードの綴り。契約から `Vec::operator+` のように指せる。
+_OPERATOR_NAMES = {
+    "ps": "operator+", "ng": "operator-", "ad": "operator&", "de": "operator*",
+    "co": "operator~", "pl": "operator+", "mi": "operator-", "ml": "operator*",
+    "dv": "operator/", "rm": "operator%", "an": "operator&", "or": "operator|",
+    "eo": "operator^", "aS": "operator=", "pL": "operator+=", "mI": "operator-=",
+    "mL": "operator*=", "dV": "operator/=", "rM": "operator%=", "aN": "operator&=",
+    "oR": "operator|=", "eO": "operator^=", "ls": "operator<<", "rs": "operator>>",
+    "lS": "operator<<=", "rS": "operator>>=", "eq": "operator==", "ne": "operator!=",
+    "lt": "operator<", "gt": "operator>", "le": "operator<=", "ge": "operator>=",
+    "ss": "operator<=>", "nt": "operator!", "aa": "operator&&", "oo": "operator||",
+    "pp": "operator++", "mm": "operator--", "cm": "operator,", "pm": "operator->*",
+    "pt": "operator->", "cl": "operator()", "ix": "operator[]", "qu": "operator?",
+    "nw": "operator new", "na": "operator new[]", "dl": "operator delete",
+    "da": "operator delete[]",
+}
+
+
+def demangle(symbol: str) -> str:
+    """Itanium ABI のマングル名から関数名を取り出す。
+
+    テンプレートの実引数は `add<int>` / `Box<int>::twice` のように綴りへ戻す。
+    実体化された関数しか ClangIR に現れないので、契約もこの綴りで指す。
+    読めない綴りに当たったら、マングル名をそのまま返す。
+    """
+    if not symbol.startswith("_Z"):
+        return symbol
+    reader = _Demangler(symbol[2:])
+    try:
+        name = reader.name()
+    except _MangleError:
+        return symbol
+    return name or symbol
+
+
+_TEMPLATE_ARGS_RE = re.compile(r"<[^<>]*(?:<[^<>]*>[^<>]*)*>")
+
+
+def strip_template_args(name: str) -> str:
+    """`Box<int>::twice` から実引数を落として `Box::twice` にする。
+
+    契約にテンプレート実引数を書かなければ、実体化したものすべてに当たる。
+    """
+    prev = None
+    while prev != name:
+        prev = name
+        name = _TEMPLATE_ARGS_RE.sub("", name)
+    return name
+
+
+def canonical_name(name: str) -> str:
+    """名前を比較できる形にする。テンプレート実引数の空白を無視する。"""
+    return re.sub(r"\s+", "", name)
 
 
 # 位置を演算まで運ぶための印。`loc(#locN)` をこの形に書き換えてから構文解析し、

@@ -1111,6 +1111,38 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # テンプレート。実体化したものだけが検証できる。実引数を書かない契約は
+    # 実体化したものすべてに、書けばその実体だけに当たる。
+    (
+        "36-template/generic.cpp",
+        "c++17",
+        {
+            "only": [
+                "twice<int>",
+                "twice<long>",
+                "Ring<int, 4>::push",
+                "Ring<int, 4>::at",
+                "fill_ring",
+            ],
+            "check_all": True,
+        },
+        0,
+        ["証明できた", "全正当性"],
+    ),
+    (
+        "36-template/generic.cpp",
+        "c++17",
+        {"only": ["overfill_ring"], "check_all": True},
+        1,
+        ["`Ring<int, 4>::push` の事前条件"],
+    ),
+    (
+        "36-template/generic.cpp",
+        "c++17",
+        {"only": ["twice_unchecked<int>"], "check_all": True},
+        1,
+        ["符号付き整数のオーバーフロー"],
+    ),
 ]
 
 

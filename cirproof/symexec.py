@@ -29,7 +29,7 @@ from .cirtypes import (
     VoidType,
     parse_type,
 )
-from .parse import Func, Module, Op, demangle
+from .parse import Func, Module, Op, canonical_name, demangle, strip_template_args
 from .target import Environment
 
 
@@ -282,6 +282,9 @@ class State:
     # `make_unique` のようにオブジェクトを値で返す関数は、戻り値に場所がない。
     # 書き込まれる先に移すまで控えておく。
     pending_flags: dict[str, list[tuple[str, bool]]] = field(default_factory=dict)
+    # このパスで中身を書き換えた記憶域。呼び出し側が「この関数は何も書かない」
+    # と見なせるかの判断に使う。
+    touched: set[int] = field(default_factory=set)
     # try の中にいる深さ。0 なら、ここで飛んだ例外は関数の外へ出ていく。
     in_try: int = 0
     status: str = "run"  # run / return / break / continue
@@ -308,6 +311,7 @@ class State:
             pending_derive=dict(self.pending_derive),
             pending_flags={k: list(v) for k, v in self.pending_flags.items()},
             inferred=set(self.inferred),
+            touched=set(self.touched),
             in_try=self.in_try,
             status=self.status,
             retval=self.retval,
@@ -346,7 +350,10 @@ class Verifier:
         # 仮定に変える（モジュラ検証）。
         self.specs: dict[str, spec_mod.FunctionSpec] = specs or {}
         # 型の不変条件。公開メンバ関数の入口で仮定し、出口で義務にする。
-        self.type_specs: dict[str, spec_mod.TypeSpec] = type_specs or {}
+        # 契約に書いた型の名前は、テンプレート実引数の空白を無視して引く。
+        self.type_specs: dict[str, spec_mod.TypeSpec] = {
+            canonical_name(name): spec for name, spec in (type_specs or {}).items()
+        }
         # (構造体の型表記, メンバ名) -> (番号, メンバのポインタ型表記)。
         self.member_layout: dict[tuple[str, str], tuple[int, str]] = {}
         self.global_cells: dict[str, int] = {}
@@ -402,10 +409,11 @@ class Verifier:
         self.declared_members: dict[tuple[str, str], tuple[int, str]] = {}
         for tname, tspec in (type_specs or {}).items():
             for name, ty_text, index in tspec.members:
-                self.declared_members[(tname.split("::")[-1], name)] = (
-                    index,
-                    _contract_ptr_type(ty_text),
-                )
+                for owner in self._record_keys(tname):
+                    self.declared_members[(owner, name)] = (
+                        index,
+                        _contract_ptr_type(ty_text),
+                    )
         self._module_member_layout = dict(self.member_layout)
         # クラス型のメンバは get_member にならずバイトオフセットの計算として
         # 出るので、名前はパーサが `loc` から読んだものを使う。型の別名を展開
@@ -656,6 +664,7 @@ class Verifier:
                 "（型を読み替えて書き込む形には対応していない）"
             )
         state.data[place.cell] = z3.Store(state.data[place.cell], place.offset, raw)
+        state.touched.add(place.cell)
         state.init[place.cell] = z3.Store(state.init[place.cell], place.offset, z3.BoolVal(True))
 
     def object_counter(self, state: State, cell: int, name: str):
@@ -734,6 +743,7 @@ class Verifier:
         if place.cell in state.ptr_data:
             state.ptr_data[place.cell] = {}
         state.init[place.cell] = z3.K(IDX, z3.BoolVal(True))
+        state.touched.add(place.cell)
 
     def reset_range(self, state: State, place: Place, low, high) -> None:
         """記憶域のうち、与えた範囲の要素だけを未知の値に戻す。
@@ -758,6 +768,7 @@ class Verifier:
         )
         state.data[place.cell] = new
         state.init[place.cell] = z3.K(IDX, z3.BoolVal(True))
+        state.touched.add(place.cell)
 
     def with_members(self, cells: set[int]) -> set[int]:
         """与えた記憶域と、その中のメンバの記憶域をまとめる。
@@ -861,6 +872,36 @@ class Verifier:
         """型表記からクラスの名前を取り出す。"""
         m = re.search(r'(?:struct|record)<(?:class|struct|union)?\s*"([^"]+)"', text)
         return m.group(1) if m is not None else None
+
+    def type_spec_for(self, record: str | None) -> spec_mod.TypeSpec | None:
+        """クラスの名前から、契約に書いた型の節を引く。
+
+        クラステンプレートは `Box<int>` のように実体化した綴りで現れる。契約に
+        実引数まで書けばその実体だけに、書かなければ（`type Box`）実体化した
+        ものすべてに当たる。名前空間の修飾も、付けずに書けるようにしておく。
+        """
+        if not record:
+            return None
+        for name in self._record_keys(record):
+            spec = self.type_specs.get(name)
+            if spec is not None:
+                return spec
+        return None
+
+    @staticmethod
+    def _record_keys(record: str) -> list[str]:
+        """クラスの名前を、契約での書き方の候補に展開する。
+
+        テンプレート実引数の空白は無視する（`Box<int>` と `Box< int >`）。
+        """
+        record = canonical_name(record)
+        bare = strip_template_args(record)
+        keys = [record, record.rsplit("::", 1)[-1], bare, bare.rsplit("::", 1)[-1]]
+        out: list[str] = []
+        for key in keys:
+            if key and key not in out:
+                out.append(key)
+        return out
 
     def _member_at(
         self, place: Place, viewed: Type | None = None
@@ -1478,7 +1519,33 @@ class Verifier:
             call_sites=list(self.call_sites),
             inferred=self._common_effects(func, finals),
             unsigned_symbols=set(self.unsigned_symbols),
+            writes_nothing=self._writes_nothing(finals),
         )
+
+    def _writes_nothing(self, finals: list[State]) -> bool:
+        """外から届く記憶域に、この関数が何も書かなかったか。
+
+        書かないと分かっていれば、呼び出し側はこの関数を通り越して記憶域の
+        中身を覚えていられる。`int get() const { return n_; }` のような関数の
+        あとで `n_` の値が分からなくなると、構築子の事後条件がその場で消え、
+        呼び出し側はほとんど何も証明できなくなる。
+
+        行き先の分からない書き込みがあった関数では、記憶域の記号がまるごと
+        置き換わっているので、ここで食い違いとして出る。安全側に倒れる。
+        """
+        if not finals:
+            return False
+        watched = self._reachable_cells()
+        for st in finals:
+            if st.touched & watched:
+                return False
+            for key, value in st.counters.items():
+                if key[0] not in watched:
+                    continue
+                before = st.entry_counters.get(key)
+                if before is None or not value.eq(before):
+                    return False
+        return True
 
     # -- 演算列の実行 ------------------------------------------------------
 
@@ -1789,7 +1856,7 @@ class Verifier:
             name = self._record_name(text)
             if name is None:
                 continue
-            spec = self.type_specs.get(name) or self.type_specs.get(name.rsplit("::", 1)[-1])
+            spec = self.type_spec_for(name)
             if spec is None:
                 continue
             seen.add(value.expr.cell)
@@ -1811,11 +1878,7 @@ class Verifier:
         m = re.search(r'(?:struct|record)<(?:class|struct|union)?\s*"([^"]+)"', text)
         if m is None:
             return None, ""
-        name = m.group(1)
-        spec = self.type_specs.get(name)
-        if spec is None and "::" in name:
-            spec = self.type_specs.get(name.rsplit("::", 1)[-1])
-        return spec, text
+        return self.type_spec_for(m.group(1)), text
 
     def _type_invariant_bindings(
         self, state: State, place: Place, record_text: str
@@ -1833,9 +1896,9 @@ class Verifier:
         # 現れないメンバは、こちらにしか出てこない。
         record = self._record_name(record_text)
         if record is not None:
-            short = record.split("::")[-1]
+            keys = set(self._record_keys(record))
             members |= {
-                member for (owner, member) in self.declared_members if owner == short
+                member for (owner, member) in self.declared_members if owner in keys
             }
         for member in sorted(members):
             ident = self.member_cell_for(state, place, member)
@@ -2629,6 +2692,7 @@ class Verifier:
             state.data[target.expr.cell] = z3.Array(
                 self.fresh(f"mem.{cell_info.name}"), IDX, state.data[target.expr.cell].range()
             )
+        state.touched.add(target.expr.cell)
         state.init[target.expr.cell] = z3.K(IDX, z3.BoolVal(True))
         for member in self.with_members({target.expr.cell}) - {target.expr.cell}:
             state.init[member] = z3.K(IDX, z3.BoolVal(True))
@@ -2670,6 +2734,7 @@ class Verifier:
                 )
         for member in self.with_members({cell}):
             state.init[member] = z3.K(IDX, z3.BoolVal(True))
+            state.touched.add(member)
             if zeroed and member in state.data:
                 state.data[member] = z3.K(
                     IDX, z3.BitVecVal(0, state.data[member].range().size())
@@ -2713,6 +2778,7 @@ class Verifier:
                     z3.BitVecVal(number, sort.size()),
                 )
             state.init[cell] = z3.K(IDX, z3.BoolVal(True))
+            state.touched.add(cell)
         if not wrote_all:
             # 読み切れなかったメンバは未知のまま。初期化済みだとだけ記録する。
             for member in self.with_members({place.cell}):
@@ -3004,9 +3070,7 @@ class Verifier:
             record = self._record_name(cell.declared_ty)
             if record is None:
                 continue
-            tspec = self.type_specs.get(record) or self.type_specs.get(
-                record.rsplit("::", 1)[-1]
-            )
+            tspec = self.type_spec_for(record)
             if tspec is None:
                 continue
             self._apply_member_guards(state, Place(ident, _zero_offset()), tspec)
@@ -4110,7 +4174,11 @@ class Verifier:
         # 推論していないので、中身は未知に戻す。無効化は推論したとおりに扱うので、
         # 取り出してあったイテレータは、無効にすると分かったときだけ無効になる。
         # 効果を反映する前に行う。あとで行うと、いま立てた状態まで消えてしまう。
-        if callee_spec.of_kind("summarized") and not callee_spec.of_kind("modifies"):
+        if (
+            callee_spec.of_kind("summarized")
+            and not callee_spec.of_kind("modifies")
+            and not callee_spec.of_kind("readonly")
+        ):
             self.forget_reachable(state, args, invalidate=False)
         elif (
             callee_spec.clauses
@@ -4270,7 +4338,7 @@ class Verifier:
             place = args[0].expr
             info = self.cells.get(place.cell)
             record = self._record_name(info.declared_ty) if info is not None else None
-            tspec = self.type_specs.get(record) if record else None
+            tspec = self.type_spec_for(record)
             if tspec is not None:
                 record_text = info.declared_ty if info is not None else ""
                 binds = self._type_invariant_bindings(state, place, record_text)
@@ -5047,7 +5115,14 @@ class Verifier:
                 str(parent.elem_ty)
             )
             if record is not None:
-                layout = self.declared_members.get((record.split("::")[-1], name))
+                layout = next(
+                    (
+                        found
+                        for key in self._record_keys(record)
+                        if (found := self.declared_members.get((key, name))) is not None
+                    ),
+                    None,
+                )
         if layout is None:
             return None
         index, ptr_text = layout
@@ -5333,6 +5408,11 @@ class Verifier:
                 key = self._offset_key(place.offset)
                 if key is not None and key in table:
                     return Value(c.elem_ty, table[key])
+            elif isinstance(c.elem_ty, (OpaqueType, ArrayType)):
+                # クラスや配列そのものは値として持ち出せない。メンバや要素を
+                # 取り出せるよう、場所のまま返す。局所変数のメンバを契約から
+                # `r.len_` と書くのに要る。
+                return Value(PtrType(c.elem_ty), place)
             else:
                 return self._value_to_bv(self.load_mem(state, place, c.elem_ty))
 
@@ -5422,6 +5502,8 @@ class FunctionResult:
     inferred: set[tuple[str, str, str]] = field(default_factory=set)
     # 符号なしの型として渡された引数の記号名。反例の表示に使う。
     unsigned_symbols: set[str] = field(default_factory=set)
+    # 外から届く記憶域に何も書かなかったか。呼び出し側が中身を覚えていられる。
+    writes_nothing: bool = False
     stdlib_used: list[str] = field(default_factory=list)
     loop_count: int = 0
     loops_with_measure: int = 0
