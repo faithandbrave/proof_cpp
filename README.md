@@ -1592,6 +1592,48 @@ Not impossible in principle, but outside this design, which symbolically execute
 
 On encountering one of these the tool prints `[unsupported]` or `[not verified]` and does not report the function as proved.
 
+## How this differs from a proof assistant (Lean and the like)
+
+This verifier and a proof assistant such as Lean sit at opposite ends of the
+trade-off between automation and expressive power. Neither replaces the other,
+so the differences are set out here. This section is rewritten whenever the
+expressive power grows.
+
+| | proof_cpp | Lean and other proof assistants |
+|---|---|---|
+| Logic | First order: a decidable fragment (bit-vectors, arrays, IEEE 754) plus limited quantifiers | Dependent type theory; higher order and inductive definitions alike |
+| How a proof is made | Verification conditions are generated and handed to an SMT solver; a person writes only contracts | A person builds it with tactics; automation assists |
+| What the proof leaves behind | Only the solver's answer of "unsatisfiable" | A proof term, recheckable by a small kernel |
+| What is verified | The ClangIR the compiler actually emits | A function written in that system, or a model built by hand |
+| What failure looks like | A counterexample, or "unknown" | The proof does not finish; the person stops |
+| Effort per function | A few lines of contract; total correctness of a binary search in 0.65 s | Hours to days of hand-written proof |
+
+### What a proof assistant can do and this verifier cannot
+
+- **Induction**, neither over a recursive data structure nor over an index. The only quantification available is `∀` and `∃` over the subscripts of a contiguous region
+- **User-defined predicates and lemmas.** `sorted a n` or `permutation a b` cannot be defined and built upon, so "the result is sorted" is expressible (`∀ j. … → a[j] ≤ a[j + 1]`) while "the result is a permutation of the input" is not
+- **Higher-order properties:** a predicate taking a predicate, or quantification over functions as values
+- **Real numbers and analysis.** Floating point is treated as the bits of IEEE 754, so an analytic property such as a bound on the rounding error cannot be proved
+- **Refinement of an abstract data type.** There is no way to state that a C++ implementation corresponds to an operation on a mathematical set (a model field), which keeps the postconditions of code using the standard library to claims about concrete values
+- **Trust in the system itself.** A proof assistant rechecks its proof terms in a kernel, so what has to be trusted is tiny; here the SMT solver's answer is believed (see below)
+
+### What this verifier can do and a proof assistant cannot (not as it stands)
+
+- **It already knows what C++ means:** integer promotion, signed overflow, the ban on overlap in `memcpy`, the preconditions of the standard library. Doing the same in a proof assistant starts with formalising the semantics of C++
+- **What is verified is the compilation itself.** Not a model, but the ClangIR on its way down to LLVM IR, which leaves the gap between model and code nowhere above the level of ClangIR
+- **Nobody writes a proof.** Contracts alone are enough, and it runs as one stage of the build. Whether a tool can be added to an existing codebase is decided by this difference
+- **Properties peculiar to programs are picked up mechanically:** a cycle in lock acquisition order, a forgotten release, an invalidated iterator, an expired lifetime, a local handed to a thread
+
+### The difference in what has to be trusted
+
+A proof assistant trusts its kernel. This verifier trusts the SMT solver,
+ClangIR, the description of the target environment, the table of standard
+library contracts, and itself -- some ten thousand lines of Python. That last
+one is demonstrably the weak point: eight holes that let a false proof through
+turned up while trying it out (a symbol recreated after being discarded, a
+precondition checked in the state after the call, `old` read at the wrong
+point).
+
 ## Structure of the implementation
 
 | File | Role |
