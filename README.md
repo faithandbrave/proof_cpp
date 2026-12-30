@@ -1243,6 +1243,33 @@ A specification file and in-source contracts can be used together; the clauses f
 
 ## What the prover knows
 
+What follows is **not proved but assumed: the starting point of every proof**.
+That signed integer overflow is undefined behaviour, that an addition of two
+`short`s is performed after promotion to `int`, that the subscript of
+`std::vector::operator[]` must be less than the size. The standard states all of
+them, so the verifier holds them as premises.
+
+Axioms buried throughout the code make the premises of a proof unreadable. They
+live in one list in [`cirproof/axioms.py`](cirproof/axioms.py) and are printed
+by `--list-axioms`, each with its reference in the standard and the check -- the
+kind of obligation -- that enforces it.
+
+```sh
+./verify --list-axioms
+```
+
+```
+== C++ 言語仕様 / the C++ standard ==
+  [signed-overflow-is-ub] [expr.pre]/4
+    符号付き整数の演算が表現できない結果になると、動作は未定義である。
+    If the result of a signed integer operation is not representable, the behaviour is undefined.
+    検査 / checked as: signed-overflow
+```
+
+A unit test (`AxiomTableTest`) fails if a check for undefined behaviour is added
+without its axiom: once the two drift apart, an "undefined behaviour" in a report
+can no longer be traced to the rule in the standard that it comes from.
+
 ### Target environment
 
 Read from the attributes of the ClangIR module.
@@ -1783,6 +1810,7 @@ report lists which ones were assumed.
 | [`cirproof/cirtypes.py`](cirproof/cirtypes.py) | CIR types, keeping signedness and bit width |
 | [`cirproof/target.py`](cirproof/target.py) | Knowledge of the target environment and of the C++ standard |
 | [`cirproof/spec.py`](cirproof/spec.py) | Parsing of specification files and in-source contracts |
+| [`cirproof/axioms.py`](cirproof/axioms.py) | The starting point: what is assumed about the language and the standard library (`--list-axioms`) |
 | [`cirproof/symexec.py`](cirproof/symexec.py) | Symbolic execution and generation of verification conditions |
 | [`cirproof/driver.py`](cirproof/driver.py) | Invoking Clang, discharging conditions with Z3, reporting |
 

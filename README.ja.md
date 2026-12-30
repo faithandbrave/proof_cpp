@@ -1232,6 +1232,29 @@ Clang が契約を実装したら、このヘッダの分岐を言語機能側�
 
 ## 証明器が持っている知識
 
+ここに並ぶものは、**証明するものではなく、証明の出発点として置く公理**である。
+符号付き整数の桁あふれが未定義動作であること、`short` 同士の加算が `int` へ昇格してから行われること、`std::vector::operator[]` の添字が要素数未満でなければならないこと。
+どれも規格に書いてあることなので、検証器はこれを前提として持っている。
+
+公理がコードのあちこちに埋まっていると、何を前提に証明したのかが読めない。
+一覧として [`cirproof/axioms.py`](cirproof/axioms.py) に持っていて、`--list-axioms` で出せる。
+各項には、規格のどこに書いてあるかと、検証器のどの検査（証明義務の種別）が守らせているかが付いている。
+
+```sh
+./verify --list-axioms
+```
+
+```
+== C++ 言語仕様 / the C++ standard ==
+  [signed-overflow-is-ub] [expr.pre]/4
+    符号付き整数の演算が表現できない結果になると、動作は未定義である。
+    If the result of a signed integer operation is not representable, the behaviour is undefined.
+    検査 / checked as: signed-overflow
+```
+
+未定義動作の検査を足したのに公理を書き忘れると、単体テストが落ちるようにしてある（`AxiomTableTest`）。
+検査と公理の対応が切れると、報告に出てくる「未定義動作」が規格のどの規定なのかを辿れなくなるためである。
+
 ### ターゲット環境
 
 ClangIR のモジュール属性から読み取る。
@@ -1750,6 +1773,7 @@ size_t の幅        : 64 bit
 | [`cirproof/cirtypes.py`](cirproof/cirtypes.py) | CIR の型。符号とビット幅を保持する |
 | [`cirproof/target.py`](cirproof/target.py) | ターゲット環境と C++ 言語仕様の知識 |
 | [`cirproof/spec.py`](cirproof/spec.py) | 仕様ファイルとソース内契約の構文解析 |
+| [`cirproof/axioms.py`](cirproof/axioms.py) | 検証の出発点。言語仕様と標準ライブラリについて前提として置いていること（`--list-axioms`） |
 | [`cirproof/symexec.py`](cirproof/symexec.py) | 記号実行と検証条件の生成 |
 | [`cirproof/driver.py`](cirproof/driver.py) | Clang の呼び出し、Z3 での充足可能性判定、報告 |
 

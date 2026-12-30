@@ -21,6 +21,7 @@ from pathlib import Path
 
 import z3
 
+from . import axioms as axioms_mod
 from . import spec as spec_mod
 from . import stdlib
 from .cirtypes import BoolType, FloatType, IntType, parse_type
@@ -1858,6 +1859,12 @@ def main(argv: list[str] | None = None) -> int:
         help="検証条件の種別を並べて終わる（--ignore-kind に渡す名前）",
     )
     parser.add_argument(
+        "--list-axioms",
+        action="store_true",
+        help="検証の出発点（言語仕様・標準ライブラリ・ターゲット環境について"
+        "前提として置いていること）を並べて終わる",
+    )
+    parser.add_argument(
         "--strict-spec",
         action="store_true",
         help="`-s` で渡した仕様ファイルの関数が、この翻訳単位に見つからないときも失敗にする",
@@ -1868,6 +1875,17 @@ def main(argv: list[str] | None = None) -> int:
         print("検証条件の種別（--ignore-kind に渡せる名前）:")
         for kind, label in sorted(KIND_LABEL.items()):
             print(f"  {kind:24} {label}")
+        return 0
+
+    if args.list_axioms:
+        # 検証の出発点。証明するものではなく、規格に書いてあることとして置く。
+        # ソースを渡さずに呼べるようにしてあるので、ターゲットは既定のまま
+        # 並べる。実際の検証では CIR のモジュール属性から読む。
+        env = Environment(target=TargetInfo(), language=LanguageModel(std=args.std))
+        print("検証の出発点（証明の対象ではなく前提）:")
+        print()
+        for line in axioms_mod.describe(env):
+            print(line)
         return 0
 
     if args.source is None:

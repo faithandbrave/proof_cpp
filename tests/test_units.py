@@ -189,6 +189,38 @@ class DemangleTest(unittest.TestCase):
         self.assertEqual(demangle(symbol), symbol)
 
 
+class AxiomTableTest(unittest.TestCase):
+    """検証の出発点として置いている公理の一覧。"""
+
+    def test_kinds_exist(self) -> None:
+        """公理が指す検査の種別は、実際にある種別であること。"""
+        from cirproof.axioms import LANGUAGE_AXIOMS
+        from cirproof.driver import KIND_LABEL
+
+        for axiom in LANGUAGE_AXIOMS:
+            for kind in axiom.kinds:
+                self.assertIn(kind, KIND_LABEL, f"{axiom.ident} が指す種別が無い")
+
+    def test_undefined_behaviour_is_covered(self) -> None:
+        """未定義動作の検査には、対応する公理があること。
+
+        検査だけ足して公理を書き忘れると、何を前提に証明したのかが読めなくなる。
+        """
+        from cirproof.axioms import LANGUAGE_AXIOMS
+        from cirproof.driver import KIND_LABEL
+
+        covered = {kind for axiom in LANGUAGE_AXIOMS for kind in axiom.kinds}
+        for kind, label in KIND_LABEL.items():
+            if label.startswith(("未定義動作", "エラー性動作")):
+                self.assertIn(kind, covered, f"`{kind}` に対応する公理が無い")
+
+    def test_identifiers_are_unique(self) -> None:
+        from cirproof.axioms import LANGUAGE_AXIOMS
+
+        idents = [axiom.ident for axiom in LANGUAGE_AXIOMS]
+        self.assertEqual(len(idents), len(set(idents)))
+
+
 class TemplateNameTest(unittest.TestCase):
     """契約に書いた名前と、実体化した名前の突き合わせ。"""
 
