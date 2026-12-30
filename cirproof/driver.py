@@ -564,6 +564,9 @@ def format_model(model: z3.ModelRef, unsigned: set[str] | None = None) -> str:
 
 
 KIND_LABEL = {
+    "lemma": "補題",
+    "lemma-base": "補題の基底",
+    "lemma-step": "補題の段階",
     "signed-overflow": "未定義動作: 符号付き整数のオーバーフロー",
     "unsigned-overflow": "桁あふれ: 符号なし整数",
     "division-by-zero": "未定義動作: 0 による除算",
@@ -644,6 +647,9 @@ def verify_file(
 
     file_specs: list[spec_mod.FunctionSpec] = []
     type_specs: dict[str, spec_mod.TypeSpec] = {}
+    predicates: dict[str, spec_mod.PredicateSpec] = {}
+    ghosts: dict[str, spec_mod.GhostSpec] = {}
+    lemmas: list[spec_mod.LemmaSpec] = []
     # ヘッダとソースに分かれた構成では、呼び出し先の契約が別のファイルにある。
     # 仕様ファイルは何枚でも受け取り、後から読んだものを足していく。
     spec_paths: list[Path] = []
@@ -663,6 +669,12 @@ def verify_file(
         for item in parsed:
             if isinstance(item, spec_mod.TypeSpec):
                 type_specs[item.name] = item
+            elif isinstance(item, spec_mod.PredicateSpec):
+                predicates[item.name] = item
+            elif isinstance(item, spec_mod.GhostSpec):
+                ghosts[item.name] = item
+            elif isinstance(item, spec_mod.LemmaSpec):
+                lemmas.append(item)
             else:
                 file_specs.append(item)
 
@@ -847,7 +859,77 @@ def verify_file(
     report: list[dict] = []
     failures = 0
     facts: dict[str, LockFacts] = {}
+
+    # 仕様のなかだけで使う関数の公理を集める。これは前提であって、証明の対象
+    # ではない。矛盾していないかだけを確かめる。
+    axioms: list[tuple[str, object]] = []
+    if ghosts:
+        collector = Verifier(
+            module,
+            env,
+            default_unroll=unroll,
+            type_specs=type_specs,
+            predicates=predicates,
+            ghosts=ghosts,
+            timeout_ms=timeout_ms,
+        )
+        try:
+            axioms = collector.ghost_axioms()
+        except (UnsupportedConstruct, spec_mod.SpecError) as exc:
+            print(f"公理を読めなかった: {exc}", file=sys.stderr)
+            return 2
+        solver = z3.Solver()
+        solver.set("timeout", timeout_ms)
+        solver.add([formula for _, formula in axioms])
+        outcome = solver.check()
+        print("== 前提として置いた公理 ==")
+        for label, _ in axioms:
+            print(f"  {label}")
+        if outcome == z3.unsat:
+            print(
+                "公理が矛盾している。このまま進めると、どんな命題でも証明できて"
+                "しまうので止める",
+                file=sys.stderr,
+            )
+            return 2
+        if outcome == z3.unknown:
+            print("  [注意] 公理が矛盾していないかどうかを確かめきれなかった")
+        print()
+
+    # 仕様のなかだけで使う関数に触れない補題。どの関数にも置く。
+    plain_axioms: list[tuple[str, object]] = []
+
+    # 補題を先に証明する。通ったものだけを、以後の関数の仮定に加える。通らな
+    # かった補題を仮定に入れると、そこから何でも証明できてしまう。
+    for lemma in lemmas:
+        bad, fact = prove_lemma(
+            module,
+            env,
+            lemma,
+            predicates=predicates,
+            ghosts=ghosts,
+            axioms=axioms,
+            unroll=unroll,
+            timeout_ms=timeout_ms,
+            type_specs=type_specs,
+            report=report,
+        )
+        failures += bad
+        if fact is not None:
+            axioms.append((lemma.name, fact))
+            if not (spec_mod.names_used(lemma.clauses, predicates) & ghosts.keys()):
+                # 仕様のなかだけで使う関数に触れない補題は、どの関数の仮定にも
+                # 置いてよい。算術についての言明なので、関係する関数を名前から
+                # 絞れないためである。
+                plain_axioms.append((lemma.name, fact))
     for func, fspec in targets:
+        # 公理と補題は、必要な関数にだけ置く。全称量化した式をどの関数の入口にも
+        # 置くと、関係のない検証条件まで「不明」になる（量化子が入ると求解が一般
+        # には決定不能になるため）。仕様のなかだけで使う関数を契約が使っていれば
+        # その公理を、どの関数とも関係しない算術の補題は常に置く。
+        for_this = _axioms_for(
+            fspec, type_specs, predicates, ghosts, axioms, plain_axioms
+        )
         bad, found = verify_function(
             module,
             env,
@@ -857,6 +939,9 @@ def verify_file(
             timeout_ms=timeout_ms,
             specs=specs_by_symbol,
             type_specs=type_specs,
+            predicates=predicates,
+            ghosts=ghosts,
+            axioms=for_this,
             check_nan=check_nan,
             show_cir=show_cir,
             ignore_kinds=ignore_kinds,
@@ -1319,6 +1404,103 @@ def find_lock_cycle(edges: set[tuple[str, str]]) -> list[str] | None:
     return None
 
 
+def _axioms_for(
+    fspec: spec_mod.FunctionSpec | None,
+    type_specs: dict[str, spec_mod.TypeSpec],
+    predicates: dict[str, spec_mod.PredicateSpec],
+    ghosts: dict[str, spec_mod.GhostSpec],
+    axioms: list[tuple[str, object]],
+    plain_axioms: list[tuple[str, object]],
+) -> list[tuple[str, object]]:
+    """この関数の検証に置く公理を選ぶ。"""
+    if not axioms:
+        return []
+    used: set[str] = set()
+    if fspec is not None:
+        used |= spec_mod.names_used(fspec.clauses, predicates)
+    for tspec in type_specs.values():
+        used |= spec_mod.names_used(tspec.clauses, predicates)
+    return axioms if used & ghosts.keys() else plain_axioms
+
+
+def prove_lemma(
+    module: Module,
+    env: Environment,
+    lemma: spec_mod.LemmaSpec,
+    *,
+    predicates: dict[str, spec_mod.PredicateSpec],
+    ghosts: dict[str, spec_mod.GhostSpec],
+    axioms: list[tuple[str, object]],
+    unroll: int,
+    timeout_ms: int,
+    type_specs: dict[str, spec_mod.TypeSpec] | None = None,
+    report: list[dict] | None = None,
+) -> tuple[int, object | None]:
+    """補題をひとつ証明する。通れば、以後の関数で使える仮定を返す。
+
+    通らなかった補題は仮定にしない。偽の命題を仮定に入れると、そこから何でも
+    証明できてしまい、以降の「証明できた」がすべて無意味になる。
+    """
+    head = f"── 補題 {lemma.name} "
+    print(head + "─" * max(0, 58 - len(head)))
+    verifier = Verifier(
+        module,
+        env,
+        default_unroll=unroll,
+        type_specs=type_specs,
+        predicates=predicates,
+        ghosts=ghosts,
+        axioms=axioms,
+        timeout_ms=timeout_ms,
+    )
+    try:
+        obligations, fact = verifier.prove_lemma(lemma)
+    except UnsupportedConstruct as exc:
+        print(f"  [未対応] {exc}")
+        print()
+        return 1, None
+    except spec_mod.SpecError as exc:
+        print(f"  [仕様の誤り] {exc}")
+        print()
+        return 1, None
+
+    if lemma.induction_var is not None:
+        print(f"  帰納法: 引数 `{lemma.induction_var}` について、基底と段階に分けて証明する")
+    results = [solve(ob, timeout_ms) for ob in obligations]
+    proved = [r for r in results if r.status == "proved"]
+    refuted = [r for r in results if r.status == "refuted"]
+    unknown = [r for r in results if r.status == "unknown"]
+    print(
+        f"  検証条件: {len(results)} 件"
+        f"（証明 {len(proved)} / 反例 {len(refuted)} / 不明 {len(unknown)}）"
+    )
+    for r in refuted + unknown:
+        mark = "反例" if r.status == "refuted" else "不明"
+        print(f"  [{mark}] {KIND_LABEL.get(r.obligation.kind, r.obligation.kind)}")
+        print(f"         {r.obligation.message}")
+        if r.status == "unknown" and r.reason:
+            print(f"         決められなかった理由: {_unknown_hint(r.reason)}")
+        if r.model:
+            print(f"         反例: {r.model}")
+    if report is not None:
+        report.append(
+            {
+                "lemma": lemma.name,
+                "induction": lemma.induction_var,
+                "proved": len(proved),
+                "refuted": len(refuted),
+                "unknown": len(unknown),
+            }
+        )
+    if refuted or unknown:
+        print("  → 証明できなかった。この補題は仮定として使わない")
+        print()
+        return 1, None
+    print("  → 証明できた。以後の関数ではこの補題を仮定として使う")
+    print()
+    return 0, fact
+
+
 def verify_function(
     module: Module,
     env: Environment,
@@ -1329,6 +1511,9 @@ def verify_function(
     timeout_ms: int,
     specs: dict[str, spec_mod.FunctionSpec] | None = None,
     type_specs: dict[str, spec_mod.TypeSpec] | None = None,
+    predicates: dict[str, spec_mod.PredicateSpec] | None = None,
+    ghosts: dict[str, spec_mod.GhostSpec] | None = None,
+    axioms: list[tuple[str, object]] | None = None,
     check_nan: bool = False,
     show_cir: bool = False,
     ignore_kinds: frozenset[str] = frozenset(),
@@ -1353,6 +1538,9 @@ def verify_function(
         default_unroll=unroll,
         specs=specs,
         type_specs=type_specs,
+        predicates=predicates,
+        ghosts=ghosts,
+        axioms=axioms,
         check_nan=check_nan,
         timeout_ms=timeout_ms,
     )
@@ -1484,7 +1672,7 @@ def verify_function(
 
     for gap in result.gaps:
         print(f"  [未検証] {gap}")
-    for warning in result.warnings:
+    for warning in dict.fromkeys(result.warnings):
         print(f"  [注意] {warning}")
 
     if refuted or unknown:

@@ -334,6 +334,9 @@ class Verifier:
         default_unroll: int = 8,
         specs: dict[str, spec_mod.FunctionSpec] | None = None,
         type_specs: dict[str, spec_mod.TypeSpec] | None = None,
+        predicates: dict[str, spec_mod.PredicateSpec] | None = None,
+        ghosts: dict[str, spec_mod.GhostSpec] | None = None,
+        axioms: list[tuple[str, object]] | None = None,
         check_nan: bool = False,
         timeout_ms: int = 10000,
     ):
@@ -350,6 +353,26 @@ class Verifier:
         # 仮定に変える（モジュラ検証）。
         self.specs: dict[str, spec_mod.FunctionSpec] = specs or {}
         # 型の不変条件。公開メンバ関数の入口で仮定し、出口で義務にする。
+        # ユーザー定義の述語。使うところで展開する。
+        self.predicates: dict[str, spec_mod.PredicateSpec] = dict(predicates or {})
+        # 仕様のなかだけで使う関数。SMT ソルバにとっては未解釈関数で、公理が
+        # 決めるぶんだけ性質が分かる。同じ名前と型の宣言は z3 の側で同一になる
+        # ので、検証器を作り直しても式は噛み合う。
+        self.ghosts: dict[str, spec_mod.GhostSpec] = dict(ghosts or {})
+        # 証明の済んだ補題。(呼び名, 全称量化した式) の形で、どの関数の入口でも
+        # 仮定として置く。証明していないものをここに入れてはならない。
+        self.axioms: list[tuple[str, object]] = list(axioms or [])
+        # 展開中の述語。述語が自分自身を呼ぶ形を止めるために控える。
+        self._expanding: list[str] = []
+        # 数学の整数として式を読む（補題と公理のあいだだけ立てる）。
+        #
+        # プログラムの値はビットベクタで扱う。幅と折り返しを言えないと C++ の
+        # 未定義動作を判定できないからである。しかしビットベクタの非線形算術は
+        # ソルバがほぼ解けない。`2 * sum_to n ≡ n * (n + 1)` のような、機械の語
+        # とは関係のない数学の命題まで同じ理論で読むと、何も証明できなくなる。
+        # 補題と公理は数学の整数として読み、プログラムの値と混ざるところだけ
+        # 変換する。
+        self._int_mode = False
         # 契約に書いた型の名前は、テンプレート実引数の空白を無視して引く。
         self.type_specs: dict[str, spec_mod.TypeSpec] = {
             canonical_name(name): spec for name, spec in (type_specs or {}).items()
@@ -873,6 +896,48 @@ class Verifier:
         m = re.search(r'(?:struct|record)<(?:class|struct|union)?\s*"([^"]+)"', text)
         return m.group(1) if m is not None else None
 
+    def ghost_decl(self, name: str) -> z3.FuncDeclRef:
+        """仕様のなかだけで使う関数の、z3 での宣言。
+
+        数学の整数の上の関数として宣言する。機械の語ではなく数を表すものなので、
+        幅も折り返しもない。
+        """
+        spec = self.ghosts[name]
+        sort = z3.IntSort()
+        return z3.Function(f"ghost.{name}", *([sort] * len(spec.params)), sort)
+
+    def ghost_axioms(self) -> list[tuple[str, object]]:
+        """公理を z3 の式にして返す。前提であって、証明の対象ではない。"""
+        out: list[tuple[str, object]] = []
+        state = State()
+        self._int_mode = True
+        try:
+            for name, spec in self.ghosts.items():
+                for clause in spec.axioms:
+                    out.append(
+                        (
+                            f"{name}: {clause.source}",
+                            self._to_bool(
+                                self.eval_spec(clause.expr, state, None, local_scope=False)
+                            ),
+                        )
+                    )
+        finally:
+            self._int_mode = False
+        return out
+
+    def _as_int(self, expr):
+        """ビットベクタを数学の整数として読む。符号付きとして変換する。"""
+        if z3.is_int(expr):
+            return expr
+        return z3.BV2Int(expr, is_signed=True)
+
+    def _align(self, left, right):
+        """片方が数学の整数なら、もう片方も数へ揃える。"""
+        if z3.is_int(left) == z3.is_int(right):
+            return left, right
+        return self._as_int(left), self._as_int(right)
+
     def type_spec_for(self, record: str | None) -> spec_mod.TypeSpec | None:
         """クラスの名前から、契約に書いた型の節を引く。
 
@@ -1186,6 +1251,9 @@ class Verifier:
         self._result_names = {"result"}
 
         state = State()
+        # 証明の済んだ補題を仮定として置く。
+        for _, formula in self.axioms:
+            state.pc.append(formula)
         # 仕様で使う引数名から、その SSA 値への対応。値はパスごとに変わりうる
         # （ポインタ引数は null の場合と有効な場合に分かれる）ので、名前だけを持つ。
         self.entry_ssa: dict[str, str] = {}
@@ -1521,6 +1589,98 @@ class Verifier:
             unsigned_symbols=set(self.unsigned_symbols),
             writes_nothing=self._writes_nothing(finals),
         )
+
+    def prove_lemma(
+        self, lemma: spec_mod.LemmaSpec
+    ) -> tuple[list[Obligation], object | None]:
+        """補題の証明義務と、通ったときに仮定してよい式を組み立てる。
+
+        補題は `requires → ensures` を引数について全称量化した命題である。
+        `by induction n` を付けると、SMT ソルバが自分では使えない帰納法を、
+        基底（n = 0）と段階（n → n + 1）の 2 つの問いに割って渡す。
+
+        補題と公理は数学の整数として読む。プログラムの値はビットベクタで扱って
+        いるが、ビットベクタの非線形算術はソルバがほぼ解けず、`2 * sum_to n ≡
+        n * (n + 1)` のような数学の命題がすべて「不明」になるためである。折り返し
+        のない整数の上では、0 から 1 ずつ上がる帰納法がそのまま使える。
+        """
+        self.obligations = []
+        self.warnings = []
+        self.gaps = []
+        self._sat_cache = {}
+        self.cells = {}
+        self.member_cells = {}
+        self._counter = 0
+        state = State()
+        for _, formula in self.axioms:
+            state.pc.append(formula)
+        symbols = {
+            pname: z3.Int(f"lemma.{lemma.name}.{pname}") for _, pname in lemma.params
+        }
+        self._int_mode = True
+
+        def part(kind: str, env) -> object:
+            parts = [
+                self._to_bool(self.eval_spec(c.expr, state, None, env=env, local_scope=False))
+                for c in lemma.of_kind(kind)
+            ]
+            if not parts:
+                return z3.BoolVal(True)
+            return z3.And(*parts) if len(parts) > 1 else parts[0]
+
+        requires_text = "、".join(c.source for c in lemma.of_kind("requires"))  # noqa: RUF001
+        ensures_text = "、".join(c.source for c in lemma.of_kind("ensures"))
+        quantified = [symbols[pname] for _, pname in lemma.params]
+
+        if lemma.induction_var is None:
+            condition = z3.Implies(part("requires", symbols), part("ensures", symbols))
+            self.obligations.append(
+                Obligation(
+                    kind="lemma",
+                    message=f"補題 `{lemma.name}`: `{requires_text or 'true'}` ならば "
+                    f"`{ensures_text}`",
+                    condition=condition,
+                    path=state.path,
+                    detail=f"{lemma.line} 行目",
+                )
+            )
+            fact = z3.ForAll(quantified, condition) if quantified else condition
+            self._int_mode = False
+            return list(self.obligations), fact
+
+        var = symbols[lemma.induction_var]
+        zero = z3.IntVal(0)
+        base_env = {**symbols, lemma.induction_var: zero}
+        self.obligations.append(
+            Obligation(
+                kind="lemma-base",
+                message=f"補題 `{lemma.name}` の基底 ({lemma.induction_var} = 0)",
+                condition=z3.Implies(part("requires", base_env), part("ensures", base_env)),
+                path=state.path,
+                detail=f"{lemma.line} 行目",
+            )
+        )
+        next_env = {**symbols, lemma.induction_var: var + 1}
+        hypothesis = z3.And(
+            var >= zero,
+            z3.Implies(part("requires", symbols), part("ensures", symbols)),
+            part("requires", next_env),
+        )
+        self.obligations.append(
+            Obligation(
+                kind="lemma-step",
+                message=f"補題 `{lemma.name}` の段階 "
+                f"({lemma.induction_var} → {lemma.induction_var} + 1)",
+                condition=z3.Implies(hypothesis, part("ensures", next_env)),
+                path=state.path,
+                detail=f"{lemma.line} 行目",
+            )
+        )
+        conclusion = z3.Implies(
+            z3.And(var >= zero, part("requires", symbols)), part("ensures", symbols)
+        )
+        self._int_mode = False
+        return list(self.obligations), z3.ForAll(quantified, conclusion)
 
     def _writes_nothing(self, finals: list[State]) -> bool:
         """外から届く記憶域に、この関数が何も書かなかったか。
@@ -2092,6 +2252,25 @@ class Verifier:
                 f"符号付き整数の{jp}によるオーバーフロー（{ty}）",
                 op.header.strip(),
             )
+            if self.axioms:
+                # 仕様のなかだけで使う関数（数学の整数の上にある）と、この演算の
+                # 結果を突き合わせるには、機械の語での計算が数の計算と一致する
+                # ことが要る。折り返さないことは、いま証明義務として立てた。
+                # 義務が通らなければその関数は反例として報告されるので、通った
+                # ときだけ効く仮定として置いてよい（`assert` を仮定に使うのと
+                # 同じ扱い）。公理を置かない関数では式を重くしないよう、公理の
+                # あるときだけ足す。
+                bridge = {
+                    "add": lambda p, q: p + q,
+                    "sub": lambda p, q: p - q,
+                    "mul": lambda p, q: p * q,
+                }[kind]
+                state.pc.append(
+                    z3.BV2Int(result, is_signed=True)
+                    == bridge(
+                        z3.BV2Int(x, is_signed=True), z3.BV2Int(y, is_signed=True)
+                    )
+                )
         elif not ty.signed and has_nuw:
             no_u = {
                 "add": z3.BVAddNoOverflow(x, y, False),
@@ -4802,12 +4981,21 @@ class Verifier:
             return cached
 
         solver = z3.Solver()
-        solver.set("timeout", self.timeout_ms)
+        # 量化子を含む仮定があると、充足可能性（モデルがあること）の判定はまず
+        # 決まらない。決まらなくても到達するものとして進むので、ここに長い時間を
+        # かけても得るものがない。
+        solver.set("timeout", min(self.timeout_ms, 2000) if self.axioms else self.timeout_ms)
         solver.add(combined)
         outcome = solver.check()
         if outcome == z3.unknown:
-            self.gaps.append(
-                "パスに到達できるかどうかを判定できなかった（解答時間が尽きた）"
+            # 到達できるかどうかが決まらなかったときは、到達するものとして進む。
+            # 証明義務はこのパスについても立てるので、取りこぼしにはならない。
+            # 本当は到達しないパスを抱えるだけなので、未検証ではなく注意として
+            # 報告する。量化子を含む仮定（仕様のなかだけで使う関数の公理など）が
+            # あると、充足可能性の判定はほぼ決まらない。
+            self.warnings.append(
+                "パスに到達できるかどうかは判定できなかったので、"
+                "到達するものとして検証した"
             )
         result = outcome != z3.unsat
         self._sat_cache[key] = result
@@ -4854,6 +5042,8 @@ class Verifier:
             return recur(node.body, {node.name: recur(node.value)})
 
         if isinstance(node, spec_mod.Num):
+            if self._int_mode:
+                return z3.IntVal(node.value)
             return z3.BitVecVal(node.value, self.spec_width)
 
         if isinstance(node, spec_mod.Real):
@@ -4917,10 +5107,10 @@ class Verifier:
                 if z3.is_bool(lhs) or z3.is_bool(rhs):
                     left, right = self._to_bool(lhs), self._to_bool(rhs)
                 else:
-                    left, right = self._to_bv(lhs), self._to_bv(rhs)
+                    left, right = self._align(self._to_bv(lhs), self._to_bv(rhs))
                 return (left == right) if op == "≡" else (left != right)
 
-            left, right = self._to_bv(lhs), self._to_bv(rhs)
+            left, right = self._align(self._to_bv(lhs), self._to_bv(rhs))
             table = {
                 "+": lambda: left + right,
                 "-": lambda: left - right,
@@ -4957,7 +5147,12 @@ class Verifier:
         if isinstance(node, spec_mod.Quant):
             # 有界量化は `∀ i. 0 ≤ i × i < n → …` の形で書く。束縛変数は仕様の
             # 幅のビットベクタにし、添字に使うときに記憶域の幅へ揃える。
-            var = z3.BitVec(f"{node.kind}{node.var}#{self._quant_depth}", self.spec_width)
+            name = f"{node.kind}{node.var}#{self._quant_depth}"
+            var = (
+                z3.Int(name)
+                if self._int_mode
+                else z3.BitVec(name, self.spec_width)
+            )
             self._quant_depth += 1
             try:
                 body = self._to_bool(recur(node.body, {node.var: var}))
@@ -4996,6 +5191,52 @@ class Verifier:
                 recur(node.then),
                 recur(node.otherwise),
             )
+
+        if isinstance(node, spec_mod.Call) and node.name in self.ghosts:
+            spec = self.ghosts[node.name]
+            if len(node.args) != len(spec.params):
+                raise UnsupportedConstruct(
+                    f"`{node.name}` の引数は {len(spec.params)} 個"
+                    f"（{len(node.args)} 個が渡された）"
+                )
+            # 数学の整数の上の関数として扱う。プログラムの値と比べるところで、
+            # ビットベクタのほうを数へ持ち上げる（`_align`）。機械の語のほうへ
+            # 下ろすと、非線形の式がビットベクタの乗算になり、ソルバが解けなく
+            # なる。
+            return self.ghost_decl(node.name)(
+                *[self._as_int(self._to_bv(recur(arg))) for arg in node.args]
+            )
+
+        if isinstance(node, spec_mod.Call) and node.name in self.predicates:
+            # ユーザー定義の述語。引数を束ねて本体を評価する。記憶域を引数に
+            # 取れるのは、量化せずにその場で展開するからである。
+            predicate = self.predicates[node.name]
+            if len(node.args) != len(predicate.params):
+                raise UnsupportedConstruct(
+                    f"述語 `{node.name}` の引数は {len(predicate.params)} 個"
+                    f"（{len(node.args)} 個が渡された）"
+                )
+            if node.name in self._expanding:
+                raise UnsupportedConstruct(
+                    f"述語 `{node.name}` が自分自身を使っている。"
+                    "この論理では再帰的な定義を展開しきれない"
+                )
+            extra = {
+                pname: recur(arg)
+                for (_, pname), arg in zip(predicate.params, node.args, strict=True)
+            }
+            self._expanding.append(node.name)
+            try:
+                return self.eval_spec(
+                    predicate.body,
+                    state,
+                    retval,
+                    bindings=bindings,
+                    local_scope=local_scope,
+                    env={**env, **extra},
+                )
+            finally:
+                self._expanding.pop()
 
         if isinstance(node, spec_mod.Call):
             if node.name == "separated" and len(node.args) >= 2:
@@ -5221,6 +5462,8 @@ class Verifier:
     def _to_offset(self, value):
         """仕様の値を、記憶域の添字と同じ幅に揃える。"""
         bv = self._to_bv(value)
+        if z3.is_int(bv):
+            bv = z3.Int2BV(bv, self.spec_width)
         width = _zero_offset().size()
         if bv.size() > width:
             return z3.Extract(width - 1, 0, bv)
@@ -5452,6 +5695,8 @@ class Verifier:
                 "（指す先は `*p`、null との比較は `≡ nullptr` と書くこと）"
             )
         if z3.is_bool(expr):
+            if self._int_mode:
+                return z3.If(expr, z3.IntVal(1), z3.IntVal(0))
             return z3.If(expr, z3.BitVecVal(1, self.spec_width), z3.BitVecVal(0, self.spec_width))
         return expr
 

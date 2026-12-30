@@ -1099,6 +1099,10 @@ member's name appears in CIR's `get_member` and nowhere in the type's spelling.
 | `acquires { … }` | A lock this function acquires |
 | `releases { … }` | A lock this function releases |
 | `unroll N` | How many times to unroll a loop, instead of giving an invariant |
+| `predicate name (args) { expr }` | A user-defined predicate, expanded where it is used |
+| `ghost fn name (args) : type { axiom { … } }` | A function existing only in the specification, known as far as its axioms say |
+| `lemma name (args) { requires { … } ensures { … } }` | A lemma: an obligation, assumed by later functions once proved |
+| `lemma name (n : int) by induction n { … }` | Induction over an index, split into a base case and a step |
 | `s.member` | A member of a struct, written as `this.n` |
 | `a[i]` | An element of an array; the index may be symbolic |
 | `∀ i. …` / `∃ i. …` | Quantification, spelled `forall i. …` / `exists i. …` in ASCII. The range is narrowed by an implication |
@@ -1131,6 +1135,64 @@ Writing `a + b ≤ intMax` therefore means "the (non-overflowing) sum of a and b
 The available constants (`intMax`, `sizeMax`, `charBit` and so on; the `INT_MAX` spelling works too) are derived from the target environment.
 In loop invariants you may refer to the local variables visible at that point by name, because ClangIR keeps them as `cir.alloca "i"`.
 For pointers, `p ≢ nullptr` and `*p` can be written.
+
+### Giving something a name (predicate / ghost fn / lemma)
+
+The vocabulary the verifier holds -- `size`, `separated`, `bytes` -- is a fixed
+and finite one. A predicate gives a name to anything beyond it. Predicates are
+expanded where they are used, so they can take storage as an argument.
+
+```
+predicate sorted (a : int*) (n : int) {
+    ∀ j. 0 ≤ j × j + 1 < n → a[j] ≤ a[j + 1]
+}
+
+fn binary_search (a : int*) (n : int) (key : int) -> int {
+    requires { sorted a n }
+}
+```
+
+A quantity with nothing to match it on the C++ side is declared as a function
+that exists only in the specification. To the SMT solver it is an uninterpreted
+function, known only as far as its axioms say. Axioms are premises rather than
+obligations, so all that is checked is that they do not contradict each other.
+
+```
+ghost fn sum_to (n : int) : int {
+    axiom { sum_to 0 ≡ 0 }
+    axiom { ∀ k. 0 ≤ k → sum_to (k + 1) ≡ sum_to k + (k + 1) }
+}
+```
+
+A lemma becomes an obligation, and once proved it is assumed by the functions
+that follow. With `by induction n`, the induction an SMT solver cannot do by
+itself is split into two questions it can: the base case (n = 0) and the step
+(n → n + 1).
+
+```
+lemma closed_form (n : int) by induction n {
+    ensures { 2 * sum_to n ≡ n * (n + 1) }
+}
+```
+
+A lemma that is not proved is not assumed, since a false premise proves
+anything.
+
+Lemmas and axioms are read as mathematical integers, which do not wrap. Program
+values are bit-vectors, but non-linear bit-vector arithmetic is nearly out of
+reach for a solver, which would leave a mathematical statement such as
+`2 * sum_to n ≡ n * (n + 1)` forever "unknown". Where the two meet, as in
+`result ≡ sum_to n`, the program value is lifted to an integer. Signed addition,
+subtraction and multiplication carry an obligation that they do not wrap, which
+is what allows the machine word's arithmetic to be assumed equal to the
+integers'.
+
+A lemma's parameters are integers only. A lemma joins the premises universally
+quantified over its parameters, so a parameter naming storage would mean
+quantifying over storage, which this logic cannot express. A property of storage
+goes into a predicate instead, expanded where it is used.
+
+The whole of it is in [`examples/37-ghost/`](examples/37-ghost/).
 
 ### Inside the body (proof_assert / proof_assume)
 
@@ -1471,6 +1533,12 @@ Their comments are written in both Japanese and English.
 |---------|---------|--------|
 | [`guard.cpp`](examples/34-raii/guard.cpp) | A guard holding a file | `owns` and `frees(owned)` prove it is released on every path; closing by hand leaks on the early return |
 
+### 37-ghost
+
+| Example | Subject | Result |
+|---------|---------|--------|
+| [`summation.cpp`](examples/37-ghost/summation.cpp) | The sum from 0 to n | The recurrence is given as axioms, a lemma proves by induction that it equals the closed form, and a loop invariant uses both. The off-by-one version refutes the invariant |
+
 ### 36-template
 
 | Example | Subject | Result |
@@ -1601,28 +1669,99 @@ expressive power grows.
 
 | | proof_cpp | Lean and other proof assistants |
 |---|---|---|
-| Logic | First order: a decidable fragment (bit-vectors, arrays, IEEE 754) plus limited quantifiers | Dependent type theory; higher order and inductive definitions alike |
-| How a proof is made | Verification conditions are generated and handed to an SMT solver; a person writes only contracts | A person builds it with tactics; automation assists |
+| Logic | First order: a decidable fragment (bit-vectors, arrays, IEEE 754) plus uninterpreted functions and limited quantifiers | Dependent type theory; higher order and inductive definitions alike |
+| How a proof is made | Verification conditions are generated and handed to an SMT solver; a person writes contracts, and lemmas where needed | A person builds it with tactics; automation assists |
+| Induction | Over an index only, split into a base case and a step for the solver | Over any inductive definition |
 | What the proof leaves behind | Only the solver's answer of "unsatisfiable" | A proof term, recheckable by a small kernel |
 | What is verified | The ClangIR the compiler actually emits | A function written in that system, or a model built by hand |
 | What failure looks like | A counterexample, or "unknown" | The proof does not finish; the person stops |
 | Effort per function | A few lines of contract; total correctness of a binary search in 0.65 s | Hours to days of hand-written proof |
 
+### Where the expressive power ends
+
+What can and cannot be stated is decided by one question: what can be
+quantified over. Here, that is **integers** -- and, through them, the
+**subscripts** of a contiguous region.
+
+| Quantified over | Can it be stated | Example |
+|-----------------|------------------|---------|
+| Integers | Yes | `∀ j. 0 ≤ j × j < n → a[j] ≡ 0`, `lemma … (n : int)` |
+| Elements of a contiguous region | Yes, by way of the subscript | `∀ j. … → a[j] ≤ a[j + 1]` |
+| Storage (a pointer itself) | No | "for any array whatsoever". A predicate expanded at a use site says it of that site only |
+| A recursive data structure | No | The length of a linked list, the height of a binary tree |
+| Functions and predicates | No | "an operation preserving a predicate P", which takes a predicate as an argument |
+| Types | No | "for any T". A template is handled one instantiation at a time |
+| Real numbers | No | A bound on the rounding error; floating point is the bits of IEEE 754 |
+
+Because integers are all that can be quantified over, invariants **can** be
+named and built upon (`predicate` / `ghost fn` / `lemma`), while induction
+**over a structure** cannot be done. A predicate such as `sorted a n` is
+expressible; "the result is a permutation of the input" is not, as a permutation
+quantifies over a correspondence (a bijection) between elements.
+
+The other limit is not what can be quantified over but what the solver can
+settle.
+
+- Non-linear bit-vector arithmetic (a product such as `n * (n + 1)`) is within
+  reach when the range is bounded and nearly hopeless when it is not. Reading
+  lemmas and axioms as mathematical integers is how that wall is avoided
+- A formula mixing program values (bit-vectors) with mathematical integers is
+  heavy going for the solver. They mix where a specification-only function is
+  applied to a program value
+- With a quantified premise around, satisfiability -- whether a path is
+  reachable -- is almost never settled. When it is not, the path is taken to be
+  reachable and a note says so
+
+### Impossible in principle, versus not implemented
+
+[Meaning and limits of the verification](#meaning-and-limits-of-the-verification)
+sets these out in three groups.
+
+- **Impossible in principle** (undecidability around termination, liveness,
+  whether the specification says what was meant). Changing method does not
+  remove these
+- **Needs a different model** (memory ordering, thread interleaving, priority
+  inversion, a template as opposed to an instantiation). Outside this design,
+  but a different design reaches them
+- **Merely unimplemented** (the target of a virtual call, unions, bit-fields,
+  `goto`). Work puts them in
+
+The limit of expressive power belongs to the second group. Widening what can be
+quantified over means leaving this decidable fragment, and at that moment the
+work moves to the side where a person writes the proof. How far the automatic
+side can be pushed is the question this design asks.
+
 ### What a proof assistant can do and this verifier cannot
 
-- **Induction**, neither over a recursive data structure nor over an index. The only quantification available is `∀` and `∃` over the subscripts of a contiguous region
-- **User-defined predicates and lemmas.** `sorted a n` or `permutation a b` cannot be defined and built upon, so "the result is sorted" is expressible (`∀ j. … → a[j] ≤ a[j + 1]`) while "the result is a permutation of the input" is not
-- **Higher-order properties:** a predicate taking a predicate, or quantification over functions as values
-- **Real numbers and analysis.** Floating point is treated as the bits of IEEE 754, so an analytic property such as a bound on the rounding error cannot be proved
-- **Refinement of an abstract data type.** There is no way to state that a C++ implementation corresponds to an operation on a mathematical set (a model field), which keeps the postconditions of code using the standard library to claims about concrete values
-- **Trust in the system itself.** A proof assistant rechecks its proof terms in a kernel, so what has to be trusted is tiny; here the SMT solver's answer is believed (see below)
+- **Induction over a structure.** Induction over an index is available through
+  `lemma … by induction`; induction over the structure of a list or a tree is not
+- **Higher-order properties:** a predicate taking a predicate, or quantification
+  over functions as values
+- **Real numbers and analysis.** Floating point is treated as the bits of
+  IEEE 754, so an analytic property such as a bound on the rounding error cannot
+  be proved
+- **Refinement of an abstract data type.** There is no way to state that a C++
+  implementation corresponds to an operation on a mathematical set (a model
+  field), which keeps the postconditions of code using the standard library to
+  claims about concrete values
+- **Trust in the system itself.** A proof assistant rechecks its proof terms in
+  a kernel, so what has to be trusted is tiny; here the SMT solver's answer is
+  believed (see below)
 
 ### What this verifier can do and a proof assistant cannot (not as it stands)
 
-- **It already knows what C++ means:** integer promotion, signed overflow, the ban on overlap in `memcpy`, the preconditions of the standard library. Doing the same in a proof assistant starts with formalising the semantics of C++
-- **What is verified is the compilation itself.** Not a model, but the ClangIR on its way down to LLVM IR, which leaves the gap between model and code nowhere above the level of ClangIR
-- **Nobody writes a proof.** Contracts alone are enough, and it runs as one stage of the build. Whether a tool can be added to an existing codebase is decided by this difference
-- **Properties peculiar to programs are picked up mechanically:** a cycle in lock acquisition order, a forgotten release, an invalidated iterator, an expired lifetime, a local handed to a thread
+- **It already knows what C++ means:** integer promotion, signed overflow, the
+  ban on overlap in `memcpy`, the preconditions of the standard library. Doing
+  the same in a proof assistant starts with formalising the semantics of C++
+- **What is verified is the compilation itself.** Not a model, but the ClangIR on
+  its way down to LLVM IR, which leaves the gap between model and code nowhere
+  above the level of ClangIR
+- **Nobody writes a proof.** Contracts alone are enough, and it runs as one stage
+  of the build. Whether a tool can be added to an existing codebase is decided by
+  this difference
+- **Properties peculiar to programs are picked up mechanically:** a cycle in lock
+  acquisition order, a forgotten release, an invalidated iterator, an expired
+  lifetime, a local handed to a thread
 
 ### The difference in what has to be trusted
 
@@ -1632,7 +1771,9 @@ library contracts, and itself -- some ten thousand lines of Python. That last
 one is demonstrably the weak point: eight holes that let a false proof through
 turned up while trying it out (a symbol recreated after being discarded, a
 precondition checked in the state after the call, `old` read at the wrong
-point).
+point). The axioms of a `ghost fn` and anything written with `proof_assume` are
+premises too, not obligations; the axioms are checked for contradiction and the
+report lists which ones were assumed.
 
 ## Structure of the implementation
 

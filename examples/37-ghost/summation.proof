@@ -1,0 +1,42 @@
+-- 仕様のなかだけで使う関数。漸化式を公理として与える。公理は証明の対象では
+-- なく前提なので、読み込んだ時点で矛盾していないかだけを確かめる。
+-- A function that exists only in the specification, with its recurrence given
+-- as axioms. Axioms are premises rather than obligations, so all that is
+-- checked is that they do not contradict each other.
+ghost fn sum_to (n : int) : int {
+    axiom { sum_to 0 ≡ 0 }
+    axiom { ∀ k. 0 ≤ k → sum_to (k + 1) ≡ sum_to k + (k + 1) }
+}
+
+-- 閉じた式と一致すること。SMT ソルバは帰納法を自分では使えないので、基底
+-- (n = 0) と段階 (n → n + 1) の 2 つに割って渡す。通れば、以後の関数では
+-- 全称量化した形で仮定になる。
+-- That it equals the closed form. An SMT solver cannot do induction by itself,
+-- so the statement is split into a base case (n = 0) and a step (n → n + 1).
+-- Once proved, it is assumed, universally quantified, by the functions below.
+lemma closed_form (n : int) by induction n {
+    ensures { 2 * sum_to n ≡ n * (n + 1) }
+}
+
+-- 不変条件の `acc ≡ sum_to i` が漸化式を、`2 * acc ≡ i * (i + 1)` が閉じた式を
+-- 運ぶ。後者がないと、`acc` の大きさが分からず桁あふれを止められない。
+-- `acc ≡ sum_to i` carries the recurrence and `2 * acc ≡ i * (i + 1)` the closed
+-- form. Without the latter nothing bounds `acc`, and the overflow cannot be
+-- ruled out.
+fn sum_loop (n : int) -> int {
+    requires { 0 ≤ n × n ≤ 1000 }
+    invariant { 0 ≤ i × i ≤ n × acc ≡ sum_to i × 2 * acc ≡ i * (i + 1) }
+    decreases { n - i }
+    ensures  { result ≡ sum_to n × 2 * result ≡ n * (n + 1) }
+}
+
+fn sum_closed (n : int) -> int {
+    requires { 0 ≤ n × n ≤ 1000 }
+    ensures  { 2 * result ≡ n * (n + 1) }
+}
+
+fn sum_loop_broken (n : int) -> int {
+    requires { 0 ≤ n × n ≤ 1000 }
+    invariant { 0 ≤ i × i ≤ n × 2 * acc ≡ i * (i + 1) }
+    decreases { n - i }
+}

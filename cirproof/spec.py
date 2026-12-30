@@ -173,6 +173,67 @@ class TypeSpec:
 
 
 @dataclass
+class PredicateSpec:
+    """ユーザー定義の述語。`predicate sorted (a : int*) (n : int) { … }`。
+
+    使うところで展開する。検証器が持っている語彙（`size` や `separated`）は
+    決まった数しかないので、それ以上の性質に名前を付けるための仕組みである。
+    記憶域を引数に取れるのは、展開してから評価するためで、記憶域について量化
+    しているわけではない。
+    """
+
+    name: str
+    params: list[tuple[str, str]]  # (型表記, 引数名)
+    body: Expr
+    source: str = ""
+    line: int = 0
+
+
+@dataclass
+class GhostSpec:
+    """仕様のなかだけで使う関数。`ghost fn sum_to (n : int) : int { axiom { … } }`。
+
+    C++ の関数ではなく、仕様を書くための関数である。再帰的な定義を公理として
+    与えられるので、「0 から n までの和」のような、C++ の側に対応する実装が
+    なくても書きたい量を名前で呼べるようになる。SMT ソルバにとっては未解釈
+    関数で、公理が決めるぶんだけ性質が分かる。
+
+    公理は証明の対象ではなく前提である。矛盾した公理を書くとそこから何でも
+    証明できるので、読み込んだ時点で充足可能かどうかを確かめる。
+    """
+
+    name: str
+    params: list[tuple[str, str]]
+    return_type: str
+    axioms: list[Clause] = field(default_factory=list)
+    line: int = 0
+
+
+@dataclass
+class LemmaSpec:
+    """補題。証明義務になり、通れば以後は仮定として使える。
+
+    `lemma name (n : int) { requires { … } ensures { … } }` の形で書く。
+    `by induction n` を付けると、基底（n = 0）と段階（n → n + 1）に分けて
+    証明する。SMT ソルバは帰納法を自分では使えないので、この 2 つに割って
+    渡すことで、添字についての帰納的な性質を証明できるようにする。
+
+    引数は整数型だけ。記憶域についての性質は、述語にして使う場所で展開する。
+    補題は引数について全称量化した形で仮定に加わるので、記憶域を引数に取ると
+    「記憶域について量化する」ことになり、この論理では表せない。
+    """
+
+    name: str
+    params: list[tuple[str, str]]
+    clauses: list[Clause] = field(default_factory=list)
+    induction_var: str | None = None
+    line: int = 0
+
+    def of_kind(self, kind: str) -> list[Clause]:
+        return [c for c in self.clauses if c.kind == kind]
+
+
+@dataclass
 class FunctionSpec:
     name: str
     params: list[tuple[str, str]]  # (型表記, 引数名)
@@ -204,6 +265,68 @@ class FunctionSpec:
     @property
     def param_names(self) -> list[str]:
         return [name for _, name in self.params]
+
+
+def referenced_names(expr: Expr) -> set[str]:
+    """式のなかに現れる名前（関数適用と識別子）を集める。"""
+    found: set[str] = set()
+
+    def walk(node: object) -> None:
+        if isinstance(node, Call):
+            found.add(node.name)
+            for arg in node.args:
+                walk(arg)
+        elif isinstance(node, Ref):
+            found.add(node.name)
+        elif isinstance(node, Unary):
+            walk(node.operand)
+        elif isinstance(node, Binary):
+            walk(node.lhs)
+            walk(node.rhs)
+        elif isinstance(node, Cond):
+            walk(node.cond)
+            walk(node.then)
+            walk(node.otherwise)
+        elif isinstance(node, Lambda):
+            walk(node.body)
+        elif isinstance(node, Let):
+            walk(node.value)
+            walk(node.body)
+        elif isinstance(node, Quant):
+            walk(node.body)
+        elif isinstance(node, Member):
+            walk(node.base)
+        elif isinstance(node, Index):
+            walk(node.base)
+            walk(node.index)
+        elif isinstance(node, Range):
+            walk(node.base)
+            walk(node.low)
+            walk(node.high)
+
+    walk(expr)
+    return found
+
+
+def names_used(
+    clauses: list[Clause], predicates: dict[str, PredicateSpec]
+) -> set[str]:
+    """節のなかで使われている名前。述語の本体もたどる。"""
+    found: set[str] = set()
+    pending = list(clauses)
+    seen_predicates: set[str] = set()
+    while pending:
+        clause = pending.pop()
+        names = referenced_names(clause.expr)
+        found |= names
+        for name in names & predicates.keys():
+            if name in seen_predicates:
+                continue
+            seen_predicates.add(name)
+            pending.append(
+                Clause(kind="predicate", expr=predicates[name].body, source=name)
+            )
+    return found
 
 
 class SpecError(Exception):
@@ -342,14 +465,136 @@ class Parser:
 
     # 仕様全体 -------------------------------------------------------------
 
-    def parse_file(self) -> list[FunctionSpec | TypeSpec]:
-        specs: list[FunctionSpec | TypeSpec] = []
+    def parse_file(self) -> list[FunctionSpec | TypeSpec | PredicateSpec | LemmaSpec]:
+        specs: list[FunctionSpec | TypeSpec | PredicateSpec | LemmaSpec] = []
         while self.current.kind != "eof":
             if self.at("type"):
                 specs.append(self.parse_type())
+            elif self.at("ghost"):
+                specs.append(self.parse_ghost())
+            elif self.at("predicate"):
+                specs.append(self.parse_predicate())
+            elif self.at("lemma"):
+                specs.append(self.parse_lemma())
             else:
                 specs.append(self.parse_function())
         return specs
+
+    def parse_ghost(self) -> GhostSpec:
+        line = self.current.line
+        self.expect("ghost")
+        if not (self.accept("fn") or self.accept("function")):
+            raise SpecError(f"{line} 行目: `ghost fn 名前 (引数) : 型` の形で書くこと")
+        name = self.qualified_name("関数の名前")
+        params = self.parse_params()
+        if not params:
+            raise SpecError(f"{line} 行目: 仕様のなかだけで使う関数にも引数が 1 つ以上要る")
+        for ty, pname in params:
+            if "*" in ty or "&" in ty:
+                raise SpecError(
+                    f"{line} 行目: 引数 `{pname}` が記憶域を指している。"
+                    "仕様のなかだけで使う関数の引数は整数型だけにすること"
+                )
+        self.expect(":")
+        words: list[str] = []
+        while self.current.kind == "ident":
+            words.append(self.current.text)
+            self.pos += 1
+        if not words:
+            raise SpecError(f"{line} 行目: 戻り値の型が必要")
+        spec = GhostSpec(name=name, params=params, return_type=" ".join(words), line=line)
+        self.expect("{")
+        while not self.at("}"):
+            kind_tok = self.current
+            if kind_tok.kind != "ident" or kind_tok.text != "axiom":
+                raise SpecError(
+                    f"{kind_tok.line} 行目: 仕様のなかだけで使う関数には `axiom` を書く"
+                )
+            self.pos += 1
+            self.expect("{")
+            start = self.pos
+            expr = self.parse_expr()
+            source = " ".join(tok.text for tok in self.tokens[start : self.pos])
+            self.expect("}")
+            self.accept(";")
+            spec.axioms.append(
+                Clause(kind="axiom", expr=expr, source=source, line=kind_tok.line)
+            )
+        self.expect("}")
+        if not spec.axioms:
+            raise SpecError(
+                f"{line} 行目: 公理が 1 つもない関数は、何の性質も持たないので書く意味がない"
+            )
+        return spec
+
+    def parse_predicate(self) -> PredicateSpec:
+        line = self.current.line
+        self.expect("predicate")
+        name = self.qualified_name("述語の名前")
+        params = self.parse_params()
+        if not params:
+            raise SpecError(f"{line} 行目: 述語には引数が 1 つ以上要る")
+        self.expect("{")
+        start = self.pos
+        body = self.parse_expr()
+        source = " ".join(tok.text for tok in self.tokens[start : self.pos])
+        self.expect("}")
+        self.accept(";")
+        return PredicateSpec(name=name, params=params, body=body, source=source, line=line)
+
+    def parse_lemma(self) -> LemmaSpec:
+        line = self.current.line
+        self.expect("lemma")
+        name = self.qualified_name("補題の名前")
+        params = self.parse_params()
+        if not params:
+            raise SpecError(f"{line} 行目: 補題には引数が 1 つ以上要る")
+        for ty, pname in params:
+            if "*" in ty or "&" in ty:
+                raise SpecError(
+                    f"{line} 行目: 補題の引数 `{pname}` が記憶域を指している。"
+                    "補題は引数について全称量化した形で仮定に加わるので、引数は"
+                    "整数型だけにすること（記憶域についての性質は `predicate` に"
+                    "して、使う場所で展開する）"
+                )
+        induction_var: str | None = None
+        if self.current.kind == "ident" and self.current.text == "by":
+            self.pos += 1
+            if not (self.current.kind == "ident" and self.current.text == "induction"):
+                raise SpecError(f"{self.current.line} 行目: `by induction 引数名` の形で書くこと")
+            self.pos += 1
+            var = self.current
+            if var.kind != "ident":
+                raise SpecError(f"{var.line} 行目: `induction` のあとに引数名が必要")
+            self.pos += 1
+            if var.text not in [pname for _, pname in params]:
+                raise SpecError(
+                    f"{var.line} 行目: `{var.text}` は補題の引数にない。"
+                    "帰納法を回す引数の名前を書くこと"
+                )
+            induction_var = var.text
+        spec = LemmaSpec(name=name, params=params, induction_var=induction_var, line=line)
+        self.expect("{")
+        while not self.at("}"):
+            kind_tok = self.current
+            if kind_tok.kind != "ident" or kind_tok.text not in ("requires", "ensures"):
+                raise SpecError(
+                    f"{kind_tok.line} 行目: 補題には `requires` と `ensures` が書ける"
+                )
+            self.pos += 1
+            self.expect("{")
+            start = self.pos
+            expr = self.parse_expr()
+            source = " ".join(tok.text for tok in self.tokens[start : self.pos])
+            self.expect("}")
+            self.accept(";")
+            spec.clauses.append(
+                Clause(kind=kind_tok.text, expr=expr, source=source, line=kind_tok.line)
+            )
+        self.expect("}")
+        if not spec.of_kind("ensures"):
+            raise SpecError(f"{line} 行目: 補題には `ensures` が要る（示したいこと）")
+        return spec
 
     def template_suffix(self) -> str:
         """`<int>` のようなテンプレート実引数を、綴りのまま読む。
@@ -400,6 +645,41 @@ class Parser:
                 name += self.template_suffix()
             parts.append(name)
         return "::".join(parts)
+
+    def parse_params(self) -> list[tuple[str, str]]:
+        """`(n : int) (a : int*)` のような仮引数の並びを読む。"""
+        params: list[tuple[str, str]] = []
+        while self.at("("):
+            self.expect("(")
+            while not self.at(")"):
+                pname_tok = self.current
+                if pname_tok.kind != "ident":
+                    raise SpecError(f"{pname_tok.line} 行目: 引数名が必要")
+                self.pos += 1
+                self.expect(":")
+                words: list[str] = []
+                # `Ring<int, 4>*` のように、テンプレート実引数のなかにも `,` が
+                # 来る。深さを数えて、引数の切れ目と区別する。
+                depth = 0
+                while not (depth == 0 and (self.at(")") or self.at(","))):
+                    if self.current.kind == "eof":
+                        raise SpecError(f"{self.current.line} 行目: `)` が必要")
+                    text = self.current.text
+                    if text == "<":
+                        depth += 1
+                    elif text == ">":
+                        depth -= 1
+                    elif text == ">>":
+                        depth -= 2
+                    words.append(text)
+                    self.pos += 1
+                if not words:
+                    raise SpecError(f"{self.current.line} 行目: 引数の型が必要")
+                params.append((" ".join(words), pname_tok.text))
+                if not self.accept(","):
+                    break
+            self.expect(")")
+        return params
 
     def parse_type(self) -> TypeSpec:
         line = self.current.line
@@ -513,37 +793,7 @@ class Parser:
         name = self.qualified_name("関数名")
 
         # 仮引数は `(n : int)` の形で、いくつでも並べられる。
-        params: list[tuple[str, str]] = []
-        while self.at("("):
-            self.expect("(")
-            while not self.at(")"):
-                pname_tok = self.current
-                if pname_tok.kind != "ident":
-                    raise SpecError(f"{pname_tok.line} 行目: 引数名が必要")
-                self.pos += 1
-                self.expect(":")
-                words: list[str] = []
-                # `Ring<int, 4>*` のように、テンプレート実引数のなかにも `,` が
-                # 来る。深さを数えて、引数の切れ目と区別する。
-                depth = 0
-                while not (depth == 0 and (self.at(")") or self.at(","))):
-                    if self.current.kind == "eof":
-                        raise SpecError(f"{self.current.line} 行目: `)` が必要")
-                    text = self.current.text
-                    if text == "<":
-                        depth += 1
-                    elif text == ">":
-                        depth -= 1
-                    elif text == ">>":
-                        depth -= 2
-                    words.append(text)
-                    self.pos += 1
-                if not words:
-                    raise SpecError(f"{self.current.line} 行目: 引数の型が必要")
-                params.append((" ".join(words), pname_tok.text))
-                if not self.accept(","):
-                    break
-            self.expect(")")
+        params = self.parse_params()
 
         # const メンバ関数は、引数のあとに const と書いて区別する。
         # 同じ名前の const 版と非 const 版は、これで別の契約を与えられる。
@@ -761,7 +1011,16 @@ def parse_spec_file(text: str) -> list[FunctionSpec]:
     # 同じ関数を 2 度書くと、呼び出し側には後に書いたほうだけが効く。どちらが
     # 使われたのか見出しからは分からないので、誤りとして止める。
     seen: dict[tuple[str, int, bool], int] = {}
+    named: dict[str, int] = {}
     for item in items:
+        if isinstance(item, (PredicateSpec, LemmaSpec, GhostSpec)):
+            first = named.get(item.name)
+            if first is not None:
+                raise SpecError(
+                    f"{item.line} 行目: `{item.name}` の定義が {first} 行目にもある"
+                )
+            named[item.name] = item.line
+            continue
         if isinstance(item, TypeSpec):
             continue
         key = (
