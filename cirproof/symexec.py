@@ -1001,6 +1001,19 @@ class Verifier:
             return loaded if z3.is_bv(loaded) else None
         return raw if z3.is_bv(raw) else None
 
+    def _note_ignored_clause(self, clause, callee: str, reason: str) -> None:
+        """当てられなかった節を伝える。
+
+        黙って落とすと、書いた本人は効いているつもりのままになる。契約は
+        「書いたことが効く」ことが前提なので、効かなかったことは伝える。
+        """
+        note = (
+            f"`{callee}` の契約の `{clause.kind} {{ {clause.source} }}` を"
+            f"当てられなかった（{reason}）。この節は効いていない"
+        )
+        if note not in self.gaps:
+            self.gaps.append(note)
+
     def object_members(self, state: State, cell: int, key_sort: z3.SortRef):
         """連想コンテナが持っている鍵の集まり。初めて参照したときは未知とする。
 
@@ -6724,9 +6737,15 @@ class Verifier:
         swap_saved: list[tuple[int, int, str, object, object]] = []
         for clause in callee_spec.of_kind("swaps"):
             if not isinstance(clause.expr, spec_mod.Ref) or len(args) < 2:
+                self._note_ignored_clause(
+                    clause, callee_spec.name, "状態の名前と、入れ替える 2 つの引数が要る"
+                )
                 continue
             left, right = args[0].expr, args[1].expr
             if not (isinstance(left, Place) and isinstance(right, Place)):
+                self._note_ignored_clause(
+                    clause, callee_spec.name, "引数がオブジェクトでない"
+                )
                 continue
             if left.is_null or right.is_null or left.cell == right.cell:
                 continue
@@ -6923,15 +6942,22 @@ class Verifier:
         for kind, value in (("inserts", True), ("removes", False)):
             for clause in callee_spec.of_kind(kind):
                 if not (args and isinstance(args[0].expr, Place)):
+                    self._note_ignored_clause(
+                        clause, callee_spec.name, "第1引数が入れ物でない"
+                    )
                     continue
                 try:
                     key = self.eval_spec(
                         clause.expr, state, result, bindings=bindings, local_scope=False
                     )
-                except UnsupportedConstruct:
+                except UnsupportedConstruct as exc:
+                    self._note_ignored_clause(clause, callee_spec.name, str(exc))
                     continue
                 raw = self._key_value(state, key)
                 if raw is None:
+                    self._note_ignored_clause(
+                        clause, callee_spec.name, "鍵が整数として読めない"
+                    )
                     continue
                 raw = self._member_key(raw)
                 table = self.object_members(state, args[0].expr.cell, raw.sort())
@@ -6946,7 +6972,14 @@ class Verifier:
         for kind, value in (("sets", True), ("clears", False)):
             for clause in callee_spec.of_kind(kind):
                 if not isinstance(clause.expr, spec_mod.Ref):
+                    self._note_ignored_clause(
+                        clause, callee_spec.name, "状態の名前を 1 つ書くこと"
+                    )
                     continue
+                if not (args and isinstance(args[0].expr, Place)):
+                    self._note_ignored_clause(
+                        clause, callee_spec.name, "第1引数がオブジェクトでない"
+                    )
                 if args and isinstance(args[0].expr, Place):
                     state.flags[(args[0].expr.cell, clause.expr.name)] = z3.BoolVal(value)
                     # 呼び出し側から見れば、この関数も状態を変える関数である。

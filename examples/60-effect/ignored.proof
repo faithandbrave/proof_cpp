@@ -1,0 +1,19 @@
+-- どちらも書き方が違う。`clears` は状態の名前を 1 つ、`swaps` も名前を 1 つ
+-- 書く（入れ替える相手は引数の並びから決まる）。
+-- Both are written wrongly: `clears` takes one name for a state, and so does
+-- `swaps`, whose two objects come from the arguments.
+fn misspelt_clear (b : Box*) {
+    requires { b ≢ nullptr }
+    clears   { b.n ≡ 0 }
+}
+
+fn misspelt_swap (a : Box*, b : Box*) {
+    requires { a ≢ nullptr }
+    requires { b ≢ nullptr }
+    swaps    { a b }
+}
+
+fn caller (a : Box*, b : Box*) {
+    requires { a ≢ nullptr }
+    requires { b ≢ nullptr }
+}
