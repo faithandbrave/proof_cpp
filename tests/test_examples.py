@@ -705,6 +705,7 @@ CASES = [
         "c++23",
         {
             "only": [
+                "held_in_multi",
                 "assigned_value",
                 "bounded_value",
                 "holds",

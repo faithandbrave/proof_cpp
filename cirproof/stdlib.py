@@ -653,14 +653,16 @@ ENTRIES: list[StdEntry] = [
         [("returns_pred", "contains this arg1")],
         "その鍵を持っているかを返す",
     ),
-    # `count(k)` は、multimap / multiset でなければ 0 か 1 を返す
-    # （[map.overview]/1 の「一意な鍵」）。`if (m.count(k))` と書く形が、
-    # `contains` と同じように効くようにする。
+    # `count(k)` は、鍵を持っていれば 0 でない値を返す。`if (m.count(k))` と
+    # 書く形が `contains` と同じように効くよう、真偽としてだけ結ぶ。個数その
+    # ものは言わない。この項目は multimap / multiset にも当たり、そちらでは
+    # 1 とは限らないためである（[map.overview]/1 の「一意な鍵」は map だけ）。
     _entry(
         rf"^_ZN{_CV}{_NS}\d*(?:map|set|unordered_map|unordered_set)I{_INT_KEY}.*E5count{_TAG}",
         "std::map::count（整数の鍵）",
         [("returns_pred", "contains this arg1")],
-        "その鍵を持っていれば 1、持っていなければ 0 を返す",
+        "その鍵を持っていれば 0 でない値、持っていなければ 0 を返す"
+        "（multimap / multiset にも当たるので、1 とは言わない）",
     ),
     _entry(
         rf"^_ZN{_NS}\d*(?:map|unordered_map)I{_INT_KEY}.*Eix",

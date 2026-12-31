@@ -90,3 +90,12 @@ fn tried_value (m : map&, k : int) -> int {
     ensures { result ≡ 5 }
     throws  { false }
 }
+
+-- 真偽としては同じ。個数は言わないので `count ≡ 1` は証明できない。
+-- The same as a truth value; the number is not stated, so `count ≡ 1` is not
+-- provable.
+fn held_in_multi (m : const multimap&, k : int) -> bool {
+    requires { contains m k }
+    ensures  { result }
+    throws   { false }
+}

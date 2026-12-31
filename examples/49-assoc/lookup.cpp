@@ -175,3 +175,15 @@ int tried_value(std::map<int, int>& m, int k)
     m.try_emplace(k, 5);
     return m.at(k);
 }
+
+// multimap にも同じ契約が当たる。`count` は鍵を持っていれば 0 でない値を返す
+// ので、真偽として使うぶんには同じである。個数そのものは言わない。map だけが
+// 一意な鍵を持つ（[map.overview]/1）ので、1 だと書くと multimap で嘘になる。
+// The same contract matches a multimap. `count` returns a non-zero value when
+// the key is held, so using it as a truth value is the same; the number itself
+// is not stated. Only a map has unique keys ([map.overview]/1), so writing 1
+// would lie about a multimap.
+bool held_in_multi(const std::multimap<int, int>& m, int k)
+{
+    return m.count(k) != 0;
+}
