@@ -1313,6 +1313,15 @@ def parse_contract_annotations(
                 label, body = m.group(1), m.group(2)
 
         expr = Parser(tokenize(body)).parse_expr()
+        # 状態の名前を 1 つ書く節に、条件式を書いていないか。`.proof` と同じ
+        # 検査をここでも行う。注釈のほうだけ素通りすると、同じ間違いが片方の
+        # 書き方でだけ黙って落ちる。
+        if kind in _NAME_ONLY_KINDS and not isinstance(expr, Ref):
+            raise SpecError(
+                f"`{name}` の注釈 `{kind}({body.strip()})`: "
+                f"`{kind}` には状態の名前を 1 つ書く（`{kind}(engaged)` のように）。"
+                "条件を課すなら `pre` か `post` に書くこと"
+            )
         clauses.append(
             Clause(
                 kind=kind,

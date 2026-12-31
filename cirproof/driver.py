@@ -885,9 +885,13 @@ def verify_file(
                 if fspec.clauses:
                     assumed_externals.append(fspec.name)
                 continue
-            source_spec = spec_mod.parse_contract_annotations(
-                func.annotations, fspec.name, fspec.params
-            )
+            try:
+                source_spec = spec_mod.parse_contract_annotations(
+                    func.annotations, fspec.name, fspec.params
+                )
+            except spec_mod.SpecError as exc:
+                print(f"ソース内の契約の誤り: {exc}", file=sys.stderr)
+                return 2
             merged = spec_mod.merge_specs(fspec, source_spec)
             before = claimed.get(func.symbol)
             if before is not None and before is not fspec:
@@ -910,14 +914,24 @@ def verify_file(
         if not func.body:
             if stdlib.find(symbol) is not None:
                 continue
-            source_spec = spec_mod.parse_contract_annotations(func.annotations, demangle(symbol), [])
+            try:
+                source_spec = spec_mod.parse_contract_annotations(
+                    func.annotations, demangle(symbol), []
+                )
+            except spec_mod.SpecError as exc:
+                print(f"ソース内の契約の誤り: {exc}", file=sys.stderr)
+                return 2
             if source_spec is not None:
                 specs_by_symbol[symbol] = source_spec
                 assumed_externals.append(demangle(symbol))
             continue
         name = demangle(symbol)
         # 引数名は CIR の alloca 名から復元するので、ここでは与えない。
-        source_spec = spec_mod.parse_contract_annotations(func.annotations, name, [])
+        try:
+            source_spec = spec_mod.parse_contract_annotations(func.annotations, name, [])
+        except spec_mod.SpecError as exc:
+            print(f"ソース内の契約の誤り: {exc}", file=sys.stderr)
+            return 2
         if source_spec is not None:
             targets.append((func, source_spec))
             specs_by_symbol[symbol] = source_spec

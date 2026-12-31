@@ -523,6 +523,23 @@ class StdlibTest(unittest.TestCase):
         # 述語でない名前は、これまでどおりの案内になる。
         self.assertNotIn("foo", symexec._STATE_PREDICATES)
 
+    def test_the_annotation_form_rejects_a_condition_too(self) -> None:
+        """ソース内の注釈でも、同じ間違いが同じように弾かれること。
+
+        `.proof` の側だけ検査すると、同じ書き間違いが注釈の側でだけ黙って
+        落ちる。書き方が 2 つあるなら、検査も両方に要る。
+        """
+        with self.assertRaises(spec_mod.SpecError) as caught:
+            spec_mod.parse_contract_annotations(
+                ["clears:b->n == 0"], "misspelt", [("b", "!cir.ptr<!rec_Box>")]
+            )
+        self.assertIn("clears", str(caught.exception))
+        # 名前を 1 つ書く形は通る。
+        parsed = spec_mod.parse_contract_annotations(
+            ["clears:engaged"], "ok", [("b", "!cir.ptr<!rec_Box>")]
+        )
+        self.assertIsNotNone(parsed)
+
     def test_a_name_only_clause_rejects_a_condition(self) -> None:
         """状態の名前を 1 つ書く節に、条件式を書いたら読み込みで止まること。
 
