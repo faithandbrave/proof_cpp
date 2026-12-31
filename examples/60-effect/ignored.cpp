@@ -5,25 +5,30 @@
 // 落とすと、書いた本人は効いているつもりのままになり、通らない理由が
 // 分からない。効かなかったことと、その理由を出す。
 //
+// 状態の名前を 1 つ書く節（`sets` / `clears` / `returns` / `counts` /
+// `swaps` / `copies`）に条件式を書いた場合は、読み込みの時点で行番号つきで
+// 止まる。ここに残るのは、鍵の式を取る `inserts` / `removes` のように、
+// 読み込みの時点では形だけで判断できないものである。
+//
 // A contract rests on what is written taking effect. Dropping a misspelt
 // clause in silence leaves its author believing it works and with no way to
 // see why nothing goes through, so what failed to apply is reported, with the
 // reason.
 //
+// A clause that takes one name for a state is rejected at load time, with its
+// line, when given a condition instead. What is left here is the kind whose
+// shape alone cannot settle it at load time: `inserts` and `removes` take an
+// expression for the key.
+//
 //   .venv/bin/python -m cirproof examples/60-effect/ignored.cpp --std c++17
-struct Box {
+struct Table {
+    int* keys;
     int n;
 };
 
-void misspelt_clear(Box* b);
-void misspelt_swap(Box* a, Box* b);
-bool misspelt_returns(const Box* b);
-int misspelt_counts(const Box* b);
+void misspelt_remove(Table* t, int k);
 
-void caller(Box* a, Box* b)
+void caller(Table* t, int k)
 {
-    misspelt_clear(a);
-    misspelt_swap(a, b);
-    (void)misspelt_returns(a);
-    (void)misspelt_counts(a);
+    misspelt_remove(t, k);
 }

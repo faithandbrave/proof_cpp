@@ -1857,7 +1857,7 @@ The examples are split into one directory per category. Their comments are writt
 | Example | What it covers | What happens |
 |---|---|---|
 | [`clauses.cpp`](examples/60-effect/clauses.cpp) | `clears` / `copies` / `swaps` / `removes` | What the verifier knows about the standard library can be written for one's own types, and the caller uses the result without looking inside. These sit beside `modifies`: the effects are applied after its forgetting, so `modifies { b }` no longer undoes the `clears { engaged }` of the same contract |
-| [`ignored.cpp`](examples/60-effect/ignored.cpp) | A clause that did not apply | A misspelt clause is not dropped in silence: what failed to apply is reported with the reason. A contract rests on what is written taking effect, so a clause lost without a word leaves its author none the wiser |
+| [`ignored.cpp`](examples/60-effect/ignored.cpp) | A clause that did not apply | A misspelt clause is not dropped in silence: what failed to apply is reported with the reason. One that takes a single name for a state (`sets`, `clears`, `returns`, `counts`, `swaps`, `copies`) is rejected at load time, with its line, when given a condition instead; `inserts` and `removes` take an expression for the key, which the shape alone cannot settle, so those are reported where they are applied |
 
 ### 59-unknown
 

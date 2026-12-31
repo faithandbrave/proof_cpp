@@ -1,32 +1,16 @@
--- どちらも書き方が違う。`clears` は状態の名前を 1 つ、`swaps` も名前を 1 つ
--- 書く（入れ替える相手は引数の並びから決まる）。
--- Both are written wrongly: `clears` takes one name for a state, and so does
--- `swaps`, whose two objects come from the arguments.
-fn misspelt_clear (b : Box*) {
-    requires { b ≢ nullptr }
-    clears   { b.n ≡ 0 }
+-- 鍵だけを書く節に、入れ物と鍵を並べて書いてしまった形。`removes { k }` が
+-- 正しい（入れ物は第1引数から決まる）。読み込みの時点では、鍵の式として
+-- あり得る形なので判断できない。当てるところで落ちたことを伝える。
+-- A clause that takes only the key, written with the container beside it;
+-- `removes { k }` is right, the container coming from the first argument. At
+-- load time this is a shape a key could have, so it is where the clause is
+-- applied that the failure is reported.
+fn misspelt_remove (t : Table*, k : int) {
+    requires { t ≢ nullptr }
+    modifies { t }
+    removes  { t k }
 }
 
-fn misspelt_swap (a : Box*, b : Box*) {
-    requires { a ≢ nullptr }
-    requires { b ≢ nullptr }
-    swaps    { a b }
-}
-
--- `returns` と `counts` も、状態の名前を 1 つ書く。条件や引数つきの式ではない。
--- `returns` and `counts` likewise take one name for a state, not an expression
--- with a condition or an argument.
-fn misspelt_returns (b : const Box*) -> bool {
-    requires { b ≢ nullptr }
-    returns  { b.n ≡ 0 }
-}
-
-fn misspelt_counts (b : const Box*) -> int {
-    requires { b ≢ nullptr }
-    counts   { size b }
-}
-
-fn caller (a : Box*, b : Box*) {
-    requires { a ≢ nullptr }
-    requires { b ≢ nullptr }
+fn caller (t : Table*, k : int) {
+    requires { t ≢ nullptr }
 }

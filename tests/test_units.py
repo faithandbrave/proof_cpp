@@ -492,6 +492,24 @@ class StdlibTest(unittest.TestCase):
         self.assertEqual([c.source for c in spec.of_kind("tries_acquire")], ["arg1"])
         self.assertEqual([c.source for c in spec.of_kind("owns")], ["arg1"])
 
+    def test_a_name_only_clause_rejects_a_condition(self) -> None:
+        """状態の名前を 1 つ書く節に、条件式を書いたら読み込みで止まること。
+
+        `clears { b.n ≡ 0 }` のように書きたくなるが、それは `ensures` の
+        仕事である。当てるところまで黙って運ぶと、効かないまま「証明できな
+        かった」とだけ出て、書いた本人が気づけない。
+        """
+        for kind in ("sets", "clears", "returns", "counts", "swaps", "copies"):
+            text = f"fn f (b : Box*) {{\n    {kind} {{ b.n ≡ 0 }}\n}}\n"
+            with self.assertRaises(spec_mod.SpecError) as caught:
+                spec_mod.parse_spec_file(text)
+            message = str(caught.exception)
+            self.assertIn("2 行目", message, kind)
+            self.assertIn(kind, message, kind)
+        # 名前を 1 つ書く形は通る。
+        for kind in ("sets", "clears", "returns", "counts", "swaps", "copies"):
+            spec_mod.parse_spec_file(f"fn f (b : Box*) {{\n    {kind} {{ engaged }}\n}}\n")
+
     def test_a_destructor_that_releases_keeps_its_own_contract(self) -> None:
         """資源を手放す破棄が、受け皿の項目に隠されていないこと。
 

@@ -2211,7 +2211,7 @@ size_t の幅        : 64 bit
 | 例 | 扱い | 内容 |
 |---|---|---|
 | [`clauses.cpp`](examples/60-effect/clauses.cpp) | `clears` / `copies` / `swaps` / `removes` | 標準ライブラリの型について処理系が知っていることを、自分の型にも書ける。呼び出し側は中を見ずに結果を使える。`modifies` と並べて書ける（忘却のあとに効果を当てるので、`modifies { b }` が同じ契約の `clears { engaged }` を打ち消さない） |
-| [`ignored.cpp`](examples/60-effect/ignored.cpp) | 当てられなかった節 | 書き方を間違えた節は黙って落とさず、効かなかったことと理由を出す。契約は「書いたことが効く」ことが前提なので、落ちたまま通ると、書いた本人が気づけない |
+| [`ignored.cpp`](examples/60-effect/ignored.cpp) | 当てられなかった節 | 書き方を間違えた節は黙って落とさず、効かなかったことと理由を出す。状態の名前を 1 つ書く節（`sets` / `clears` / `returns` / `counts` / `swaps` / `copies`）に条件式を書いた場合は、読み込みの時点で行番号つきで止まる。鍵の式を取る `inserts` / `removes` は形だけでは判断できないので、当てるところで伝える |
 
 ### 59-unknown — 分からないものを分からないまま置く
 

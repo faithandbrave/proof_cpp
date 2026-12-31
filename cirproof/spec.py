@@ -484,6 +484,13 @@ _LIBRARY_ONLY_KINDS = (
     "hands_over",
 )
 
+# 状態の名前を 1 つだけ書く節。条件式を書いても当たらないので、読み込みの
+# 時点で弾く。`swaps` は入れ替える 2 つを引数の並びから取るので、ここでも
+# 名前は 1 つである。
+_NAME_ONLY_KINDS = frozenset(
+    {"sets", "clears", "returns", "counts", "swaps", "copies"}
+)
+
 _CLAUSE_KINDS = (
     "requires",
     "ensures",
@@ -1031,6 +1038,16 @@ class Parser:
             source = " ".join(t.text for t in self.tokens[start : self.pos])
             self.expect("}")
             self.accept(";")
+            # 状態の名前を 1 つ書く節に、条件式を書いていないか。`clears` に
+            # `b.n ≡ 0` と書きたくなるが、それは `ensures` の仕事である。
+            # 当てる側で落とすと気づきにくいので、読み込みの時点で言う。
+            if kind in _NAME_ONLY_KINDS and not isinstance(expr, Ref):
+                raise SpecError(
+                    f"{spec_line} 行目: `{kind}` には状態の名前を 1 つ書く"
+                    f"（`{kind} {{ engaged }}` のように）。"
+                    f"`{source}` は条件や式になっている。"
+                    "条件を課すなら `requires` か `ensures` に書くこと"
+                )
             spec.clauses.append(
                 Clause(kind=kind, expr=expr, label=label, source=source, line=spec_line)
             )
