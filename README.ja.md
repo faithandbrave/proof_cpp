@@ -2210,7 +2210,7 @@ size_t の幅        : 64 bit
 
 | 例 | 扱い | 内容 |
 |---|---|---|
-| [`clauses.cpp`](examples/60-effect/clauses.cpp) | `clears` / `copies` / `swaps` | 標準ライブラリの型について処理系が知っていることを、自分の型にも書ける。呼び出し側は中を見ずに結果を使える。`modifies` と並べて書ける（忘却のあとに効果を当てるので、`modifies { b }` が同じ契約の `clears { engaged }` を打ち消さない） |
+| [`clauses.cpp`](examples/60-effect/clauses.cpp) | `clears` / `copies` / `swaps` / `removes` | 標準ライブラリの型について処理系が知っていることを、自分の型にも書ける。呼び出し側は中を見ずに結果を使える。`modifies` と並べて書ける（忘却のあとに効果を当てるので、`modifies { b }` が同じ契約の `clears { engaged }` を打ち消さない） |
 
 ### 59-unknown — 分からないものを分からないまま置く
 

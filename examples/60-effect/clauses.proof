@@ -41,3 +41,19 @@ fn after_swap (a : Box*, b : Box*) -> bool {
     requires { size b ≡ 5 }
     ensures  { size a ≡ 5 }
 }
+
+fn take_out (t : Table*, k : int) {
+    requires { t ≢ nullptr }
+    modifies { t }
+    removes  { k }
+}
+
+fn holds_key (t : const Table*, k : int) -> bool {
+    requires { t ≢ nullptr }
+    returns_pred { contains t k }
+}
+
+fn after_remove (t : Table*, k : int) -> bool {
+    requires { t ≢ nullptr }
+    ensures  { ¬ result }
+}

@@ -1856,7 +1856,7 @@ The examples are split into one directory per category. Their comments are writt
 
 | Example | What it covers | What happens |
 |---|---|---|
-| [`clauses.cpp`](examples/60-effect/clauses.cpp) | `clears` / `copies` / `swaps` | What the verifier knows about the standard library can be written for one's own types, and the caller uses the result without looking inside. These sit beside `modifies`: the effects are applied after its forgetting, so `modifies { b }` no longer undoes the `clears { engaged }` of the same contract |
+| [`clauses.cpp`](examples/60-effect/clauses.cpp) | `clears` / `copies` / `swaps` / `removes` | What the verifier knows about the standard library can be written for one's own types, and the caller uses the result without looking inside. These sit beside `modifies`: the effects are applied after its forgetting, so `modifies { b }` no longer undoes the `clears { engaged }` of the same contract |
 
 ### 59-unknown
 

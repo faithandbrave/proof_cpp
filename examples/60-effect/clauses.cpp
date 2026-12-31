@@ -52,3 +52,21 @@ bool after_swap(Box* a, Box* b)
     swap_len(a, b);
     return true;
 }
+
+// 鍵の在否も、自分の型について書ける。
+// Which keys are held can be written for one's own type too.
+struct Table {
+    int* keys;
+    int n;
+};
+
+void take_out(Table* t, int k);
+bool holds_key(const Table* t, int k);
+
+// 取り除いたあとは持っていない。`modifies` を並べても打ち消されない。
+// Not held after being taken out, and `modifies` beside it does not undo that.
+bool after_remove(Table* t, int k)
+{
+    take_out(t, k);
+    return holds_key(t, k);
+}

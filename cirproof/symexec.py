@@ -5689,25 +5689,6 @@ class Verifier:
             self._check_range_pair(state, args[0], args[1], op, callee_spec.name)
 
         # 連想コンテナが鍵を持つようになる／持たなくなる。
-        for kind, value in (("inserts", True), ("removes", False)):
-            for clause in callee_spec.of_kind(kind):
-                if not (args and isinstance(args[0].expr, Place)):
-                    continue
-                try:
-                    key = self.eval_spec(
-                        clause.expr, state, result, bindings=bindings, local_scope=False
-                    )
-                except UnsupportedConstruct:
-                    continue
-                raw = self._key_value(state, key)
-                if raw is None:
-                    continue
-                raw = self._member_key(raw)
-                table = self.object_members(state, args[0].expr.cell, raw.sort())
-                state.members[args[0].expr.cell] = z3.Store(
-                    table, raw, z3.BoolVal(value)
-                )
-
         # 戻り値が、その状態そのものを表す（has_value など）。
         for clause in callee_spec.of_kind("returns"):
             if not isinstance(clause.expr, spec_mod.Ref) or result is None:
@@ -6936,6 +6917,28 @@ class Verifier:
         # 相手と状態を入れ替える（`swap`）。入れ替えだけなので、どちらも
         # 分からなくなることはない。契約が無いと、`a.swap(b)` のあとに
         # `*a` が使えるかどうかさえ言えなくなる。
+        # 鍵の在否を書き換える。これも `modifies` の忘却より後に置く。
+        # 前に置くと、`modifies { s }` が同じ契約の `removes { k }` を
+        # 打ち消してしまう。
+        for kind, value in (("inserts", True), ("removes", False)):
+            for clause in callee_spec.of_kind(kind):
+                if not (args and isinstance(args[0].expr, Place)):
+                    continue
+                try:
+                    key = self.eval_spec(
+                        clause.expr, state, result, bindings=bindings, local_scope=False
+                    )
+                except UnsupportedConstruct:
+                    continue
+                raw = self._key_value(state, key)
+                if raw is None:
+                    continue
+                raw = self._member_key(raw)
+                table = self.object_members(state, args[0].expr.cell, raw.sort())
+                state.members[args[0].expr.cell] = z3.Store(
+                    table, raw, z3.BoolVal(value)
+                )
+
         # オブジェクトの状態を書き換える（std::optional が値を持つかなど）。
         # `modifies` による忘却より後に置く。前に置くと、同じ契約に書いた
         # `modifies { b }` が、その契約自身の `clears { engaged }` を
