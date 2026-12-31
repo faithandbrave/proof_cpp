@@ -629,7 +629,13 @@ ENTRIES: list[StdEntry] = [
     _entry(
         rf"^_ZN{_CV}{_NS}\d*(?:map|unordered_map)I{_INT_KEY}.*E2at",
         "std::map::at（整数の鍵）",
-        [("throws", "¬ contains this arg1"), ("derives", "this")],
+        [
+            ("throws", "¬ contains this arg1"),
+            ("derives", "this"),
+            # 鍵に対応づいた値。列では添字から値への対応として使う `elem` を、
+            # 連想コンテナでは鍵から値への対応として使う。
+            ("ensures", "*result ≡ elem this arg1"),
+        ],
         "要素が無ければ out_of_range を投げる。未定義動作ではない",
         "map の要素",
     ),
@@ -684,7 +690,12 @@ ENTRIES: list[StdEntry] = [
     _entry(
         rf"^_ZN{_CV}{_NS}\d*(?:map|unordered_map)I.*E2at",
         "std::map::at",
-        [("derives", "this")],
+        [
+            ("derives", "this"),
+            # 鍵に対応づいた値。列では添字から値への対応として使う `elem` を、
+            # 連想コンテナでは鍵から値への対応として使う。
+            ("ensures", "*result ≡ elem this arg1"),
+        ],
         "要素が無ければ out_of_range を投げる。未定義動作ではない",
         "map の要素",
     ),

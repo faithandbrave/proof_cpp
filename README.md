@@ -1327,7 +1327,7 @@ The state a standard library type carries can be asked for by name from a contra
 | `locked m` | Whether a `std::mutex` is held |
 | `valid f` | Whether a `std::future` can still yield its result |
 | `index v` | Which alternative of a `std::variant` is active |
-| `elem v j` | The value of the element at index `j` (for `vector`, `array`, `span`, `string` and `string_view`, through the subscript, `at`, `front` and `back`; in a string, `pos == size()` alone names the terminating null ([string.access]/2); `front` names index 0 and `back` index `size - 1`, which coincide only when the length is one) |
+| `elem v j` | The value of the element at index `j`, or in an associative container the value the key `j` maps to (for `vector`, `array`, `span`, `string` and `string_view`, through the subscript, `at`, `front` and `back`; in a string, `pos == size()` alone names the terminating null ([string.access]/2); `front` names index 0 and `back` index `size - 1`, which coincide only when the length is one) |
 | `nul s` | Where a C string ends, which is what `strlen` returns |
 | `bytes_of p` | How many bytes a region has, to be matched against the length given to `memcpy` |
 

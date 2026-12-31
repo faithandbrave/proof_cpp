@@ -66,3 +66,13 @@ fn holds_via_find (m : const map&, k : int) -> bool {
     ensures { result ≡ contains m k }
     throws  { false }
 }
+
+-- 値の範囲も呼び出し側の責任として書ける。
+-- The range of the values is the caller's duty too.
+fn bounded_value (m : const map&, k : int) -> int {
+    requires { contains m k }
+    requires { -1000 ≤ k × k ≤ 1000 }
+    requires { ∀ j. -1000 ≤ j × j ≤ 1000 → -100 ≤ elem m j × elem m j ≤ 100 }
+    ensures  { -100 ≤ result × result ≤ 100 }
+    throws   { false }
+}

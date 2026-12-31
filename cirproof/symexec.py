@@ -8106,9 +8106,13 @@ class Verifier:
                 index = recur(node.args[1])
                 if not (isinstance(target, Value) and isinstance(target.expr, Place)):
                     raise UnsupportedConstruct("`elem` の第1引数が入れ物でない")
-                raw = index.expr if isinstance(index, Value) else index
-                if not z3.is_bv(raw):
-                    raise UnsupportedConstruct("`elem` の添字が整数でない")
+                # 列では添字が値で来るが、連想コンテナでは鍵が `const K&` で
+                # 来るので場所になる。`contains` と同じ読み方で整数にする。
+                raw = self._key_value(state, index)
+                if raw is None:
+                    raise UnsupportedConstruct(
+                        "`elem` の添字（連想コンテナなら鍵）が整数として読めない"
+                    )
                 table = self.object_elements(state, target.expr.cell)
                 return z3.Select(table, self._member_key(raw))
             if node.name == "contains" and len(node.args) == 2:

@@ -649,6 +649,7 @@ CASES = [
         "c++23",
         {
             "only": [
+                "bounded_value",
                 "holds",
                 "holds_via_find",
                 "checked",

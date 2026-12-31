@@ -144,3 +144,14 @@ bool holds_via_find(const std::map<int, int>& m, int k)
 {
     return m.find(k) != m.end();
 }
+
+// 鍵に対応づいた値も、契約から指せる。列で添字から値への対応に使う `elem` を、
+// 連想コンテナでは鍵から値への対応として使う。鍵を持っていることを確かめてから
+// 引けば投げないので、値についてもそのまま言える。
+// The value a key maps to can be named from a contract as well: `elem`, which
+// names an element by index in a sequence, names it by key here. Looking up a
+// key known to be held does not throw, so what it maps to can be stated too.
+int bounded_value(const std::map<int, int>& m, int k)
+{
+    return m.at(k);
+}
