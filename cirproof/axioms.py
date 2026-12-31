@@ -113,6 +113,17 @@ LANGUAGE_AXIOMS: tuple[Axiom, ...] = (
         ("uninitialized-read", "erroneous-read"),
     ),
     Axiom(
+        "valid-range",
+        "[algorithms.requirements]/1",
+        "アルゴリズムに渡す [first, last) は範囲でなければならない。first から"
+        "last へ到達できること、つまり同じ列から取った、その並びのイテレータで"
+        "あることが要る。そうでなければ動作は未定義である。",
+        "A range [first, last) handed to an algorithm must be a range: last has"
+        " to be reachable from first, which means both come from the same"
+        " sequence and in that order. Otherwise the behaviour is undefined.",
+        ("mixed-range",),
+    ),
+    Axiom(
         "strict-aliasing",
         "[basic.lval]/11",
         "オブジェクトの値には、その動的な型、符号だけ違う同じ型、そして "

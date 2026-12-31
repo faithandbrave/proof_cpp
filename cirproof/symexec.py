@@ -861,6 +861,53 @@ class Verifier:
         state.touched.add(place.cell)
         state.init[place.cell] = z3.Store(state.init[place.cell], place.offset, z3.BoolVal(True))
 
+    def _check_range_pair(
+        self, state: State, first: Value, last: Value, op: Op, name: str
+    ) -> None:
+        """`[first, last)` が範囲として成り立っているか。
+
+        別々の列から取ったイテレータの対や、先頭と末尾を逆に渡した形は、範囲に
+        ならない（[algorithms.requirements]/1）。どの列から取ったかは、取り出し
+        たときに覚えてある。覚えていないイテレータでは何も言わない。
+        """
+        if not (isinstance(first.expr, Place) and isinstance(last.expr, Place)):
+            return
+        begin = state.derived.get(first.expr.cell)
+        end = state.derived.get(last.expr.cell)
+        if begin is None or end is None:
+            return
+        if begin[0] != end[0]:
+            first_name = self.cells[begin[0]].name if begin[0] in self.cells else "?"
+            last_name = self.cells[end[0]].name if end[0] in self.cells else "?"
+            self.require(
+                state,
+                z3.BoolVal(False),
+                "mixed-range",
+                f"`{name}` に、別々の列から取ったイテレータを渡している"
+                f"（`{first_name}` と `{last_name}`）",
+                op.header.strip(),
+            )
+            return
+        # 同じ列から取っている。末尾のひとつ先を先頭として渡していないか。
+        starts_at_end = state.flags.get((first.expr.cell, "past_end"))
+        ends_at_end = state.flags.get((last.expr.cell, "past_end"))
+        if starts_at_end is None:
+            return
+        reversed_pair = (
+            starts_at_end
+            if ends_at_end is None
+            else z3.And(starts_at_end, z3.Not(ends_at_end))
+        )
+        owner = self.cells[begin[0]].name if begin[0] in self.cells else "その列"
+        self.require(
+            state,
+            z3.Not(reversed_pair),
+            "mixed-range",
+            f"`{name}` に、`{owner}` の末尾のひとつ先を先頭として渡している"
+            "（先頭と末尾が逆）",
+            op.header.strip(),
+        )
+
     def _key_value(self, state: State, key):
         """連想コンテナの鍵を、ビットベクタの値として読む。
 
@@ -5252,6 +5299,10 @@ class Verifier:
                     # 持っていることが分からなくなるのを防ぐ。
                     if self._param_ref(args[0].expr) == "arg0":
                         state.inferred.add((kind, clause.expr.name, ""))
+
+        # 先頭と末尾のイテレータが、同じ列の正しい並びであること。
+        if callee_spec.of_kind("same_range") and len(args) >= 2:
+            self._check_range_pair(state, args[0], args[1], op, callee_spec.name)
 
         # 連想コンテナが鍵を持つようになる／持たなくなる。
         for kind, value in (("inserts", True), ("removes", False)):

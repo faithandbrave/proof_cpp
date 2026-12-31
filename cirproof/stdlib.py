@@ -779,6 +779,18 @@ ENTRIES: list[StdEntry] = [
         [("requires", "¬ engaged this")],
         "値を持っているときに呼ぶと未定義動作（例外は投げない）",
     ),
+    # --- イテレータの対を取るアルゴリズム ------------------------------------
+    # `[first, last)` は範囲でなければならない（[algorithms.requirements]/1）。
+    # 別々の列から取った対や、先頭と末尾を逆に渡した形は範囲にならない。
+    _entry(
+        rf"^_ZN{_NS}\d*(?:4sort|4find|5count|8for_each|6all_of|6any_of|7none_of"
+        rf"|11min_element|11max_element|7reverse|4fill|6copy_n|11stable_sort"
+        rf"|10accumulate|7find_if|5equal|6search|6unique){_TAG}I",
+        "std::sort など（イテレータの対）",
+        [("same_range", "true")],
+        "`[first, last)` は、同じ列から取った、その並びのイテレータでなければ"
+        "ならない",
+    ),
     # --- 文字列から数へ ------------------------------------------------------
     # stoi などは、数として読めなければ std::invalid_argument を、表せる範囲を
     # 越えれば std::out_of_range を投げる（[string.conversions]）。投げるかどうか

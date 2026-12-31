@@ -1,0 +1,12 @@
+-- 契約は書かない。範囲として成り立っているかは、イテレータが覚えている出どころ
+-- から分かる。
+-- No contract is written: whether it is a range follows from where each
+-- iterator remembers it came from.
+fn sorted (v : vector*) {
+}
+
+fn mixed (v : vector*, w : vector*) {
+}
+
+fn reversed (v : vector*) {
+}
