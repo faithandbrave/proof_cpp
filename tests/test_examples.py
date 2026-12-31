@@ -517,6 +517,21 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # 要素数は、型に書いてあるものだけ使ってよい。
+    (
+        "59-unknown/extent.cpp",
+        "c++23",
+        {"only": ["pq_size", "ring_used"]},
+        1,
+        ["事後条件"],
+    ),
+    (
+        "59-unknown/extent.cpp",
+        "c++23",
+        {"only": ["array_bound"]},
+        0,
+        ["証明できた"],
+    ),
     (
         "59-unknown/pointer.cpp",
         "c++23",

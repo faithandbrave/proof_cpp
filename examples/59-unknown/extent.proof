@@ -1,0 +1,19 @@
+-- (1) 詰め物の大きさを要素数だと言ってはならない。
+-- (1) The size of the padding must not be called the element count.
+fn pq_size (p : const priority_queue&) -> int {
+    ensures { size p ≡ 7 }
+    throws  { false }
+}
+
+-- (2) 容量を入っている数だと言ってはならない。
+-- (2) The capacity must not be called how many are in it.
+fn ring_used (r : const Ring&) -> int {
+    ensures { size r ≡ 16 }
+    throws  { false }
+}
+
+-- (3) 型に書いてある要素数は使える。添字が範囲に収まることが言える。
+-- (3) A count written in the type is usable, and the index is shown in range.
+fn array_bound (a : const array&) -> int {
+    throws { false }
+}
