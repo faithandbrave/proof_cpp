@@ -1,0 +1,14 @@
+-- 一周を事後条件で捕まえる。反例が出る。
+-- The wrap is caught by a postcondition. A counterexample is expected.
+fn gap (v : const vector&, i : size_t) -> size_t {
+    throws  { false }
+    ensures { result ≤ size v }
+}
+
+-- 守れば同じ本体が通る。
+-- Guarded, the same body proves.
+fn checked_gap (v : const vector&, i : size_t) -> size_t {
+    requires { i ≤ size v }
+    throws   { false }
+    ensures  { result ≤ size v }
+}

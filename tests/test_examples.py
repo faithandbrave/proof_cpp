@@ -205,6 +205,8 @@ CASES = [
     ("02-loop/sum_to.cpp", "c++17", {}, 0, ["ループ不変条件（保存）", "証明できた"]),
     ("05-contract/contract_in_source.cpp", "c++17", {}, 0, ["ソース内の契約", "証明できた"]),
     # 左シフトは C++17 では未定義動作、C++20 以降は定義された動作。
+    ("01-integer/unsigned_wrap.cpp", "c++23", {"only": ["checked_gap"]}, 0, ["証明できた"]),
+    ("01-integer/unsigned_wrap.cpp", "c++23", {"only": ["gap"]}, 1, ["事後条件"]),
     ("01-integer/shift.cpp", "c++17", {}, 1, ["負の値の左シフト", "左シフトの桁あふれ"]),
     ("01-integer/shift.cpp", "c++20", {}, 0, ["証明できた"]),
     # 中点計算は素朴な実装だけが落ちる。
