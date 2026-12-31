@@ -1,0 +1,25 @@
+-- 残りを確かめているので、領域の外は読まない。各バイトは 0..255 なので、
+-- 足し合わせても桁あふれしない範囲に収まる。
+-- The remaining length is checked, so nothing outside the region is read. Each
+-- byte is 0..255, so the running total stays inside a range that cannot
+-- overflow.
+fn read_field (buf : const unsigned char*, size : size_t, at : size_t) -> int {
+    requires  { buf ≢ nullptr }
+    requires  { size ≡ size buf }
+    requires  { size ≤ 1000 }
+    invariant { 0 ≤ i × i ≤ len }
+    invariant { 0 ≤ total × total ≤ 255 * i }
+    decreases { len - i }
+    throws    { false }
+}
+
+-- 残りを確かめていない。反例が出る。
+-- The remaining length is not checked. A counterexample is expected.
+fn read_field_unchecked (buf : const unsigned char*, size : size_t, at : size_t) -> int {
+    requires  { buf ≢ nullptr }
+    requires  { size ≡ size buf }
+    requires  { size ≤ 1000 }
+    invariant { 0 ≤ i × i ≤ len }
+    decreases { len - i }
+    throws    { false }
+}
