@@ -327,6 +327,43 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # 資源の節を人が書いた契約で使う。引数の名前で書けることを見張る。
+    (
+        "70-clause/resource.cpp",
+        "c++17",
+        {
+            "only": [
+                "takes_and_gives",
+                "takes_only",
+                "gives_back",
+                "through_helpers",
+                "waits_for",
+            ]
+        },
+        0,
+        ["証明できた"],
+    ),
+    (
+        "70-clause/resource.cpp",
+        "c++17",
+        {"only": ["takes_undeclared"]},
+        1,
+        ["手放していない"],
+    ),
+    (
+        "70-clause/resource.cpp",
+        "c++17",
+        {"only": ["gives_without_taking"]},
+        1,
+        [],
+    ),
+    (
+        "70-clause/resource.cpp",
+        "c++17",
+        {"only": ["waits_while_holding"]},
+        1,
+        ["待ち合わせ"],
+    ),
     # コンテナアダプタ。空のときの top / front / back / pop は未定義動作。
     (
         "69-adaptor/empty.cpp",

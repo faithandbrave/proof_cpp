@@ -1,0 +1,52 @@
+-- 釣り合っているので、何も宣言しなくてよい。
+-- It balances, so nothing need be declared.
+fn takes_and_gives (m : mutex&) {
+    throws { false }
+}
+
+-- 取ったまま返ることを宣言する。`blocking` は、取るまで待つことを表す。
+-- Declares that it returns still holding. `blocking` says it waits to take it.
+fn takes_only (m : mutex&) {
+    acquires { m }
+    throws   { false }
+}
+
+-- 宣言しないと、持ち物が残っていると報告される。
+-- Without the declaration, the leftover holding is reported.
+fn takes_undeclared (m : mutex&) {
+    throws { false }
+}
+
+-- 返すことを宣言する。
+-- Declares that it gives it back.
+fn gives_back (m : mutex&) {
+    releases { m }
+    throws   { false }
+}
+
+-- 取る側と返す側を順に呼ぶ。釣り合う。
+-- The taking and the giving are called in turn, and it balances.
+fn through_helpers (m : mutex&) {
+    throws { false }
+}
+
+-- 返す側だけを呼ぶ。持っていないものは返せない。
+-- Only the giving side is called, and what is not held cannot be given back.
+fn gives_without_taking (m : mutex&) {
+    throws { false }
+}
+
+-- `blocking` は、その資源が空くまで待つことを表す。ロックを持ったまま待つ
+-- 操作を呼ぶと、待ち合わせとして報告される。この検証器はどの関数もどのスレッド
+-- からも呼ばれうるものとして見るので、持ったまま呼ぶ形はそれだけで咎められる。
+-- `blocking` says it waits for the resource to free up. Calling an operation
+-- that waits while holding a lock is reported as a wait. Every function is seen
+-- as callable from any thread, so holding while calling is caught on its own.
+fn waits_for (m : mutex&) {
+    blocking { m }
+    throws   { false }
+}
+
+fn waits_while_holding (a : mutex&, b : mutex&) {
+    throws { false }
+}

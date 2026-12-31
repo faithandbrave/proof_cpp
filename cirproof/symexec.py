@@ -2073,15 +2073,23 @@ class Verifier:
         # 宣言している関数は、その分を持ったまま返ってよい。
         declared: set[str] = set()
         if fspec:
+            # 引数の並びと名前を渡す。渡さないと `acquires { m }` も
+            # `acquires { arg0 }` も解決できず、黙って落ちていた。宣言したのに
+            # 「手放していない」と報告されるので、グローバルにしか書けない節に
+            # なっていた。
+            spec_args, spec_bindings = self._own_arguments(fspec, states)
             for kind in ("acquires", "allocates"):
                 for clause in fspec.of_kind(kind):
                     if isinstance(clause.expr, spec_mod.Ref) and clause.expr.name == "result":
                         # 戻り値として渡すものは、返したかどうかで判断する。
                         continue
                     try:
-                        declared.add(self._resource_target(clause, [], {}))
-                    except UnsupportedConstruct:
-                        pass
+                        declared.add(
+                            self._resource_target(clause, spec_args, spec_bindings)
+                        )
+                    except UnsupportedConstruct as exc:
+                        if clause.origin != "inferred":
+                            self._note_ignored_clause(clause, fspec.name, str(exc))
         for st in finals:
             # 戻り値として持ち出した記憶域は、呼び出し元の持ち物になる。
             returned = set()
@@ -7562,6 +7570,36 @@ class Verifier:
         if info is None:
             return False
         return info.external or info.heap
+
+    def _own_arguments(
+        self, fspec: spec_mod.FunctionSpec, states: list[State]
+    ) -> tuple[list[Value], dict[str, Value]]:
+        """自分の引数を、契約の資源指定から引ける形にする。
+
+        `arg0` のような位置での指定と、契約に書いた仮引数名の両方で引けるように
+        しておく。呼び出し側の契約は実引数から作るが、自分の契約は引数の記憶域
+        から作る。
+        """
+        if not states:
+            return [], {}
+        ordered: list[tuple[int, Value]] = []
+        for ident, cell in self.cells.items():
+            if cell.param_index is None:
+                continue
+            ordered.append(
+                (
+                    cell.param_index,
+                    Value(PtrType(cell.elem_ty), Place(ident, _zero_offset())),
+                )
+            )
+        ordered.sort(key=lambda pair: pair[0])
+        args = [value for _, value in ordered]
+        bindings: dict[str, Value] = {}
+        names = [n for n in (fspec.param_names or []) if n]
+        for index, name in enumerate(names):
+            if index < len(args):
+                bindings[name] = args[index]
+        return args, bindings
 
     def _declared_modifies(
         self, fspec: spec_mod.FunctionSpec, states: list[State]
