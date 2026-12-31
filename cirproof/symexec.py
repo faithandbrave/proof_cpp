@@ -1007,14 +1007,33 @@ class Verifier:
         鍵ごとに在否が違うので、旗（オブジェクトに 1 つ）ではなく、鍵から真偽への
         配列として持つ。鍵の値が記号のままでも、同じ鍵についての問いは同じ答えに
         なる。
+
+        鍵の幅は、呼び出し側（`int` のまま）と仕様側（仕様の幅へ広げたもの）とで
+        食い違う。幅ごとに別の配列を持つと、同じ鍵についての問いが別々の未知に
+        なり、`requires { contains m k }` と書いても `m.contains(k)` の戻り値に
+        つながらない。幅は 1 つに揃える。
         """
+        del key_sort  # 幅は揃えるので、呼び出し側の幅は使わない。
         found = state.members.get(cell)
-        if found is not None and found.domain() == key_sort:
+        if found is not None:
             return found
         label = self.cells[cell].name if cell in self.cells else str(cell)
-        array = z3.Array(self.fresh(f"{label}.keys"), key_sort, z3.BoolSort())
+        array = z3.Array(
+            self.fresh(f"{label}.keys"), z3.BitVecSort(self.spec_width), z3.BoolSort()
+        )
         state.members[cell] = array
         return array
+
+    def _member_key(self, raw):
+        """鍵を、在否の表で使う幅へ揃える。"""
+        if not z3.is_bv(raw):
+            return raw
+        extend = self.spec_width - raw.size()
+        if extend == 0:
+            return raw
+        if extend < 0:
+            return z3.Extract(self.spec_width - 1, 0, raw)
+        return z3.SignExt(extend, raw)
 
     def object_counter(
         self, state: State, cell: int, name: str, *, nonneg: bool = True
@@ -5696,6 +5715,7 @@ class Verifier:
                 raw = self._key_value(state, key)
                 if raw is None:
                     continue
+                raw = self._member_key(raw)
                 table = self.object_members(state, args[0].expr.cell, raw.sort())
                 state.members[args[0].expr.cell] = z3.Store(
                     table, raw, z3.BoolVal(value)
@@ -7856,6 +7876,7 @@ class Verifier:
                     raise UnsupportedConstruct(
                         "`contains` の鍵が整数でない（文字列の鍵はまだ扱えない）"
                     )
+                raw = self._member_key(raw)
                 table = self.object_members(state, target.expr.cell, raw.sort())
                 return z3.Select(table, raw)
             if len(node.args) == 1:

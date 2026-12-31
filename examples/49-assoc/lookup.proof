@@ -51,3 +51,18 @@ fn by_find (m : const map&, k : int) -> int {
 fn unchecked_find (m : const map&, k : int) -> int {
     throws { false }
 }
+
+-- 呼び出し側が鍵を持っていることを保証する。
+-- The caller guarantees that the key is held.
+fn holds (m : const map&, k : int) -> bool {
+    requires { contains m k }
+    ensures  { result }
+    throws   { false }
+}
+
+-- 在否と結果が一致する。どちらの向きも言える。
+-- The result matches whether the key is held, in both directions.
+fn holds_via_find (m : const map&, k : int) -> bool {
+    ensures { result ≡ contains m k }
+    throws  { false }
+}

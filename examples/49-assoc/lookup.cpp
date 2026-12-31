@@ -123,3 +123,24 @@ int unchecked_find(const std::map<int, int>& m, int k) noexcept
     auto it = m.find(k);
     return it->second;          // 終端かもしれない / may be the end
 }
+
+// 契約に `contains` と書いて、鍵を持っていることを呼び出し側の責任にする。
+// 鍵の幅は、呼び出しの場（`int` のまま）と仕様の場（仕様の幅へ広げたもの）とで
+// 食い違う。幅ごとに別の表を持つと、同じ鍵についての問いが別々の未知になり、
+// 契約に書いた `contains` が本体の `contains` とつながらない。
+// Writing `contains` in a contract makes holding the key the caller's duty.
+// The width of a key differs between the call, where it stays an `int`, and the
+// specification, where it is widened; a separate table per width would make one
+// question about the same key into two unknowns, and the `contains` written in
+// the contract would not meet the one in the body.
+bool holds(const std::map<int, int>& m, int k)
+{
+    return m.contains(k);
+}
+
+// `find` と終端の比較でも同じことが言える。
+// The same holds through `find` compared against the end.
+bool holds_via_find(const std::map<int, int>& m, int k)
+{
+    return m.find(k) != m.end();
+}

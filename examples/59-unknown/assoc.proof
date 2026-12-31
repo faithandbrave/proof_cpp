@@ -1,0 +1,16 @@
+-- どれも反例が出るのが正しい。証明できた日があれば、知りすぎている。
+-- A counterexample is the right answer to each. A proof means too much is known.
+
+fn holds_anything (m : const map&, k : int) -> bool {
+    ensures { result }
+}
+
+fn other_key (m : const map&, k : int) -> bool {
+    requires { contains m k }
+    ensures  { result }
+}
+
+fn after_erase (m : map&, k : int) -> bool {
+    requires { contains m k }
+    ensures  { result }
+}
