@@ -56,3 +56,31 @@ int checked_at(std::vector<int>& v, std::size_t i) noexcept
     }
     return 0;
 }
+
+// catch 節の中も検証する。例外がどの時点で飛んだかは分からないので、try の本体
+// が書き換える記憶域を未知に戻してから入る。ここでは `r` がそれにあたる。
+// The body of a catch clause is verified too. Where in the try the throw came
+// from is unknown, so the storage the try body writes is returned to an unknown
+// value before entering it; here that is `r`.
+int recovered(std::optional<int> o) noexcept
+{
+    int r = -1;
+    try {
+        o.value();
+        r = 1;
+    } catch (...) {
+        r = 0;
+    }
+    return r;
+}
+
+// catch 節の中の未定義動作も捕まる。
+// Undefined behaviour inside a catch clause is caught as well.
+int divide_in_catch(std::optional<int> o, int d) noexcept
+{
+    try {
+        return o.value() / d;
+    } catch (...) {
+        return 100 / d;
+    }
+}

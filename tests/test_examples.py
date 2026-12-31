@@ -54,13 +54,33 @@ CASES = [
         0,
         ["証明できた"],
     ),
-    # try の catch 節は検証が届かないので、証明しきれていないと報告する。
+    # try の catch 節も検証するが、例外が飛んだ時点の状態は分からないので、
+    # 記憶域を未知に戻して入ったことを注意として出す。
     (
         "15-exception/noexcept.cpp",
         "c++17",
         {"only": ["caught_value"]},
         1,
-        ["catch 節の中は検証していない", "証明しきれていない"],
+        [
+            "記憶域を未知に戻して検証している",
+            "証明しきれていない",
+        ],
+    ),
+    # catch 節の中も検証する。どちらの経路でも事後条件が成り立つこと、
+    # catch の中の未定義動作が捕まること。
+    (
+        "15-exception/noexcept.cpp",
+        "c++17",
+        {"only": ["recovered"]},
+        1,
+        ["事後条件: 2 件", "記憶域を未知に戻して検証している"],
+    ),
+    (
+        "15-exception/noexcept.cpp",
+        "c++17",
+        {"only": ["divide_in_catch"]},
+        1,
+        ["0 による除算", "noexcept.cpp:84"],
     ),
     (
         "15-exception/noexcept.cpp",

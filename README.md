@@ -1155,7 +1155,23 @@ Both are prescribed by the standard rather than undefined behaviour, but an exce
 
 In ClangIR a `noexcept` function has its whole body wrapped in a `cir.try` whose catch calls `cir.eh.terminate`.
 That does not catch the exception; it ends the program when one arrives, so it is not treated as catching.
-A `try` written in the source is treated as catching, though what is inside its catch is not verified.
+A `try` written in the source is treated as catching.
+
+The body of a catch clause is verified too. Where in the try the throw came from
+is unknown, so the storage the try body writes is returned to an unknown value
+before entering the catch. A postcondition is asked both on the path that leaves
+normally and on the path through the catch, and undefined behaviour inside the
+catch is caught.
+
+```
+  [counterexample] undefined behaviour: division by zero
+         at: examples/15-exception/noexcept.cpp:84:16
+                       return 100 / d;
+```
+
+What is held, though, is taken as it was before the try was entered: how far the
+acquisitions had got when the throw happened is unknown, and that intermediate
+state cannot be expressed. Entering a catch is reported as a gap.
 
 ## Keeping floating point away from NaN
 
@@ -2005,7 +2021,7 @@ Their comments are written in both Japanese and English.
 
 | Example | Subject | Result |
 |---------|---------|--------|
-| [`noexcept.cpp`](examples/15-exception/noexcept.cpp) / [`noexcept.proof`](examples/15-exception/noexcept.proof) | Exception propagation | Catches paths where `value()` or `at()` throws out of a function declared not to throw |
+| [`noexcept.cpp`](examples/15-exception/noexcept.cpp) / [`noexcept.proof`](examples/15-exception/noexcept.proof) | Exception propagation | Catches paths where `value()` or `at()` throws out of a function declared not to throw. The body of a catch clause is verified too, and a division by zero there is refuted |
 
 ### 14-float
 
@@ -2245,9 +2261,9 @@ Not impossible in principle, but outside this design, which symbolically execute
 
 - A pointer to member function that points at a virtual function (it walks the virtual table from `this` as raw bytes)
 - What is seen when an object is viewed as bytes (the access itself is let through as allowed; the value read is not followed)
-- What happens after a throw (the path is read up to the `throw` and stops there)
+- Unwinding after a `throw` (the path is read up to the `throw` and stops there)
 - The body of a destructor that does not declare `frees(owned)` (without that declaration, what it was holding is unknown)
-- The inside of a catch clause (the state at the point of the throw is not determined)
+- What is held at the point of a throw (the catch is verified, but what is held is taken from before the try)
 - `contract_assert` (it cannot be expressed as an annotation)
 - Aliasing combinations among five or more pointer parameters of the same pointee type (up to four are examined)
 - Pointer arithmetic across the dimensions of a multidimensional array (each dimension's subscript is checked)

@@ -5085,8 +5085,9 @@ class Verifier:
         `cir.eh.terminate` を呼ぶ。これは例外を捕まえるのではなく、飛んできたら
         終了するという意味なので、捕まえたことにはしない。
 
-        ソースに書かれた try のほうは、本体を実行する。catch の中は、例外がどの
-        時点で飛んだかが分からないので検証していない。その旨は注意として出す。
+        ソースに書かれた try のほうは、本体を実行する。catch の中も実行するが、
+        例外がどの時点で飛んだかは分からないので、try の本体が書き換える記憶域は
+        未知に戻してから入る。
         """
         catches = any(
             o.name == "cir.eh.terminate" for r in op.regions[1:] for o in r.ops
@@ -5095,6 +5096,9 @@ class Verifier:
             # noexcept による暗黙の try。例外はここで捕まらない。
             return self.exec_ops(op.region(0), [state])
 
+        handlers = [region for region in op.regions[1:] if region.ops]
+        entry = state.fork() if handlers else None
+
         state.in_try += 1
         try:
             states = self.exec_ops(op.region(0), [state])
@@ -5102,12 +5106,61 @@ class Verifier:
             state.in_try -= 1
         for st in states:
             st.in_try = max(0, st.in_try - 1)
-        if len(op.regions) > 1:
-            self.gaps.append(
-                "`cir.try` の catch 節の中は検証していない（例外が飛んだ時点の状態が"
-                "定まらないため）"
-            )
+
+        if entry is None or not self._try_can_throw(op.region(0)):
+            return states
+
+        # 例外が飛んできた経路。どこまで進んでいたかは分からないので、try の
+        # 本体が書き換える記憶域を未知に戻してから catch の中へ入る。
+        self.gaps.append(
+            "`cir.try` の catch 節は、例外がどの時点で飛んだかが分からないため、"
+            "try の本体が書き換える記憶域を未知に戻して検証している。"
+            "資源の持ち主は try に入る前のものを使っている"
+        )
+        for handler in handlers:
+            thrown = self._state_after_throw(entry, op.region(0))
+            states.extend(self.exec_ops(handler.ops, [thrown]))
         return states
+
+    def _try_can_throw(self, body: list[Op]) -> bool:
+        """その try の本体から例外が飛びうるか。
+
+        呼び出しも `throw` も無ければ、catch へ入る経路は無い。
+        """
+        found = False
+
+        def walk(ops: list[Op]) -> None:
+            nonlocal found
+            for op in ops:
+                if op.name in ("cir.call", "cir.throw"):
+                    found = True
+                    return
+                for region in op.regions:
+                    walk(region.ops)
+
+        walk(body)
+        return found
+
+    def _state_after_throw(self, state: State, body: list[Op]) -> State:
+        """例外が飛んできた時点の状態。本体が書き換える記憶域を未知に戻す。"""
+        stored, called = self._collect_assigned_cells(body, state)
+        thrown = state.fork()
+        for cell in self.with_members(stored | called):
+            info = self.cells.get(cell)
+            if info is None:
+                continue
+            try:
+                sort = self.bv_sort(info.elem_ty)
+            except UnsupportedConstruct:
+                sort = None
+            if sort is not None:
+                thrown.data[cell] = z3.Array(
+                    self.fresh(f"throw.{info.name}"), IDX, sort
+                )
+            thrown.init[cell] = z3.K(IDX, z3.BoolVal(True))
+            if cell in thrown.ptr_data:
+                thrown.ptr_data[cell] = {}
+        return thrown
 
     def op_cir_eh_terminate(self, op: Op, state: State):
         # 例外がここへ飛んでくれば std::terminate が呼ばれる。到達するかどうかは
@@ -5116,6 +5169,17 @@ class Verifier:
         return None
 
     def op_cir_begin_catch(self, op: Op, state: State):
+        # 捕まえた例外の印と、その中身を指すポインタ。中身は分からないので、
+        # 外から来た記憶域として置く。
+        for index, name in enumerate(op.results):
+            if index == 0:
+                state.vals[name] = Value(OpaqueType("!cir.catch_token"), Opaque())
+                continue
+            cell = self.new_cell(f"例外 {name}", IntType(False, 8), None, external=True)
+            self.alloc_state_cell(state, cell, initialized=True)
+            state.vals[name] = Value(
+                PtrType(IntType(False, 8)), Place(cell, _zero_offset())
+            )
         return None
 
     def op_cir_end_catch(self, op: Op, state: State):

@@ -1827,6 +1827,10 @@ def verify_function(
                     loc=obligation.loc,
                     assumptions=list(axioms or []),
                 )
+        elif found.obligation.loc != obligation.loc:
+            # 同じ問いがソースの別の場所から出ている。解き直す必要はないが、
+            # 答えを最初の場所のものとして出すと、もう一方が見えなくなる。
+            found = dataclasses.replace(found, obligation=obligation)
         results.append(found)
 
     # 同じ内容の義務をまとめて表示する。
@@ -1836,9 +1840,12 @@ def verify_function(
 
     print(f"  検証条件: {len(results)} 件（証明 {len(proved)} / 反例 {len(refuted)} / 不明 {len(unknown)}）")
 
-    shown: set[tuple[str, str]] = set()
+    # 同じ検証条件が複数の経路で破れることがある。種別と文面だけでまとめると、
+    # 同じ文面で場所の違うものが 1 つに潰れて、片方が見えなくなる。場所も鍵に
+    # 入れる。
+    shown: set[tuple[str, str, object]] = set()
     for r in refuted + unknown:
-        key = (r.obligation.kind, r.obligation.message)
+        key = (r.obligation.kind, r.obligation.message, r.obligation.loc)
         if key in shown:
             continue
         shown.add(key)

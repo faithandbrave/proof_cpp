@@ -19,3 +19,17 @@ fn unchecked_at (v : vector*) (i : size_t) -> int {
 fn checked_at (v : vector*) (i : size_t) -> int {
     throws { false }
 }
+
+-- どちらの経路でも 0 以上になる。catch の中を通る経路も確かめている。
+-- The result is non-negative on either path, the one through the catch
+-- included.
+fn recovered (o : optional) -> int {
+    throws  { false }
+    ensures { 0 ≤ result }
+}
+
+-- catch の中でも 0 で割りうる。
+-- The division by zero can happen inside the catch too.
+fn divide_in_catch (o : optional, d : int) -> int {
+    throws { false }
+}
