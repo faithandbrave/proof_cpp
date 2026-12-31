@@ -624,7 +624,12 @@ CASES = [
         "06-concurrency/unique_lock.cpp",
         "c++17",
         {
-            "only": ["deferred_then_locked", "locked_at_construction", "try_checked"],
+            "only": [
+                "deferred_then_locked",
+                "locked_at_construction",
+                "try_checked",
+                "try_to_lock_checked",
+            ],
             "check_all": True,
         },
         0,
@@ -645,6 +650,13 @@ CASES = [
         {"only": ["try_forgotten"], "check_all": True},
         1,
         ["資源の手放し忘れ"],
+    ),
+    (
+        "06-concurrency/unique_lock.cpp",
+        "c++17",
+        {"only": ["try_to_lock_unchecked"], "check_all": True},
+        1,
+        ["ロックを持たない共有データへのアクセス"],
     ),
     (
         "06-concurrency/unique_lock.cpp",

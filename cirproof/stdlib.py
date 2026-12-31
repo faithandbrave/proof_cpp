@@ -219,6 +219,12 @@ ENTRIES: list[StdEntry] = [
         "",
         "[共有]",
     ),
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*unique_lockI.*E(?:9owns_lock|cvb){_TAG}",
+        "std::unique_lock::owns_lock",
+        [("returns_pred", "locked this")],
+        "握っているかどうかを返す",
+    ),
     # unique_lock::release は所有を外すだけで、ロックは解放しない
     # （[thread.lock.unique.mod]）。解放したと記録すると、解放忘れを見逃す。
     _entry(
@@ -249,11 +255,11 @@ ENTRIES: list[StdEntry] = [
     _entry(
         r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*(?:lock_guard|unique_lock|scoped_lock)I.*C[12].*try_to_lock",
         "std::unique_lock（try_to_lock）",
-        [],
-        "",
-        "",
-        "",
-        "try_to_lock では取れたかどうかが分からないため、検証できない",
+        # 取れたかどうかは `owns_lock()` で分かる（[thread.lock.unique.cons]）。
+        # 片方に決めず、取れた道と取れなかった道の両方を作る。どちらの道かは
+        # `locked` の旗で覚えておき、`owns_lock()` がそれを返す。
+        [("owns", "arg1"), ("tries_acquire", "arg1")],
+        "取れたときだけ握る。owns_lock() を確かめてから触ること",
     ),
     _entry(
         r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*(?:lock_guard|scoped_lock)I.*C[12]",

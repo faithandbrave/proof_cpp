@@ -477,11 +477,28 @@ class StdlibTest(unittest.TestCase):
         self.assertIn("defer_lock", deferred.name)
         self.assertEqual([k for k, _ in deferred.clauses], ["owns"])
 
-    def test_unsupported_is_refused(self) -> None:
-        reason = stdlib.unsupported_reason(
+    def test_try_to_lock_takes_both_paths(self) -> None:
+        """try_to_lock での構築を、取れた道と取れなかった道の両方として扱うこと。
+
+        取れたかどうかは `owns_lock()` で分かる。片方に決めると、取れていないのに
+        共有データを触る形を見逃すか、取れているのに触れないと言うことになる。
+        """
+        symbol = (
             "_ZNSt3__111unique_lockINS_5mutexEEC1B11n240000qe17ERS1_NS_12try_to_lock_tE"
         )
+        self.assertIsNone(stdlib.unsupported_reason(symbol), "打ち切らずに扱う")
+        spec = stdlib.lookup(symbol)
+        self.assertIsNotNone(spec)
+        self.assertEqual([c.source for c in spec.of_kind("tries_acquire")], ["arg1"])
+        self.assertEqual([c.source for c in spec.of_kind("owns")], ["arg1"])
+
+    def test_unsupported_is_still_refused_where_it_must_be(self) -> None:
+        """まだ扱えないものは、黙って通さずに打ち切ること。"""
+        reason = stdlib.unsupported_reason(
+            "_ZNSt3__111unique_lockINS_5mutexEE7releaseB11n240000qe17Ev"
+        )
         self.assertIsNotNone(reason)
+        self.assertIn("release", reason)
 
 
 class SpecTest(unittest.TestCase):

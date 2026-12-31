@@ -64,3 +64,24 @@ void try_forgotten() noexcept
     if (m.try_lock()) {
     }
 }
+
+// try_to_lock も、取れたかどうかが構築のあとに分かる。`owns_lock()` を確かめて
+// から触る形だけが通る。
+// With `try_to_lock` too, whether it was taken is known after construction. Only
+// checking `owns_lock()` before touching the data goes through.
+void try_to_lock_checked()
+{
+    std::unique_lock<std::mutex> lk(m, std::try_to_lock);
+    if (lk.owns_lock()) {
+        shared_counter = 1;
+    }
+}
+
+// 確かめずに触っている。取れていなければロックなしのアクセスになる。
+// Touched without checking: on the path where it was not taken, this is an
+// access with no lock held.
+void try_to_lock_unchecked()
+{
+    std::unique_lock<std::mutex> lk(m, std::try_to_lock);
+    shared_counter = 1;
+}

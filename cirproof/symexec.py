@@ -6794,6 +6794,28 @@ class Verifier:
             missed.vals[op.results[0]] = Value(result.ty, z3.BoolVal(False))
             return [taken, missed]
 
+        # 戻り値を持たない形（`unique_lock` を try_to_lock で構築する）。取れた
+        # かどうかは `owns_lock()` で分かるので、旗に残しておく。
+        if tries and args and isinstance(args[0].expr, Place):
+            taken = state
+            missed = state.fork()
+            guard = args[0].expr.cell
+            for clause in tries:
+                try:
+                    target = self._resource_target(clause, args, bindings, result)
+                except UnsupportedConstruct:
+                    target = None
+                if target is None:
+                    continue
+                if target not in taken.held:
+                    taken.held[target] = f"lock{clause.qualifier}"
+                    self.lock_summary.add(self.lock_decls.get(target, target))
+            taken.flags[(guard, "locked")] = z3.BoolVal(True)
+            missed.flags[(guard, "locked")] = z3.BoolVal(False)
+            # 取れなかった道では、このガードは何も握っていない。
+            missed.owns.pop(guard, None)
+            return [taken, missed]
+
         # 失敗して null を返しうる関数（malloc、fopen など）。呼び出し元が
         # 戻り値を確かめているかどうかを見るため、null のパスも作る。
         if (
