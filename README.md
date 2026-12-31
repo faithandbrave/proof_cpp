@@ -705,6 +705,38 @@ Phrasing it as "the digit sum never exceeds the number itself" is what lets the 
 
 `no_progress`, which forgets to reduce its argument, fails the decrease; `even_only`, which reduces by two, steps over zero and fails the lower bound.
 
+## Access through a type the object does not have
+
+Reading or writing an object through a type unrelated to its dynamic type is
+undefined behaviour ([basic.lval]/11). Optimisations assume this rule, so the
+usual way it surfaces is code that appears to work and breaks when optimised.
+
+```cpp
+int read_as_int(float f)
+{
+    return *reinterpret_cast<int*>(&f);
+}
+```
+
+```
+  [counterexample] undefined behaviour: access through another type
+         `f` is an object of `!cir.float`, read as `!s32i` ([basic.lval]/11)
+```
+
+What is allowed is the type of the object itself, the same type differing only in
+signedness, and access as `char`, `unsigned char` or `std::byte`. Viewing an
+object as bytes is allowed by the standard and is let through, but the value
+read is not followed, and a note says so.
+
+Access to an object placed in a byte array is let through. What is built with
+placement new lands there, and reporting it would hold correct code at fault.
+Because it leans that way, a shape that really is undefined behaviour — writing
+an `int` into `char buf[4]` — is missed.
+
+To copy the bits, use `memcpy`: that is a copy and not a reinterpretation, so
+nothing happens. The whole of it is in
+[`examples/46-aliasing/`](examples/46-aliasing/).
+
 ## A member the constructor forgot to initialise
 
 A call to a constructor is replaced by its contract, as any call is. That alone
@@ -1986,6 +2018,12 @@ Their comments are written in both Japanese and English.
 |---------|---------|--------|
 | [`generic.cpp`](examples/36-template/generic.cpp) | A function template and a class template | One contract for `twice` covers the int and the long instantiation. An explicit instantiation verifies the whole API of `Ring<int, 4>`. Pushing without checking goes out of range on the fifth one |
 
+### 46-aliasing
+
+| Example | What it covers | What happens |
+|---|---|---|
+| [`punning.cpp`](examples/46-aliasing/punning.cpp) | [basic.lval]/11 | Reading or writing an object that is a `float` as an `int` is refuted. Access through the same type differing only in signedness, and copying the bits with `memcpy`, go through |
+
 ### 45-ctor
 
 | Example | What it covers | What happens |
@@ -2134,7 +2172,7 @@ Not impossible in principle, but outside this design, which symbolically execute
 ### What is merely unimplemented
 
 - A pointer to member function that points at a virtual function (it walks the virtual table from `this` as raw bytes)
-- A write through a type read as another (`reinterpret_cast` and then a store)
+- What is seen when an object is viewed as bytes (the access itself is let through as allowed; the value read is not followed)
 - What happens after a throw (the path is read up to the `throw` and stops there)
 - Destructor bodies (the calls are followed; what is inside is not verified)
 - `long double` (only `float` and `double`)

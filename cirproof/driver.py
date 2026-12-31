@@ -645,6 +645,7 @@ KIND_LABEL = {
     "shift-negative": "未定義動作: 負値の左シフト",
     "shift-overflow": "未定義動作: 左シフトの桁あふれ",
     "uninitialized-read": "未定義動作: 不定値の読み出し",
+    "strict-aliasing": "未定義動作: 型を読み替えたアクセス",
     "inactive-union-member": "未定義動作: 活性でない共用体メンバの読み出し",
     "const-write": "未定義動作: const オブジェクトへの書き込み",
     "erroneous-read": "エラー性動作: 不定値の読み出し (C++26)",

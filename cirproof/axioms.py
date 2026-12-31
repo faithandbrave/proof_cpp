@@ -113,6 +113,17 @@ LANGUAGE_AXIOMS: tuple[Axiom, ...] = (
         ("uninitialized-read", "erroneous-read"),
     ),
     Axiom(
+        "strict-aliasing",
+        "[basic.lval]/11",
+        "オブジェクトの値には、その動的な型、符号だけ違う同じ型、そして "
+        "char / unsigned char / std::byte のいずれかを通してしか触れられない。"
+        "それ以外の型で読み書きすると、動作は未定義である。",
+        "The value of an object may be accessed only through its dynamic type, the"
+        " same type differing in signedness, or char, unsigned char or std::byte;"
+        " reading or writing it through any other type has undefined behaviour.",
+        ("strict-aliasing",),
+    ),
+    Axiom(
         "inactive-union-member",
         "[class.union]/2",
         "共用体のうち、いちどに値を持つのは 1 つのメンバだけである。活性でない"

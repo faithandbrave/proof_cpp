@@ -858,6 +858,35 @@ class ConstructorMemberTest(unittest.TestCase):
         self.assertEqual(symexec.Verifier._member_reads(v, _Callee()), {"b_"})
 
 
+class TypePunningTest(unittest.TestCase):
+    """その型で読み書きしてよい記憶域かの判定。"""
+
+    def check(self, declared: str, access: str) -> bool:
+        return symexec.Verifier._compatible_access(
+            None, parse_type(declared), parse_type(access)
+        )
+
+    def test_the_type_of_the_object_itself_is_allowed(self) -> None:
+        self.assertTrue(self.check("!cir.int<s, 32>", "!cir.int<s, 32>"))
+
+    def test_the_same_type_differing_in_signedness_is_allowed(self) -> None:
+        self.assertTrue(self.check("!cir.int<s, 32>", "!cir.int<u, 32>"))
+
+    def test_a_byte_is_allowed(self) -> None:
+        self.assertTrue(self.check("!cir.float", "!cir.int<u, 8>"))
+
+    def test_an_unrelated_scalar_is_not(self) -> None:
+        self.assertFalse(self.check("!cir.float", "!cir.int<s, 32>"))
+        self.assertFalse(self.check("!cir.int<s, 32>", "!cir.double"))
+        # 幅の違う整数も別の型である。
+        self.assertFalse(self.check("!cir.int<s, 32>", "!cir.int<s, 64>"))
+
+    def test_a_byte_array_is_left_alone(self) -> None:
+        # バイト列に置いたオブジェクトは、placement new で組み立てたものが
+        # ここに入るので、報告しない側へ倒してある。
+        self.assertTrue(self.check("!cir.int<u, 8>", "!cir.int<s, 32>"))
+
+
 def _module_with(symbol: str) -> object:
     class _Module:
         funcs = {symbol: object()}

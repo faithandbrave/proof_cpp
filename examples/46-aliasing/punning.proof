@@ -1,0 +1,14 @@
+-- 契約は要らない。型を読み替えたアクセスは、契約の有無に関わらず検査される。
+-- No contract is needed: access through the wrong type is checked whether or
+-- not a contract is written.
+fn punned_write (f : float) -> int {
+}
+
+fn read_as_int (f : float) -> int {
+}
+
+fn as_signed (u : unsigned int) -> int {
+}
+
+fn by_memcpy (f : float) -> int {
+}

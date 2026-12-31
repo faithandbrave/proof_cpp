@@ -1337,6 +1337,20 @@ CASES = [
             "未初期化の `p.b_` を `Pair::sum` が読み出している",
         ],
     ),
+    (
+        "46-aliasing/punning.cpp",
+        "c++17",
+        {"only": ["as_signed", "by_memcpy"]},
+        0,
+        [],
+    ),
+    (
+        "46-aliasing/punning.cpp",
+        "c++17",
+        {"only": ["punned_write", "read_as_int"]},
+        1,
+        ["型を読み替えたアクセス", "[basic.lval]/11"],
+    ),
 ]
 
 

@@ -2322,6 +2322,27 @@ class Verifier:
             return None
         self.check_bounds(state, place, op)
 
+        # 型を読み替えた書き込み。何が入ったかは分からないので、その記憶域に
+        # ついて知っていたことを捨てる。
+        if not isinstance(value.expr, (Place, FunctionRef, ConstRecord, Opaque)):
+            declared = (
+                self.cells[place.cell].elem_ty
+                if not place.is_null and place.cell in self.cells
+                else None
+            )
+            if not self._check_type_punning(state, place, value.ty, op, "書き込んでいる"):
+                self.reset_storage(state, Place(place.cell, _zero_offset()))
+                return None
+            if not self._same_access(declared, value.ty):
+                # 許されるが、中身を追えない書き込み。
+                self.gaps.append(
+                    f"`{self.cells[place.cell].name}`（`{declared}`）へ "
+                    f"`{value.ty}` として書き込んでいる。規格上は許されるが、"
+                    "書いたあとの中身は追っていない"
+                )
+                self.reset_storage(state, Place(place.cell, _zero_offset()))
+                return None
+
         # 値で返ってきたイテレータが、変数に入るところで由来を移す。
         tag = state.pending_derive.pop(op.operands[0], None)
         if tag is not None and not place.is_null:
@@ -2503,6 +2524,25 @@ class Verifier:
         cell = self.cells[place.cell]
         self.check_bounds(state, place, op)
 
+        # 型を読み替えた読み出し。読めたことにすると、以後の計算が別の型の値を
+        # 持ち回ることになるので、未知の値を置いて先へ進む。
+        m = re.search(r",\s*(\S+)\s*$", op.header.strip())
+        access = self.ty(m.group(1)) if m is not None else None
+        if access is not None and not self._check_type_punning(
+            state, place, access, op, "読み出している"
+        ):
+            self._put_unknown(op, state)
+            return None
+        if access is not None and not self._same_access(cell.elem_ty, access):
+            # 許されるが、中身を追えないアクセス。バイトとしての読み出しが
+            # これにあたる（`unsigned char` で覗く形）。値は未知として進む。
+            self.gaps.append(
+                f"`{cell.name}`（`{cell.elem_ty}`）を `{access}` として読み出して"
+                "いる。規格上は許されるが、読めた値までは追っていない"
+            )
+            self._put_unknown(op, state)
+            return None
+
         ty = cell.elem_ty
         key = self._offset_key(place.offset)
         if key == 0 and place.cell in state.const_record:
@@ -2566,6 +2606,69 @@ class Verifier:
             loaded = Value(ty, place)
         state.vals[op.results[0]] = loaded
         return None
+
+    def _compatible_access(self, declared: Type | None, access: Type | None) -> bool:
+        """その型で読み書きしてよい記憶域か（[basic.lval]/11）。
+
+        オブジェクトの動的な型、符号だけ違う同じ型、そしてバイトとしての
+        アクセスは許される。それ以外の型で読み書きすれば未定義動作になる。
+
+        バイト列（`char` の配列）に置いたオブジェクトへのアクセスは許す側に
+        倒してある。placement new で組み立てたものがここに入るので、報告すると
+        正しいコードを咎めることになる。
+        """
+        if declared is None or access is None:
+            return True
+        if str(declared) == str(access):
+            return True
+        scalar = (IntType, FloatType, BoolType)
+        if not isinstance(declared, scalar) or not isinstance(access, scalar):
+            # クラス・配列・ポインタは別の機構で追っている。
+            return True
+        for ty in (declared, access):
+            if isinstance(ty, BoolType) or (
+                isinstance(ty, IntType) and ty.width == 8
+            ):
+                # char / unsigned char / std::byte としての読み書きと、バイト列
+                # に置いたオブジェクトへの読み書き。
+                return True
+        if isinstance(declared, IntType) and isinstance(access, IntType):
+            # 符号だけ違う同じ幅の整数。
+            return declared.width == access.width
+        return False
+
+    @staticmethod
+    def _same_access(declared: Type | None, access: Type | None) -> bool:
+        """同じ型としてのアクセスか。中身を追えるかどうかの判断に使う。"""
+        if declared is None or access is None:
+            return True
+        if str(declared) == str(access):
+            return True
+        # 符号だけ違う同じ幅の整数は、ビットベクタとして同じものである。
+        return (
+            isinstance(declared, IntType)
+            and isinstance(access, IntType)
+            and declared.width == access.width
+        )
+
+    def _check_type_punning(
+        self, state: State, place: Place, access: Type | None, op: Op, what: str
+    ) -> bool:
+        """型を読み替えたアクセスでないか。続行してよければ True。"""
+        if place.is_null or place.cell not in self.cells:
+            return True
+        declared = self.cells[place.cell].elem_ty
+        if self._compatible_access(declared, access):
+            return True
+        self.require(
+            state,
+            z3.BoolVal(False),
+            "strict-aliasing",
+            f"`{self.cells[place.cell].name}` は `{declared}` のオブジェクトだが、"
+            f"`{access}` として{what}（[basic.lval]/11）",
+            op.header.strip(),
+        )
+        return False
 
     def _uninitialized_kind(self, cell: Cell | None = None) -> str:
         """不定値の読み出しをどう呼ぶか。
