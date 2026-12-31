@@ -1473,8 +1473,38 @@ def infer_effect_specs(
             if not clauses:
                 continue
             existing = specs.get(symbol)
-            before = {(c.kind, c.source) for c in existing.clauses} if existing else set()
-            fresh = [c for c in clauses if (c.kind, c.source) not in before]
+
+            # 仮引数の名前を位置に直す。人は `frees { p }` と書き、本体から
+            # 読み取った効果は `frees arg0` と言う。同じものを指しているので、
+            # 揃えてから比べないと重複を見逃す。
+            positions = {
+                name: f"arg{index}"
+                for index, name in enumerate(
+                    (existing.param_names if existing else []) or []
+                )
+                if name
+            }
+
+            def _target(clause: spec_mod.Clause) -> str:
+                expr = clause.expr
+                name = expr.name if isinstance(expr, spec_mod.Ref) else clause.source
+                return positions.get(name, name)
+
+            # 同じ対象への同じ効果を二重に持たせない。人が `frees { p }` と
+            # 書いた関数の本体からも「p を解放する」を読み取るので、両方を
+            # 持たせると呼び出し側で二重解放になる。節の字面で重複を見ると、
+            # 書き方が違うだけで別物として通ってしまう。
+            before: set[tuple[str, str]] = set()
+            if existing is not None:
+                for c in existing.clauses:
+                    before.add((c.kind, c.source))
+                    before.add((c.kind, _target(c)))
+            fresh = [
+                c
+                for c in clauses
+                if (c.kind, c.source) not in before
+                and (c.kind, _target(c)) not in before
+            ]
             if not fresh:
                 continue
             if existing is not None:

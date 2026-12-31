@@ -1,0 +1,54 @@
+-- 戻り値として確保したものを渡す。`may_return_null` は、null を返しうることを
+-- 呼び出し側に伝える。
+-- Hands over what it allocated as the return value. `may_return_null` tells the
+-- caller that null may come back.
+fn make () -> int* {
+    allocates       { result }
+    may_return_null { result }
+    throws          { false }
+}
+
+-- 宣言しなくても、戻り値として渡すぶんには漏れにならない。
+-- Without the declaration it is still not a leak, being handed over as the
+-- return value.
+fn make_undeclared () -> int* {
+    throws { false }
+}
+
+-- 受け取ったものを解放する。どう確保されたかは、この関数だけを見ても分からない。
+-- 分からないことは、食い違っているとは言わずに「確かめていない」と報告する。
+-- 以前はここで「[単体] として確保されたが [単体] として解放している」という、
+-- 同じ種別を並べた反例が出ていた。
+-- Releases what it was given. How it was allocated cannot be seen from this
+-- function alone, and what is not known is reported as not checked rather than
+-- as a mismatch. This used to produce a counterexample reading "allocated as
+-- [single] but released as [single]", the same kind on both sides.
+fn dispose (p : int*) {
+    frees  { p }
+    throws { false }
+}
+
+-- 自分のなかで釣り合う。
+-- It balances within itself.
+fn round_trip () -> int {
+    throws { false }
+}
+
+-- 確かめずに使う。反例が出る。
+-- Used unchecked: a counterexample comes out.
+fn unchecked () -> int {
+    throws { false }
+}
+
+-- 確保する関数と解放する関数を順に呼ぶ。釣り合う。
+-- The allocating and the releasing function are called in turn, and it
+-- balances.
+fn through_dispose () {
+    throws { false }
+}
+
+-- 渡さずに捨てる。反例が出る。
+-- Dropped without handing it over: a counterexample.
+fn drops_it () {
+    throws { false }
+}

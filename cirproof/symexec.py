@@ -5994,13 +5994,14 @@ class Verifier:
                     op.header.strip(),
                 )
                 continue
+            got = kind[len("memory") :]
             if (
                 clause.qualifier
+                and got
                 and kind != f"memory{clause.qualifier}"
                 and target not in self._assumed_resources
             ):
                 # new[] を delete で、あるいはその逆で解放している。
-                got = kind[len("memory") :] or "[単体]"
                 self.require(
                     state,
                     z3.BoolVal(False),
@@ -6009,6 +6010,24 @@ class Verifier:
                     f"{clause.qualifier or '[単体]'} として解放している",
                     op.header.strip(),
                 )
+            elif (
+                clause.qualifier
+                and not got
+                and target not in self._assumed_resources
+            ):
+                # どう確保されたかが分からない記憶域。引数で渡されたものが
+                # これにあたる。種別が分からないだけなので、食い違っていると
+                # は言えない。言ってしまうと、受け取ったものを解放するだけの
+                # 関数（`dispose(p) { delete p; }`）が、どう書いても証明でき
+                # なくなる。しかも報告は「[単体] として確保されたが [単体] と
+                # して解放している」と、同じ種別を並べて見せていた。
+                note = (
+                    f"`{target}` がどう確保されたかは分からないので、"
+                    f"{clause.qualifier} として解放してよいかどうかを"
+                    "確かめていない"
+                )
+                if note not in self.gaps:
+                    self.gaps.append(note)
             del state.held[target]
             if place is not None and not place.is_null:
                 # 解放したので、以降この記憶域に触るのは未定義動作。

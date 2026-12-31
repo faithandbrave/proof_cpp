@@ -327,6 +327,35 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # 確保と解放の節を人が書いた契約で使う。
+    (
+        "70-clause/memory.cpp",
+        "c++17",
+        {"only": ["make", "make_undeclared", "round_trip", "through_dispose"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "70-clause/memory.cpp",
+        "c++17",
+        {"only": ["dispose"]},
+        1,
+        ["どう確保されたかは分からない"],
+    ),
+    (
+        "70-clause/memory.cpp",
+        "c++17",
+        {"only": ["unchecked"]},
+        1,
+        ["null"],
+    ),
+    (
+        "70-clause/memory.cpp",
+        "c++17",
+        {"only": ["drops_it"]},
+        1,
+        ["解放忘れ"],
+    ),
     # 資源の節を人が書いた契約で使う。引数の名前で書けることを見張る。
     (
         "70-clause/resource.cpp",
