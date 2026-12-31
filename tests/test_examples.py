@@ -268,10 +268,18 @@ CASES = [
                 "in_set",
                 "by_try_emplace",
                 "by_count",
+                "by_find",
             ]
         },
         0,
         ["証明できた"],
+    ),
+    (
+        "49-assoc/lookup.cpp",
+        "c++23",
+        {"only": ["unchecked_find"]},
+        1,
+        ["呼び出し先の事前条件"],
     ),
     (
         "49-assoc/lookup.cpp",

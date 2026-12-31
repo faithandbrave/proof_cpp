@@ -102,3 +102,24 @@ int by_count(const std::map<int, int>& m, int k) noexcept
     }
     return 0;
 }
+
+// `find` で引いたイテレータは、鍵を持っていなければ終端である。終端を参照外し
+// すると未定義動作なので、`it != m.end()` で守る必要がある。守らない形と、逆の
+// 枝で参照外しする形は、どちらも反例が出る。
+// An iterator from `find` is the end when the key is not held. Dereferencing the
+// end is undefined, so it has to be guarded with `it != m.end()`. Leaving it
+// unguarded, and dereferencing on the other branch, are both refuted.
+int by_find(const std::map<int, int>& m, int k) noexcept
+{
+    auto it = m.find(k);
+    if (it != m.end()) {
+        return it->second;
+    }
+    return 0;
+}
+
+int unchecked_find(const std::map<int, int>& m, int k) noexcept
+{
+    auto it = m.find(k);
+    return it->second;          // 終端かもしれない / may be the end
+}

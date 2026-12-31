@@ -627,6 +627,18 @@ ENTRIES: list[StdEntry] = [
         "map の要素",
     ),
     # find は見つからなければ end() を返す。参照外しの前に end() と比べること。
+    # 鍵が整数なら、`find` が終端を返すのは「その鍵を持っていないとき」である。
+    # これで `if (it != m.end())` で守った形が通り、守らない形が捕まる。
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*(?:map|set|unordered_map|unordered_set)I{_INT_KEY}.*E4find{_TAG}",
+        "std::map::find（整数の鍵）",
+        [
+            ("sets_result_pred", "past_end ≡ ¬ contains this arg1"),
+            ("derives", "this"),
+        ],
+        "見つからなければ end() を返す。鍵を持っているかから、終端かどうかが決まる",
+        "map の要素",
+    ),
     _entry(
         rf"^_ZN{_CV}{_NS}\d*(?:map|set|multimap|multiset|unordered_map|unordered_set)I.*E"
         rf"(?:4find|11lower_bound|11upper_bound|8contains|5count){_TAG}",
@@ -814,6 +826,29 @@ ENTRIES: list[StdEntry] = [
         [("requires", "¬ engaged this")],
         "値を持っているときに呼ぶと未定義動作（例外は投げない）",
     ),
+    # --- イテレータどうしの比較 ----------------------------------------------
+    # 同じ列の終端イテレータは互いに等しい（[iterator.requirements.general]）。
+    # これだけ言っておけば、`it != m.end()` が真の枝では `it` が終端でないことが
+    # 出る。「違えば終端でない」と言うと嘘になる（終端でない 2 点も違うため）
+    # ので、この向きでしか言わない。
+    _entry(
+        rf"^_ZN{_NS}eq{_TAG}.*(?:__tree|__map|__hash_map|__wrap)_",
+        "イテレータの operator==",
+        [
+            ("ensures", "(past_end arg0 × past_end arg1) → result"),
+            ("ensures", "result → (past_end arg0 ≡ past_end arg1)"),
+        ],
+        "同じ列の終端イテレータどうしは等しく、等しいなら終端かどうかも一致する",
+    ),
+    _entry(
+        rf"^_ZN{_NS}ne{_TAG}.*(?:__tree|__map|__hash_map|__wrap)_",
+        "イテレータの operator!=",
+        [
+            ("ensures", "(past_end arg0 × past_end arg1) → ¬ result"),
+            ("ensures", "¬ result → (past_end arg0 ≡ past_end arg1)"),
+        ],
+        "同じ列の終端イテレータどうしは等しいので、違えばどちらかは終端でない",
+    ),
     # --- イテレータの対を取るアルゴリズム ------------------------------------
     # `[first, last)` は範囲でなければならない（[algorithms.requirements]/1）。
     # 別々の列から取った対や、先頭と末尾を逆に渡した形は範囲にならない。
@@ -930,7 +965,8 @@ ENTRIES: list[StdEntry] = [
     # ([iterator.requirements.general]/8). Rather than track the position, mark
     # what came from the end and look at the mark where it is dereferenced.
     _entry(
-        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|basic_string|basic_string_view|span|deque)I.*E(?:3end|4cend|4rend|5crend)",
+        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|basic_string|basic_string_view|span|deque"
+        r"|map|set|unordered_map|unordered_set|list|forward_list)I.*E(?:3end|4cend|4rend|5crend)",
         "std::vector::end",
         [("derives", "this"), ("sets_result", "past_end")],
         "終端のイテレータは要素を指していない。参照外しは未定義動作",
@@ -946,7 +982,10 @@ ENTRIES: list[StdEntry] = [
         # `__normal_iterator` でラップする。どちらも中身は生ポインタだが、
         # 演算子を通るので、契約が無いと参照外しが検査の網から外れる。
         # `de` が operator*、`pt` が operator->、`ix` が operator[]。
-        rf"^_ZNK?(?:{_NS}|9__gnu_cxx)\d*(?:__wrap_iter|__normal_iterator)I.*E"
+        rf"^_ZNK?(?:{_NS}|9__gnu_cxx)\d*(?:__wrap_iter|__normal_iterator"
+        rf"|__map_iterator|__map_const_iterator|__tree_iterator|__tree_const_iterator"
+        rf"|__hash_map_iterator|__hash_map_const_iterator"
+        rf"|_Rb_tree_iterator|_Rb_tree_const_iterator)I.*E"
         rf"(?:de|pt|ix){_TAG}[Ev]",
         "イテレータの参照外し (operator* / operator-> / operator[])",
         [("requires", "¬ past_end this"), ("derives", "this")],

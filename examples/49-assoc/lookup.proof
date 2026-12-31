@@ -41,3 +41,13 @@ fn by_try_emplace (m : map*, k : int) -> int {
 fn by_count (m : const map&, k : int) -> int {
     throws { false }
 }
+
+fn by_find (m : const map&, k : int) -> int {
+    throws { false }
+}
+
+-- 守らずに参照外ししている。反例が出る。
+-- Dereferenced without a guard. A counterexample is expected.
+fn unchecked_find (m : const map&, k : int) -> int {
+    throws { false }
+}

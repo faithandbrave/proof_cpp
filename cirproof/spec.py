@@ -448,6 +448,8 @@ _CLAUSE_KINDS = (
     "removes",
     # 先頭と末尾のイテレータが、同じ列の正しい並びであること。
     "same_range",
+    # 戻り値の旗を、条件そのものとして置く。
+    "sets_result_pred",
 )
 
 

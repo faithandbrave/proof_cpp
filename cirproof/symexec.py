@@ -381,7 +381,9 @@ class State:
     # 値で返ってきたオブジェクトに立てる旗。SSA 名 -> [(旗の名前, 真偽)]。
     # `make_unique` のようにオブジェクトを値で返す関数は、戻り値に場所がない。
     # 書き込まれる先に移すまで控えておく。
-    pending_flags: dict[str, list[tuple[str, bool]]] = field(default_factory=dict)
+    # 真偽値のほか、条件そのもの（Z3 の式）も置ける。`find` の結果が終端かは
+    # 「その鍵を持っていないこと」なので、立てるか下ろすかでは言えない。
+    pending_flags: dict[str, list[tuple[str, object]]] = field(default_factory=dict)
     # このパスで中身を書き換えた記憶域。呼び出し側が「この関数は何も書かない」
     # と見なせるかの判断に使う。
     touched: set[int] = field(default_factory=set)
@@ -2580,7 +2582,9 @@ class Verifier:
         # 値で返ってきたオブジェクトの旗も、入れ物に移す。
         for flag, truth in state.pending_flags.pop(op.operands[0], []):
             if not place.is_null:
-                state.flags[(place.cell, flag)] = z3.BoolVal(truth)
+                state.flags[(place.cell, flag)] = (
+                    truth if isinstance(truth, z3.BoolRef) else z3.BoolVal(bool(truth))
+                )
 
         if isinstance(value.expr, ConstRecord):
             # 定数の集成体を書き込む。中身をそのまま覚えておく。
@@ -5310,6 +5314,27 @@ class Verifier:
                 state.pending_flags.setdefault(op.results[0], []).append(
                     (clause.expr.name, value)
                 )
+
+        # 戻り値の旗を、条件そのものとして置く。`m.find(k)` が終端を返すのは
+        # 「その鍵を持っていないとき」であり、立てるか下ろすかでは言えない。
+        for clause in callee_spec.of_kind("sets_result_pred"):
+            expr = clause.expr
+            if not (
+                isinstance(expr, spec_mod.Binary)
+                and expr.op == "≡"
+                and isinstance(expr.lhs, spec_mod.Ref)
+                and op.results
+            ):
+                continue
+            try:
+                condition = self.eval_spec(
+                    expr.rhs, state, result, bindings=bindings, local_scope=False
+                )
+            except UnsupportedConstruct:
+                continue
+            state.pending_flags.setdefault(op.results[0], []).append(
+                (expr.lhs.name, self._to_bool(condition))
+            )
 
         # オブジェクトの状態を書き換える（std::optional が値を持つかなど）。
         for kind, value in (("sets", True), ("clears", False)):
