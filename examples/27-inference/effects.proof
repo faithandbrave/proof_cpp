@@ -22,3 +22,13 @@ fn append (v : vector<int>&) (x : int) -> void {
 fn taken_after (v : vector<int>&) -> int {
     requires { 0 < size v }
 }
+
+-- 渡したオブジェクトは初期化されたものとして扱う。
+-- The object handed over is taken to have been initialised.
+fn after_fill () -> int {
+}
+
+-- 渡していないオブジェクトは未初期化のまま。
+-- The object that was not handed over stays uninitialised.
+fn beside_fill () -> int {
+}

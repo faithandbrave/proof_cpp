@@ -1891,6 +1891,7 @@ The following are assumptions, not things that are proved.
 | The verifier itself | That there is no error in it. Unlike Rattle or CompCert, the verifier is not itself an object of proof |
 | Contracts on functions without a body | They are assumed rather than verified, and the report names them as where trust is placed |
 | Pointers held in a member | Taken to point at valid storage. A pointer parameter is also examined for null, but there is as yet no way to state a type invariant over a member |
+| That a function without a contract initialised what it was given | An object handed to such a call is taken to have been initialised by it. This is the choice that keeps the out-parameter idiom (`fill(&p)`) from being held at fault, and it misses the case where nothing was in fact initialised. An object that was not handed over stays uninitialised, and that is caught |
 
 ### What needs a different model
 

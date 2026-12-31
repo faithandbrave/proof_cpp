@@ -1061,9 +1061,21 @@ CASES = [
     (
         "27-inference/effects.cpp",
         "c++17",
-        {"only": ["taken_after", "read_after_always"], "check_all": True},
+        {
+            "only": ["taken_after", "read_after_always", "after_fill"],
+            "check_all": True,
+        },
         0,
         ["証明できた"],
+    ),
+    # 渡していないオブジェクトは未初期化のまま。渡したほうは初期化されたものと
+    # して扱う（README の「信頼の置きどころ」に挙げてある選択）。
+    (
+        "27-inference/effects.cpp",
+        "c++17",
+        {"only": ["beside_fill"], "check_all": True},
+        1,
+        ["未初期化の `q.a_` を読み出している"],
     ),
     (
         "27-inference/effects.cpp",

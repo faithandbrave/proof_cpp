@@ -97,3 +97,31 @@ int read_after_always(std::optional<int>& o)
     always_set(o);
     return *o;
 }
+
+// 契約も本体も無い関数に渡したオブジェクトは、呼び出し先が初期化したものとして
+// 扱う。出力引数に渡す書き方を咎めないための選択で、本当に初期化しなかった
+// 場合は見落とす（README の「信頼の置きどころ」に挙げてある）。渡していない
+// オブジェクトは未初期化のままなので、そちらは捕まる。
+// An object handed to a call with neither a contract nor a body is taken to have
+// been initialised by it. That is the choice which keeps the out-parameter idiom
+// from being held at fault, and it misses the case where nothing was in fact
+// initialised (it is listed under "where trust is placed" in the README). An
+// object that was not handed over stays uninitialised, and that is caught.
+struct Pair { int a_; int b_; };
+
+void fill(Pair* p);
+
+int after_fill()
+{
+    Pair p;
+    fill(&p);
+    return p.a_;         // fill が初期化したものとして扱う
+}
+
+int beside_fill()
+{
+    Pair p;
+    Pair q;
+    fill(&p);
+    return q.a_;         // q は誰も触っていないので反例
+}
