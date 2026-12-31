@@ -324,6 +324,22 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # ビルドに組み込む例。どのテストからも参照されておらず、壊れても気づけな
+    # かった。CMake は回さず、同じソースと契約が通ることだけを見る。
+    (
+        "cmake-project/src/buffer.cpp",
+        "c++17",
+        {"extra_args": ["-Iexamples/cmake-project/include"]},
+        0,
+        ["全正当性"],
+    ),
+    (
+        "cmake-project/src/clamp.cpp",
+        "c++17",
+        {"extra_args": ["-Iexamples/cmake-project/include"]},
+        0,
+        ["証明できた"],
+    ),
     # const オブジェクトへの書き込み。グローバルも局所も捕まること。
     (
         "61-const/write.cpp",
