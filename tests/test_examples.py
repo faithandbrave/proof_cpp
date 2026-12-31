@@ -205,7 +205,7 @@ CASES = [
     ("02-loop/sum_to.cpp", "c++17", {}, 0, ["ループ不変条件（保存）", "証明できた"]),
     ("05-contract/contract_in_source.cpp", "c++17", {}, 0, ["ソース内の契約", "証明できた"]),
     # 左シフトは C++17 では未定義動作、C++20 以降は定義された動作。
-    ("53-reference/swap.cpp", "c++23", {"only": ["swap_two", "size_of"]}, 0, ["証明できた"]),
+    ("53-reference/swap.cpp", "c++23", {"only": ["swap_two", "size_of", "pick"]}, 0, ["証明できた"]),
     ("53-reference/swap.cpp", "c++23", {"only": ["swap_broken"]}, 1, ["事後条件"]),
     # 空振りしやすい書き方。どれも反例が出なければならない。通ってしまったら、
     # その契約は何も言っていない。

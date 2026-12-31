@@ -7831,6 +7831,11 @@ class Verifier:
         if name in self._result_names:
             if retval is None:
                 raise UnsupportedConstruct("`result` は事後条件でのみ使える")
+            if isinstance(retval.expr, Place):
+                # 参照やポインタを返す関数では、`result` は場所である。数に
+                # 直してしまうと `*result` と書けず、返した先の値について何も
+                # 言えなくなる。ほかの名前と同じ扱いにする。
+                return retval
             return self._value_to_bv(retval)
         if name in ("true", "false"):
             return z3.BoolVal(name == "true")

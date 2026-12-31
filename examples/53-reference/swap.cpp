@@ -37,3 +37,13 @@ std::size_t size_of(const std::vector<int>& v) noexcept
 {
     return v.size();
 }
+
+// 参照を返す関数の事後条件。`result` は場所なので、返した先の値は `*result` で
+// 指す。数に直してしまうと、返した先について何も言えない。
+// A postcondition on a function returning a reference. `result` is a place, so
+// the value behind it is named `*result`. Forced into a number, there would be
+// nothing to say about what was returned.
+int& pick(int* a, int i) noexcept
+{
+    return a[i];
+}

@@ -25,3 +25,10 @@ fn size_of (v : const vector&) -> size_t {
     throws  { false }
     ensures { result ≡ size v }
 }
+
+fn pick (a : int*, i : int) -> int& {
+    requires { a ≢ nullptr }
+    requires { 0 ≤ i < size a }
+    throws   { false }
+    ensures  { *result ≡ a [ i ] }
+}
