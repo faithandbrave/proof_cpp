@@ -386,48 +386,100 @@ def collect_vtables(module: Module) -> dict[str, list[str]]:
 
     Itanium ABI の表は「上端までの差」「型情報」に続いて仮想関数が並ぶ。
     `cir.vtable.get_virtual_fn_addr [n]` の n は、その関数の並びの n 番目を指す。
+    多重継承では表が組に分かれるが、ここでは並べたものを返す。呼び出し側は
+    静的な型の表を引くので、その型の組の先頭から数えた位置になる。
     """
     out: dict[str, list[str]] = {}
+    for name, groups in collect_vtable_groups(module).items():
+        entries = [symbol for group in groups for symbol in group]
+        if entries:
+            out[name] = entries
+    return out
+
+
+def collect_vtable_groups(module: Module) -> dict[str, list[list[str]]]:
+    """仮想関数表を、組ごとに分けて集める。
+
+    多重継承では、クラスの表が基底の部分オブジェクトごとの組に分かれる
+    （`#cir.vtable<{#cir.const_array<[...]>, #cir.const_array<[...]>}>`）。
+    先頭の組が主基底とそのクラス自身のもので、続く組が 2 つめ以降の基底の
+    ものである。上書きの対応をとるには、この分かれ目が要る。
+    """
+    out: dict[str, list[list[str]]] = {}
     for name, info in module.globals.items():
         special = special_name(name)
         if special is None or special[0] != "vtable for":
             continue
-        entries = [
-            symbol
-            for symbol in re.findall(r"global_view<@([\w.$]+)>", info.init_text)
-            if special_name(symbol) is None
-        ]
-        if entries:
-            out.setdefault(special[1], entries)
+        groups: list[list[str]] = []
+        for array in re.findall(r"const_array<\[(.*?)\]>", info.init_text, re.S):
+            entries = [
+                thunk_target(symbol)
+                for symbol in re.findall(r"global_view<@([\w.$]+)>", array)
+                if special_name(symbol) is None
+            ]
+            if entries:
+                groups.append(entries)
+        if not groups:
+            # 組に分かれていない書き方。全体をひとつの組として読む。
+            entries = [
+                thunk_target(symbol)
+                for symbol in re.findall(r"global_view<@([\w.$]+)>", info.init_text)
+                if special_name(symbol) is None
+            ]
+            if entries:
+                groups.append(entries)
+        if groups:
+            out.setdefault(special[1], groups)
     return out
+
+
+_THUNK_RE = re.compile(r"^_ZT(?:h|v)[^_]*_(?:[^_]*_)?(?=\w)")
+
+
+def thunk_target(symbol: str) -> str:
+    """呼び出し調整のための中継（thunk）なら、その行き先の記号名を返す。
+
+    2 つめ以降の基底を通して呼ぶと、`this` をずらしてから本体へ渡す中継が
+    表に並ぶ（`_ZThn8_NK1C1bEv`）。中継の名前のままでは、どの関数を上書きして
+    いるのかが引けない。
+    """
+    if not symbol.startswith("_ZTh") and not symbol.startswith("_ZTv"):
+        return symbol
+    stripped = _THUNK_RE.sub("", symbol)
+    return f"_Z{stripped}" if stripped and stripped != symbol else symbol
 
 
 _RECORD_NAME_RE = re.compile(r'(?:struct|record)<(?:class|struct|union)?\s*"([^"]+)"')
 
 
-def base_classes(module: Module) -> dict[str, str]:
-    """クラスの名前から、その基底クラスの名前を引く。
+def base_classes(module: Module) -> dict[str, list[str]]:
+    """クラスの名前から、その基底クラスの名前を並び順で引く。
 
     CIR のクラス型は、基底を先頭のメンバとして持つ
-    （`!cir.struct<"Derived" {data !rec_Base}>`）。仮想関数表を持つクラスどうしの
-    対応だけを見るので、多重継承や仮想継承は拾わない（拾えなければ、仮想呼び出し
-    は契約の無い呼び出しとして扱われる）。
+    （`!cir.struct<"Derived" {data !rec_Base}>`）。多重継承では基底が宣言の順に
+    並ぶので、先頭から続くレコード型のメンバを基底の候補として読む。仮想継承は
+    拾わない（拾えなければ、仮想呼び出しは契約の無い呼び出しとして扱われる）。
     """
     named: dict[str, str] = {}
     for alias, text in module.aliases.items():
         m = _RECORD_NAME_RE.search(text)
         if m is not None:
             named[alias] = m.group(1)
-    out: dict[str, str] = {}
+    out: dict[str, list[str]] = {}
     for alias, text in module.aliases.items():
         name = named.get(alias)
         if name is None:
             continue
         body = text.split("{", 1)[1] if "{" in text else ""
-        first = body.split(",", 1)[0]
-        m = re.search(r"(!rec_[\w.$-]+)", first)
-        if m is not None and m.group(1) != alias and m.group(1) in named:
-            out[name] = named[m.group(1)]
+        found: list[str] = []
+        for member in _split_toplevel(body):
+            m = re.search(r"(!rec_[\w.$-]+)", member)
+            if m is None or m.group(1) == alias or m.group(1) not in named:
+                # レコード型のメンバが途切れたところで基底の並びは終わる。
+                break
+            found.append(named[m.group(1)])
+        if found:
+            out[name] = found
     return out
 
 
@@ -436,18 +488,28 @@ def overrides(module: Module) -> dict[str, str]:
 
     同じ位置に別の関数が並んでいれば、それが上書きである。表そのものが対応を
     持っているので、宣言を読み直さずに引ける。
+
+    多重継承では、派生の表が基底の部分オブジェクトごとの組に分かれる。先頭の
+    組を主基底に、続く組を 2 つめ以降の基底に、宣言の順で突き合わせる。
     """
-    tables = collect_vtables(module)
+    tables = collect_vtable_groups(module)
     bases = base_classes(module)
     out: dict[str, str] = {}
-    for derived, base in bases.items():
+    for derived, base_list in bases.items():
         mine = tables.get(derived)
-        theirs = tables.get(base)
-        if not mine or not theirs:
+        if not mine:
             continue
-        for index, symbol in enumerate(theirs):
-            if index < len(mine) and mine[index] != symbol:
-                out[mine[index]] = symbol
+        polymorphic = [base for base in base_list if tables.get(base)]
+        if not polymorphic:
+            continue
+        # 先頭の組は主基底と自分自身のもの。続く組は 2 つめ以降の基底のもの。
+        for position, base in enumerate(polymorphic):
+            if position >= len(mine):
+                break
+            theirs = tables[base][0]
+            for index, symbol in enumerate(theirs):
+                if index < len(mine[position]) and mine[position][index] != symbol:
+                    out[mine[position][index]] = symbol
     return out
 
 

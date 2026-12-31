@@ -510,6 +510,20 @@ implementation, and an override that writes more would break them. If the base
 carries no written contract at all, the call is treated as a call without a
 contract -- the conservative reading, in which what the callee wrote is unknown.
 
+The same holds under multiple inheritance. A call through the second base and
+beyond goes via a thunk in the table that shifts `this` before reaching the body
+(`_ZThn8_...`), and the table itself is split into one group per base
+subobject: the first group is matched against the primary base and each
+following group against the next base, in declaration order. A thunk is read for
+the function it reaches, which ties it back to the override.
+
+```
+inheriting the contract written on the base: Record::bytes ← Sized::bytes
+```
+
+Virtual inheritance (a base marked `virtual`) is not picked up; where it is not,
+the virtual call is treated as a call without a contract.
+
 The whole of it is in [`examples/42-virtual/`](examples/42-virtual/).
 
 ## Verification across function boundaries
@@ -2104,7 +2118,7 @@ Their comments are written in both Japanese and English.
 
 | Example | Subject | Result |
 |---------|---------|--------|
-| [`shape.cpp`](examples/42-virtual/shape.cpp) | Inheriting the base's contract | The caller proves the range of the result from the base's contract alone. The override that keeps the contract goes through; the one returning a negative area is refuted by the postcondition |
+| [`shape.cpp`](examples/42-virtual/shape.cpp) | Inheriting the base's contract | The caller proves the range of the result from the base's contract alone. The override that keeps the contract goes through; the one returning a negative area is refuted by the postcondition. Under multiple inheritance the second base's contract reaches its override too |
 
 ### 41-nonempty
 
@@ -2333,8 +2347,8 @@ sets these out in three groups.
 - **Needs a different model** (memory ordering, thread interleaving, priority
   inversion, a template as opposed to an instantiation). Outside this design,
   but a different design reaches them
-- **Merely unimplemented** (a virtual call under multiple inheritance, a
-  pointer to a virtual member function). Work puts them in
+- **Merely unimplemented** (virtual inheritance, a pointer to a virtual member
+  function). Work puts them in
 
 The limit of expressive power belongs to the second group. Widening what can be
 quantified over means leaving this decidable fragment, and at that moment the

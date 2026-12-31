@@ -25,6 +25,7 @@ from cirproof.parse import (
     _parse_global,
     base_classes,
     canonical_name,
+    collect_vtable_groups,
     collect_vtables,
     demangle,
     extract_return_type,
@@ -32,6 +33,7 @@ from cirproof.parse import (
     parse_module,
     parse_region,
     strip_template_args,
+    thunk_target,
 )
 from cirproof.spec import SpecError, parse_spec_file
 from cirproof.target import Environment, LanguageModel, TargetInfo
@@ -538,11 +540,50 @@ module @"t.cpp" attributes {cir.triple = "arm64-apple-macosx26.0.0"} {
         self.assertEqual(tables["Derived"], ["_ZNK7Derived3getEv"])
 
     def test_the_base_class_comes_from_the_first_member(self) -> None:
-        self.assertEqual(base_classes(self.module), {"Derived": "Base"})
+        self.assertEqual(base_classes(self.module), {"Derived": ["Base"]})
 
     def test_a_different_target_in_the_same_slot_is_an_override(self) -> None:
         self.assertEqual(
             overrides(self.module), {"_ZNK7Derived3getEv": "_ZNK4Base3getEv"}
+        )
+
+
+class MultipleInheritanceTest(unittest.TestCase):
+    """2 つめ以降の基底を通した仮想呼び出し。"""
+
+    CIR = """
+!rec_A = !cir.struct<"A" {data !cir.vptr}>
+!rec_B = !cir.struct<"B" {data !cir.vptr}>
+!rec_C = !cir.struct<"C" {data !rec_A, data !rec_B}>
+module @"t.cpp" attributes {cir.triple = "arm64-apple-macosx26.0.0"} {
+  cir.global "private" constant @_ZTV1A = #cir.vtable<{#cir.const_array<[#cir.ptr<null> : !cir.ptr<!u8i>, #cir.global_view<@_ZTI1A> : !cir.ptr<!u8i>, #cir.global_view<@_ZNK1A1aEv> : !cir.ptr<!u8i>]> : !cir.array<!cir.ptr<!u8i> x 3>}> : !rec_anon_struct
+  cir.global "private" constant @_ZTV1B = #cir.vtable<{#cir.const_array<[#cir.ptr<null> : !cir.ptr<!u8i>, #cir.global_view<@_ZTI1B> : !cir.ptr<!u8i>, #cir.global_view<@_ZNK1B1bEv> : !cir.ptr<!u8i>]> : !cir.array<!cir.ptr<!u8i> x 3>}> : !rec_anon_struct
+  cir.global "private" constant @_ZTV1C = #cir.vtable<{#cir.const_array<[#cir.ptr<null> : !cir.ptr<!u8i>, #cir.global_view<@_ZTI1C> : !cir.ptr<!u8i>, #cir.global_view<@_ZNK1C1aEv> : !cir.ptr<!u8i>, #cir.global_view<@_ZNK1C1bEv> : !cir.ptr<!u8i>]> : !cir.array<!cir.ptr<!u8i> x 4>, #cir.const_array<[#cir.ptr<-8 : i64> : !cir.ptr<!u8i>, #cir.global_view<@_ZTI1C> : !cir.ptr<!u8i>, #cir.global_view<@_ZThn8_NK1C1bEv> : !cir.ptr<!u8i>]> : !cir.array<!cir.ptr<!u8i> x 3>}> : !rec_anon_struct2
+}
+"""
+
+    def setUp(self) -> None:
+        self.module = parse_module(self.CIR)
+
+    def test_both_bases_are_read_in_declaration_order(self) -> None:
+        self.assertEqual(base_classes(self.module)["C"], ["A", "B"])
+
+    def test_the_table_is_split_into_one_group_per_base(self) -> None:
+        groups = collect_vtable_groups(self.module)
+        self.assertEqual(
+            groups["C"], [["_ZNK1C1aEv", "_ZNK1C1bEv"], ["_ZNK1C1bEv"]]
+        )
+
+    def test_a_thunk_is_read_as_the_function_it_reaches(self) -> None:
+        self.assertEqual(thunk_target("_ZThn8_NK1C1bEv"), "_ZNK1C1bEv")
+        self.assertEqual(thunk_target("_ZTv0_n24_NK1C1bEv"), "_ZNK1C1bEv")
+        # 中継でない名前はそのまま。
+        self.assertEqual(thunk_target("_ZNK1C1bEv"), "_ZNK1C1bEv")
+
+    def test_the_second_base_contract_reaches_its_override(self) -> None:
+        self.assertEqual(
+            overrides(self.module),
+            {"_ZNK1C1aEv": "_ZNK1A1aEv", "_ZNK1C1bEv": "_ZNK1B1bEv"},
         )
 
 

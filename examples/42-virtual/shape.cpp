@@ -62,3 +62,37 @@ int broken_area()
     Broken b;
     return double_area(&b);
 }
+
+// 多重継承。2 つめ以降の基底を通して呼ぶと、`this` をずらしてから本体へ渡す
+// 中継が仮想関数表に並ぶ（`_ZThn8_...`）。表は基底の部分オブジェクトごとの組に
+// 分かれるので、組ごとに突き合わせて上書きの対応をとる。
+// Multiple inheritance. Calling through the second base and beyond goes via a
+// thunk in the virtual table that shifts `this` before reaching the body
+// (`_ZThn8_...`). The table is split into one group per base subobject, and the
+// overrides are matched group by group.
+struct Named {
+    virtual int tag() const { return 0; }
+};
+
+struct Sized {
+    virtual int bytes() const { return 1; }
+};
+
+// 2 つめの基底の契約も、上書きしている実装の証明義務になる。
+// The contract of the second base becomes a proof obligation of its override
+// as well.
+struct Record : Named, Sized {
+    int tag() const override { return 7; }
+    int bytes() const override { return 0; }   // Sized::bytes の契約を破る
+};
+
+int bytes_of(Sized* s)
+{
+    return s->bytes();
+}
+
+int record_bytes()
+{
+    Record r;
+    return bytes_of(&r);
+}
