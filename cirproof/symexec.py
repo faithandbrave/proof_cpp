@@ -1844,6 +1844,10 @@ class Verifier:
             # 呼び出し側が構築したオブジェクトなので、中身は初期化済みである。
             state.init[place.cell] = z3.K(IDX, z3.BoolVal(True))
             self._assume_type_invariant(state, place, record_text)
+            # 引数の名前が、写した先のオブジェクトを指すようにする。契約に
+            # `a.data_[2]` と書いたとき、本体が触っているのと同じオブジェクトを
+            # 見ていなければ、呼び出し先の事後条件と結びつかない。
+            state.vals[op.operands[0]] = Value(value.ty, place)
         return None
 
     def _assume_type_invariant(self, state: State, place: Place, record_text: str) -> None:
@@ -1910,7 +1914,18 @@ class Verifier:
                 op.header.strip(),
             )
 
-        state.vals[op.results[0]] = self.load_mem(state, place, ty)
+        loaded = self.load_mem(state, place, ty)
+        if isinstance(ty, OpaqueType) and isinstance(loaded.expr, Opaque):
+            # クラスを丸ごと読み出している。中身は値として表せないので、どの
+            # オブジェクトを読んだのかを場所として運ぶ。値渡しの実引数がこの形
+            # で現れるので、これがないと呼び出し先の契約が実引数のメンバを読め
+            # ない（`at(fin<4> i)` の `i.i_` など）。
+            # 写しではなく元のオブジェクトを指すことになるので、呼び出し先が
+            # 自分の写しを書き換える契約を持つ場合は、その書き換えが呼び出し側の
+            # オブジェクトにも及んだものとして読まれる。値渡しの引数を書き換える
+            # 契約は想定していない。
+            loaded = Value(ty, place)
+        state.vals[op.results[0]] = loaded
         return None
 
     def _uninitialized_kind(self, cell: Cell | None = None) -> str:
@@ -5218,6 +5233,11 @@ class Verifier:
                 )
             member = self.cells[ident]
             spot = Place(ident, _zero_offset())
+            if member.is_array or (member.count is not None and member.count > 1):
+                # 配列のメンバ。値ではなく場所として返し、`a.data_[i]` の添字を
+                # 取れるようにする。先頭要素を読んで返すと、添字を取る相手が
+                # 値になってしまう。
+                return Value(member.elem_ty, spot)
             if isinstance(member.elem_ty, PtrType):
                 table = state.ptr_data.get(ident, {})
                 key = self._offset_key(spot.offset)

@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from . import stdlib
+from . import dependent, stdlib
 from .target import Environment
 
 
@@ -250,6 +250,19 @@ def describe(env: Environment) -> list[str]:
         lines.append(f"  {name}")
         for clause in clauses:
             lines.append(f"    {clause}")
+    lines.append("")
+    lines.append(
+        "== 値に依存する型のライブラリ / the library of value-dependent types =="
+    )
+    lines.append(
+        "  include/proof/dependent.hpp。実体ごとの契約は、翻訳単位に現れた実体から"
+        "組み立てる"
+    )
+    lines.append(
+        "  The contracts of each instantiation are written out from those present"
+        " in the translation unit."
+    )
+    lines += dependent.describe_library()
     return lines
 
 

@@ -23,8 +23,8 @@ import z3
 
 from . import axioms as axioms_mod
 from . import certificate as cert_mod
+from . import dependent, stdlib
 from . import spec as spec_mod
-from . import stdlib
 from .cirtypes import BoolType, FloatType, IntType, parse_type
 from .parse import (
     Func,
@@ -684,6 +684,39 @@ def verify_file(
                 lemmas.append(item)
             else:
                 file_specs.append(item)
+
+    # 値に依存する型のライブラリを、処理系として知っている。翻訳単位に現れた実体
+    # から契約を組み立て、利用側が 1 行も書かずに型の知識を受け取れるようにする。
+    # 同じ名前の節を利用側が書いていれば、そちらを優先する。
+    found = dependent.instances(list(module.aliases.values()))
+    if found:
+        known = dependent.specification(found)
+        try:
+            parsed = spec_mod.parse_spec_file(known)
+        except spec_mod.SpecError as exc:  # pragma: no cover - 自分で組み立てた文面
+            print(f"内部エラー: 知っている契約を読めなかった: {exc}", file=sys.stderr)
+            return 2
+        in_module = {canonical_name(demangle(sym)) for sym in module.funcs}
+        added: list[str] = []
+        for item in parsed:
+            if isinstance(item, spec_mod.TypeSpec):
+                if item.name not in type_specs:
+                    type_specs[item.name] = item
+                    added.append(f"type {item.name}")
+            elif isinstance(item, spec_mod.FunctionSpec):
+                # この翻訳単位に無い関数の契約は置かない。実体化されていない
+                # メンバまで契約を立てると、照合できない名前として報告される。
+                if canonical_name(item.name) not in in_module:
+                    continue
+                if any(canonical_name(f.name) == canonical_name(item.name) for f in file_specs):
+                    continue
+                file_specs.append(item)
+                added.append(f"fn {item.name}")
+        if added:
+            print("== 処理系が知っている、値に依存する型 ==")
+            for line in dependent.describe(found):
+                print(line)
+            print()
 
     if show_env:
         print("== 証明器が前提とする環境 ==")

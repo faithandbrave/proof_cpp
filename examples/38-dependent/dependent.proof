@@ -1,0 +1,44 @@
+-- ライブラリの型についての契約は、ここには 1 行も無い。証明器がこのライブラリを
+-- 知っていて、翻訳単位に現れた実体から自分で組み立てるためである。
+-- `--list-axioms` と、検証の冒頭に出る「処理系が知っている、値に依存する型」に、
+-- 何を前提として置いたかが出る。
+-- Not a line here is about the types of the library: the verifier knows it and
+-- writes the contracts out itself from the instantiations present. What it
+-- assumed appears at the head of the run and under `--list-axioms`.
+
+fn clamp_to_percent (v : int) -> int {
+    ensures { 0 ≤ result × result ≤ 100 }
+}
+
+-- 型が範囲を持っているので、和の範囲も型から出る。桁あふれしないことは
+-- 証明器が確かめる。
+-- The range of the sum follows from the types; that it does not overflow is
+-- what the verifier proves.
+fn sum_of_two (a : int) (b : int) -> int {
+    requires { 0 ≤ a × a ≤ 100 × 0 ≤ b × b ≤ 100 }
+    ensures  { result ≡ a + b × 0 ≤ result × result ≤ 200 }
+}
+
+-- 範囲を確かめていないので、構築の事前条件を満たせない。反例が出る。
+-- The range was never checked, so the precondition of construction cannot be
+-- met: a counterexample comes out.
+fn unchecked_percent (v : int) -> int {
+}
+
+-- 添字は定数なので、呼び出し側は何も確かめなくてよい。事前条件が 1 件も立た
+-- ないまま、範囲外アクセスが起きないことだけが証明される。
+-- The index is a constant, so the caller has nothing to check: not one
+-- precondition is raised, and freedom from out-of-bounds access is all that is
+-- proved.
+fn third_element (a : proof::vec<int, 4>) -> int {
+}
+
+-- 添字を作るところで範囲を確かめる義務が生じる。
+-- The duty to check the range arises where the index is built.
+fn element_at (a : proof::vec<int, 4>) (i : unsigned long) -> int {
+    requires { i < 4 }
+}
+
+fn first_of (p : int*) (n : unsigned long) -> int {
+    requires { p ≢ nullptr }
+}

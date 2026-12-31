@@ -1261,6 +1261,89 @@ goes into a predicate instead, expanded where it is used.
 
 The whole of it is in [`examples/37-ghost/`](examples/37-ghost/).
 
+### Value-dependent types (proof::ranged / proof::fin)
+
+Every contract so far stated a condition on a value, function by function.
+Rather than writing the same condition again and again, the condition can move
+into the type, which is what
+[`include/proof/dependent.hpp`](include/proof/dependent.hpp) is for.
+
+```cpp
+#include "proof/dependent.hpp"
+
+int clamp_to_percent(int v)
+{
+    if (v < 0) { v = 0; }
+    if (v > 100) { v = 100; }
+    proof::ranged<int, 0, 100> percent(v);   // the one place that checks
+    return percent.get();
+}
+```
+
+`proof::ranged<int, 0, 100>` is an int between 0 and 100. The range is the
+invariant of the type, so checking it once at construction is enough and later
+uses need no contract of their own.
+
+**The verifier knows this library.** Nothing about its types has to be written
+in a `.proof`. When `proof::ranged<int, 0, 100>` turns up in a translation
+unit, the verifier writes out the invariant and the contracts of the members
+itself ([`cirproof/dependent.py`](cirproof/dependent.py)). This is the standing
+the standard library has, except that the wording depends on the instantiation
+-- `ranged<int, 0, 100>` and `ranged<int, -5, 5>` differ -- so no fixed table
+can hold them and each instantiation is written out as it appears. What was
+assumed is printed at the head of the run and under `--list-axioms`.
+
+```
+== The value-dependent types the verifier knows ==
+  proof::ranged<int, 0, 100>
+    the value inside is an int between 0 and 100, checked where it is constructed
+```
+
+There are four of them.
+
+| Type | What the type carries | What it removes |
+|------|-----------------------|-----------------|
+| `proof::ranged<T, Lo, Hi>` | The value lies in `[Lo, Hi]` | Restating the range at every use; the precondition against overflow |
+| `proof::fin<N>` | The index is below `N` | The bound check in whoever takes one |
+| `proof::vec<T, N>` | The length is `N` | The precondition of `at`, since the index type carries the range |
+| `proof::sized<T>` | A length paired with a region (a dependent pair) | -- the length is known at run time, so the condition on the index is paid as a precondition |
+
+`proof::fin<N>` is where the dependence on a value actually removes a check.
+
+```cpp
+int third_element(proof::vec<int, 4> a)
+{
+    proof::fin<4> k(2);     // the range is checked here and nowhere else
+    return a.at(k);         // no precondition; the bound is proved inside `at`
+}
+```
+
+`vec<int, 4>::at` has not one precondition, and freedom from out-of-bounds
+access is still proved, because the parameter type `fin<4>` carries that the
+index is below 4. A class parameter passed by value is given the invariant of
+its type, so the callee may rely on it.
+
+A length fixed only at run time cannot sit in a type. There, the length and the
+region are paired instead -- Σ(n : nat).Vec n from dependent type theory,
+written as a C++ struct with an invariant.
+
+```cpp
+int first_of(int* p, unsigned long n)
+{
+    proof::sized<int> s(p, n);
+    if (s.size() == 0) { return 0; }
+    return s.at(0);          // the branch establishes the precondition 0 < n
+}
+```
+
+The whole of it is in [`examples/38-dependent/`](examples/38-dependent/).
+
+What is out of reach for now is passing the **value** of an element back to the
+caller. The postcondition `result ≡ this.data_[i.i_]` can be written on `at`,
+but at the call site that expression does not connect to the array that was
+passed. Verification that uses the values of elements is written with an index
+passed directly, as `proof::sized` does.
+
 ### Inside the body (proof_assert / proof_assume)
 
 Pre- and postconditions sit only at the entry and the exit. To check what is
@@ -1639,6 +1722,12 @@ Their comments are written in both Japanese and English.
 |---------|---------|--------|
 | [`generic.cpp`](examples/36-template/generic.cpp) | A function template and a class template | One contract for `twice` covers the int and the long instantiation. An explicit instantiation verifies the whole API of `Ring<int, 4>`. Pushing without checking goes out of range on the fifth one |
 
+### 38-dependent
+
+| Example | Subject | Result |
+|---------|---------|--------|
+| [`dependent.cpp`](examples/38-dependent/dependent.cpp) | Refinement types and a dependent pair | Proved without a line of contract about the library's types. `at`, taking a `fin<4>`, proves its bound with no precondition. Putting an unchecked value into a `ranged` is refuted by the precondition of construction |
+
 Tests:
 
 ```sh
@@ -1807,6 +1896,35 @@ settle.
   reachable -- is almost never settled. When it is not, the path is taken to be
   reachable and a note says so
 
+### How far dependent types reach
+
+The largest single difference from Lean is whether the logic is a dependent
+type theory. This does not divide into can and cannot, so it is set out in
+three parts.
+
+**As refinement types, they can be written.** `{ n : int | 0 ≤ n }`, or an
+array of length `n`: dependence on a value carried as a predicate.
+`proof::ranged<T, Lo, Hi>` and `proof::fin<N>` in
+[`include/proof/dependent.hpp`](include/proof/dependent.hpp) are exactly this,
+and the verifier knows that library (see
+[Value-dependent types](#value-dependent-types-proofranged--prooffin)). Dafny,
+F\*, Liquid Haskell and Frama-C all do this with an SMT solver. A dependent
+pair (a Σ type) can be written too, as a struct with an invariant
+(`proof::sized<T>`), and a dependent function (a Π type) is just a contract
+that mentions the value of an argument.
+
+**Dependent types in full do not close automatically.** Once type-level
+computation, theorems over inductive data types, or deciding when two types are
+equal come into it, type checking needs a proof of an arbitrary proposition.
+That is outside the decidable fragment, and does not come down to anything an
+SMT solver can be handed. It is why a person writes proof terms in Lean or Agda.
+
+**C++ constrains this as well.** A C++ type cannot depend on a runtime value:
+only constants may be template arguments, so a type carrying its length, as
+`Vec n` does, cannot be given to the C++ code and never appears in ClangIR.
+Dependent types can live only on the specification side; a length fixed at run
+time has to be carried as a value, the way `proof::sized<T>` does.
+
 ### Impossible in principle, versus not implemented
 
 [Meaning and limits of the verification](#meaning-and-limits-of-the-verification)
@@ -1819,7 +1937,7 @@ sets these out in three groups.
   inversion, a template as opposed to an instantiation). Outside this design,
   but a different design reaches them
 - **Merely unimplemented** (the target of a virtual call, unions, bit-fields,
-  `goto`). Work puts them in
+  `goto`, aggregate initialisation from a constant). Work puts them in
 
 The limit of expressive power belongs to the second group. Widening what can be
 quantified over means leaving this decidable fragment, and at that moment the
@@ -1887,6 +2005,7 @@ lies.
 | [`cirproof/spec.py`](cirproof/spec.py) | Parsing of specification files and in-source contracts |
 | [`cirproof/axioms.py`](cirproof/axioms.py) | The starting point: what is assumed about the language and the standard library (`--list-axioms`) |
 | [`cirproof/symexec.py`](cirproof/symexec.py) | Symbolic execution and generation of verification conditions |
+| [`cirproof/dependent.py`](cirproof/dependent.py) | The verifier's knowledge of the library of value-dependent types; writes out the contracts of each instantiation |
 | [`cirproof/certificate.py`](cirproof/certificate.py) | The proof artifact: verification conditions written out as SMT-LIB2 and solved again (`--emit-proof` / `--recheck`) |
 | [`cirproof/driver.py`](cirproof/driver.py) | Invoking Clang, discharging conditions with Z3, reporting |
 

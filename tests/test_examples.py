@@ -1160,6 +1160,37 @@ CASES = [
         1,
         ["ループ不変条件（保存）"],
     ),
+    # 値に依存する型。契約は書かず、処理系が知っているものだけで証明する。
+    (
+        "38-dependent/dependent.cpp",
+        "c++17",
+        {
+            "extra_args": ["-Iinclude"],
+            "only": ["clamp_to_percent", "sum_of_two", "third_element", "first_of"],
+        },
+        0,
+        ["処理系が知っている、値に依存する型", "proof::ranged<int, 0, 100>"],
+    ),
+    # 添字の型が範囲を持っているので、`at` は事前条件なしで境界が証明できる。
+    (
+        "38-dependent/dependent.cpp",
+        "c++17",
+        {
+            "extra_args": ["-Iinclude"],
+            "check_all": True,
+            "only": ["proof::vec<int, 4>::at"],
+        },
+        0,
+        ["未定義動作: 範囲外アクセス: 2 件"],
+    ),
+    # 範囲を確かめずに型へ入れると、構築の事前条件で止まる。
+    (
+        "38-dependent/dependent.cpp",
+        "c++17",
+        {"extra_args": ["-Iinclude"], "only": ["unchecked_percent"]},
+        1,
+        ["`proof::ranged<int, 0, 100>::ranged` の事前条件"],
+    ),
 ]
 
 

@@ -17,7 +17,7 @@ from pathlib import Path
 
 import z3
 
-from cirproof import certificate, stdlib
+from cirproof import certificate, dependent, stdlib
 from cirproof.cirtypes import ArrayType, BoolType, IntType, PtrType, parse_type
 from cirproof.driver import _unknown_hint, format_model
 from cirproof.parse import (
@@ -610,6 +610,56 @@ define i32 @_Z4holdi(i32 %0) #0 {
         out = certificate.annotate_llvm_ir(self.SOURCE, {"_Z3addii": 1}, "x")
         self.assertIn('!0 = !{i32 1, !"wchar_size", i32 4}', out)
         self.assertEqual(out.count("\n!1 = "), 1)
+
+
+class DependentTypeTest(unittest.TestCase):
+    """値に依存する型のライブラリを、処理系が知っていること。"""
+
+    RANGED = '!cir.struct<class "proof::ranged<int, 0, 100>" {data !s32i}>'
+    FIN = '!cir.struct<class "proof::fin<4UL>" {data !u64i}>'
+    OTHER = '!cir.struct<class "Buffer" {data !s32i}>'
+
+    def test_finds_the_instantiations_in_the_module(self) -> None:
+        found = dependent.instances([self.RANGED, self.FIN, self.OTHER])
+        self.assertEqual(
+            [(i.kind, i.name) for i in found],
+            [("fin", "proof::fin<4>"), ("ranged", "proof::ranged<int, 0, 100>")],
+        )
+
+    def test_drops_the_suffix_of_a_non_type_argument(self) -> None:
+        # CIR のクラス名は `4UL`、デマングルした関数名は `4`。同じ型である。
+        inst = dependent.parse_instance("proof::fin<4UL>")
+        assert inst is not None
+        self.assertEqual(inst.args, ("4",))
+        self.assertEqual(inst.name, "proof::fin<4>")
+
+    def test_the_bounds_of_the_type_become_its_invariant(self) -> None:
+        text = dependent.knowledge([self.RANGED])
+        self.assertIn("type proof::ranged<int, 0, 100>", text)
+        self.assertIn("invariant { 0 ≤ v_ × v_ ≤ 100 }", text)
+        self.assertIn("requires { 0 ≤ v × v ≤ 100 }", text)
+
+    def test_what_is_written_parses_as_a_specification(self) -> None:
+        # 組み立てた文面は普通の仕様ファイルとして読ませる。読めなければ、契約の
+        # 意味づけが手で書いたものと違ってしまう。
+        text = dependent.knowledge(
+            [
+                self.RANGED,
+                self.FIN,
+                '!cir.struct<class "proof::vec<int, 4UL>" {data !cir.array<!s32i x 4>}>',
+                '!cir.struct<class "proof::sized<int>" {data !cir.ptr<!s32i>}>',
+            ]
+        )
+        parsed = parse_spec_file(text)
+        names = {item.name for item in parsed}
+        self.assertIn("proof::fin<4>", names)
+        self.assertIn("proof::fin<4>::fin", names)
+        self.assertIn("proof::sized<int>::at", names)
+
+    def test_a_type_outside_the_library_is_left_alone(self) -> None:
+        self.assertIsNone(dependent.parse_instance("std::vector<int>"))
+        self.assertIsNone(dependent.parse_instance("proof::ranged<int>"))
+        self.assertEqual(dependent.knowledge([self.OTHER]), "")
 
 
 if __name__ == "__main__":
