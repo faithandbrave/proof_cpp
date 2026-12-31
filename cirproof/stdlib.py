@@ -970,6 +970,16 @@ ENTRIES: list[StdEntry] = [
         [("invalidates", "this"), ("resizes", "arg1")],
         "要素数を、渡した個数にする。取り出してあった参照やイテレータは無効になる",
     ),
+    # コンテナの破棄。自分の持ち物を手放すだけで、ほかのオブジェクトには触れ
+    # ない。契約が無いと「何をするか分からない関数」として扱われ、局所の列を
+    # 1 つ捨てただけで、呼び出し側が引数について知っていたことまで消える。
+    _entry(
+        rf"^_ZN{_NS}\d*(?:vector|basic_string|deque|list|forward_list"
+        rf"|map|set|unordered_map|unordered_set)I.*D[0-2]{_TAG}Ev$",
+        "コンテナの破棄",
+        [("invalidates", "this")],
+        "自分の持ち物を手放す。取り出してあった参照やイテレータは無効になる",
+    ),
     # コンテナどうしの代入。要素数は相手と同じになる（[container.reqmts]）。
     # 結んでおかないと、代入したのに要素数が別々の未知になり、`size dst ≡
     # size src` に偽の反例が出る。`push_back など` の無効化の項目より先に置く。

@@ -30,3 +30,8 @@ fn assign_n (v : vector&, n : size_t) {
     throws   { false }
     ensures  { size v ≡ n }
 }
+
+fn copy_constructed (src : const vector&) -> size_t {
+    throws  { false }
+    ensures { result ≡ size src }
+}

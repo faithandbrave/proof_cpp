@@ -1001,6 +1001,7 @@ CASES = [
                 "room",
                 "copy_vector",
                 "assign_n",
+                "copy_constructed",
             ],
             "check_all": True,
         },

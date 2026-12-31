@@ -135,3 +135,17 @@ void assign_n(std::vector<int>& v, std::size_t n) noexcept
 {
     v.assign(n, 0);
 }
+
+// 局所の列を作っても、呼び出し側が引数について知っていたことは消えない。
+// 破棄は自分の持ち物を手放すだけで、ほかのオブジェクトには触れないからである。
+// 破棄に契約が無いと「何をするか分からない関数」として扱われ、局所の列を 1 つ
+// 作っただけで引数の要素数すら分からなくなっていた。
+// Making a local sequence does not wipe what the caller knew about its
+// arguments: destruction only lets go of what that object held. Without a
+// contract on destruction it counted as a call that might do anything, and one
+// local sequence was enough to lose even the argument's size.
+std::size_t copy_constructed(const std::vector<int>& src) noexcept
+{
+    std::vector<int> dst(src);
+    return dst.size();
+}
