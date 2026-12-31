@@ -283,6 +283,24 @@ def recheck(directory: Path, *, timeout_ms: int = 10000) -> list[RecheckResult]:
                 RecheckResult(entry, "tampered", False, "書き出したときと中身が違う")
             )
             continue
+        # 目録に書いてある答え（`status`）と、解き直しに期待する答え（`expect`）は
+        # 対応している。片方だけ書き換えられていたら、目録が触られている。
+        # 問いの中身はハッシュで守られているが、目録の答えは守られていない。
+        # `refuted` を `proved` に書き換えるだけで、報告の数え方が変わる。
+        declared = entry.get("status")
+        if declared in EXPECT_FOR_STATUS and entry.get(
+            "expect", EXPECT_UNSAT
+        ) != EXPECT_FOR_STATUS[declared]:
+            results.append(
+                RecheckResult(
+                    entry,
+                    "tampered",
+                    False,
+                    f"目録の答え `{declared}` と、解き直しに期待する答え"
+                    f" `{entry.get('expect')}` が対応していない",
+                )
+            )
+            continue
         solver = z3.Solver()
         solver.set("timeout", timeout_ms)
         solver.add(z3.parse_smt2_file(str(path)))

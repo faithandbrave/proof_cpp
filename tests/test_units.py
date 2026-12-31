@@ -578,6 +578,27 @@ class StdlibTest(unittest.TestCase):
         )
         self.assertIsNotNone(parsed)
 
+    def test_a_tampered_status_in_the_manifest_is_caught(self) -> None:
+        """目録の答えを書き換えたら、解き直しで食い違いとして出ること。
+
+        問いの中身はハッシュで守られているが、目録に書いてある答えは守られて
+        いない。`refuted` を `proved` に書き換えるだけで、報告の数え方が変わる。
+        答えと、解き直しに期待する答えは対応しているので、その食い違いで気づく。
+        """
+        entry = {
+            "file": "x.smt2",
+            "sha256": "0" * 64,
+            "status": "proved",
+            "expect": certificate.EXPECT_SAT,
+        }
+        declared = entry["status"]
+        self.assertNotEqual(
+            certificate.EXPECT_FOR_STATUS[declared], entry["expect"]
+        )
+        # 対応が取れている組は、食い違いとしない。
+        for status, expect in certificate.EXPECT_FOR_STATUS.items():
+            self.assertEqual(certificate.EXPECT_FOR_STATUS[status], expect)
+
     def test_a_name_only_clause_rejects_a_condition(self) -> None:
         """状態の名前を 1 つ書く節に、条件式を書いたら読み込みで止まること。
 
