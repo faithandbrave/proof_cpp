@@ -169,7 +169,7 @@ CASES = [
     (
         "03-array/at.cpp",
         "c++17",
-        {"only": ["at", "initialised", "cell", "from_row"]},
+        {"only": ["at", "initialised", "cell", "from_row", "in_row"]},
         0,
         ["証明できた"],
     ),
@@ -180,6 +180,14 @@ CASES = [
         {"only": ["spills"]},
         1,
         ["範囲外アクセス"],
+    ),
+    # 次元をまたいだポインタ演算。平らにした記憶域の端ではなく内側の配列で切れる。
+    (
+        "03-array/at.cpp",
+        "c++17",
+        {"only": ["across_rows"]},
+        1,
+        ["内側の配列（要素数 3）の外を読み書きしている"],
     ),
     ("02-loop/sum_to.cpp", "c++17", {}, 0, ["ループ不変条件（保存）", "証明できた"]),
     ("05-contract/contract_in_source.cpp", "c++17", {}, 0, ["ソース内の契約", "証明できた"]),

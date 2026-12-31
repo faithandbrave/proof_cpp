@@ -1523,7 +1523,7 @@ The examples are split into one directory per category. Their comments are writt
 
 | Example | Subject | Result |
 |---------|---------|--------|
-| [`at.cpp`](examples/03-array/at.cpp) / [`at.proof`](examples/03-array/at.proof) | Subscripting and aggregate initialisation | Checks out-of-bounds access and indeterminate reads, and follows initialised element values. A multidimensional array has each dimension's subscript checked, and one past the inner extent is refuted |
+| [`at.cpp`](examples/03-array/at.cpp) / [`at.proof`](examples/03-array/at.proof) | Subscripting and aggregate initialisation | Checks out-of-bounds access and indeterminate reads, and follows initialised element values. A multidimensional array has each dimension's subscript checked; a subscript past the inner extent and pointer arithmetic that crosses a row are both refuted |
 
 ### 04-pointer
 
@@ -1884,9 +1884,8 @@ Not impossible in principle, but outside this design, which symbolically execute
 - Unwinding after a `throw` (the path is read up to the `throw` and stops there)
 - The body of a destructor that does not declare `frees(owned)` (without that declaration, what it was holding is unknown)
 - What is held at the point of a throw, as seen from the side that caught it (the catch is verified, but what is held is taken from before the try)
-- `contract_assert` (it cannot be expressed as an annotation)
+- `contract_assert` (Clang does not implement P2900 yet, so it never reaches ClangIR; the same thing is written with `proof_assert` in the body)
 - Aliasing combinations among seven or more pointer parameters of the same pointee type (up to six are examined)
-- Pointer arithmetic across the dimensions of a multidimensional array (each dimension's subscript is checked)
 
 On encountering one of these the tool prints `[unsupported]` or `[not verified]` and does not report the function as proved.
 

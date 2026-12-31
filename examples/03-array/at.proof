@@ -29,3 +29,18 @@ fn from_row (m : int*, col : int) -> int {
     requires { m ≢ nullptr }
     requires { 0 ≤ col × col < 3 }
 }
+
+-- 行の中に収めれば証明できる。要素の値も出る。
+-- Staying inside the row proves it, and the element's value comes out.
+fn in_row (k : int) -> int {
+    requires { 0 ≤ k × k < 3 }
+
+    ensures  { result ≡ k + 1 }
+}
+
+-- 行をまたぐと反例。平らにした記憶域の端（6）ではなく、内側の配列（3）で切れる。
+-- Crossing a row is refuted: the cut is at the inner array (3), not at the end
+-- of the flattened storage (6).
+fn across_rows (k : int) -> int {
+    requires { 0 ≤ k × k < 6 }
+}

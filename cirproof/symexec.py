@@ -123,6 +123,10 @@ class Place:
     offset: z3.ExprRef  # BitVec(64)
     origin: int | None = None  # 取り出した元の記憶域
     version: object | None = None  # 取り出したときの世代
+    # いちばん内側の配列の範囲 (先頭のオフセット, 要素数)。多次元配列では、
+    # 平らにした記憶域の端まで進めても、内側の配列の外へ出た時点で未定義動作
+    # になる（[expr.add]/4）。どの行の中にいるのかを覚えておく。
+    extent: tuple[int, int] | None = None
 
     @property
     def is_null(self) -> bool:
@@ -1369,6 +1373,23 @@ class Verifier:
             # 大きさが分からない。契約に `size p` を書けば検査できる。
             return
         bound, described = limit
+        if place.extent is not None:
+            # 多次元配列の中にいる。平らにした記憶域の端ではなく、いまいる行の
+            # 外へ出た時点で未定義動作になる（[expr.add]/4）。
+            start, count = place.extent
+            inside = z3.And(
+                z3.UGE(place.offset, z3.BitVecVal(start, 64)),
+                z3.ULT(place.offset, z3.BitVecVal(start + count, 64)),
+            )
+            self.require(
+                state,
+                inside,
+                "out-of-bounds",
+                f"`{cell.name}` の内側の配列（要素数 {count}）の外を読み書きして"
+                "いる（平らに見れば記憶域の中でも、その配列の外である）",
+                op.header.strip(),
+            )
+            return
         # バイト列として覗いているなら、添字はバイトを数えている。オブジェクトは
         # その大きさだけのバイトの並びとして触れてよいので（[basic.types]/4）、
         # 要素数で区切ると正しいコードを咎めることになる。
@@ -3804,7 +3825,13 @@ class Verifier:
             stride = self._elements_in(base.ty.pointee.element)
             if stride != 1:
                 off = off * z3.BitVecVal(stride, 64)
-        return base, Place(place.cell, place.offset + off, place.origin, place.version)
+        return base, Place(
+            place.cell,
+            place.offset + off,
+            place.origin,
+            place.version,
+            place.extent,
+        )
 
     def op_cir_ptr_stride(self, op: Op, state: State):
         """ポインタ演算。
@@ -3824,6 +3851,23 @@ class Verifier:
         limit = None if moved.is_null else self.element_count(state, moved.cell)
         if cell is not None and limit is not None:
             bound, described = limit
+            if moved.extent is not None:
+                # 多次元配列の中で進めている。内側の配列の末尾のひとつ先までしか
+                # ポインタを作れない。
+                start, count = moved.extent
+                self.require(
+                    state,
+                    z3.And(
+                        z3.UGE(moved.offset, z3.BitVecVal(start, 64)),
+                        z3.ULE(moved.offset, z3.BitVecVal(start + count, 64)),
+                    ),
+                    "pointer-range",
+                    f"`{cell.name}` の内側の配列（要素数 {count}）の範囲を越えた"
+                    "ポインタを作っている",
+                    op.header.strip(),
+                )
+                state.vals[op.results[0]] = Value(base.ty, moved)
+                return None
             # バイト列として進めているなら、添字はバイトを数えている。
             # オブジェクトはその大きさだけのバイトの並びとして触れてよい。
             pointee = base.ty.pointee if isinstance(base.ty, PtrType) else None
@@ -3892,6 +3936,12 @@ class Verifier:
                     op.header.strip(),
                 )
             result_ty = PtrType(base.ty.pointee.element)
+            if not isinstance(base.ty.pointee.element, ArrayType):
+                # いちばん内側の配列に入った。ここから進めるときは、この配列の
+                # 中に収まっていなければならない。
+                start = self._offset_key(base.expr.offset) if isinstance(base.expr, Place) else None
+                if start is not None:
+                    moved = replace(moved, extent=(start, dimension))
         state.vals[op.results[0]] = Value(result_ty, moved)
         return None
 
