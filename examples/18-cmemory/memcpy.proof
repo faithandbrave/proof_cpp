@@ -29,3 +29,28 @@ fn copy_halves (a : int*) -> void {
     requires { a ≢ nullptr × size a ≡ 16 }
     modifies { a }
 }
+
+-- 長さを渡す形は、書き込む範囲が引数から決まる。重なっていないことは要る。
+-- With a length the range written is fixed by the arguments; separation is
+-- still required.
+fn copy_n (dst : char*, src : const char*, n : size_t) {
+    requires { dst ≢ nullptr }
+    requires { src ≢ nullptr }
+    requires { separated (bytes dst n) (bytes src n) }
+    modifies { dst[0 .. n - 1] }
+    throws   { false }
+}
+
+fn compare (a : const char*, b : const char*) -> int {
+    requires { a ≢ nullptr }
+    requires { b ≢ nullptr }
+    throws   { false }
+}
+
+-- 見つからなかった場合を確かめずに参照外ししている。反例が出る。
+-- Dereferenced without checking the not-found case. A counterexample is
+-- expected.
+fn first_found (s : const char*, c : int) -> char {
+    requires { s ≢ nullptr }
+    throws   { false }
+}

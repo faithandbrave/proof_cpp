@@ -763,18 +763,62 @@ ENTRIES: list[StdEntry] = [
         [("requires", "arg0 ≢ nullptr × arg1 ≢ nullptr")],
         "",
     ),
-    # 文字列関数は NUL 終端までの長さに結果が左右される。終端の位置を表せないので、
-    # 黙って通さずに打ち切る。
+    # --- C の文字列関数 -----------------------------------------------------
+    # 読むだけの関数は、終端の位置を知らなくても扱える。null を渡すのが未定義動作
+    # であることと、戻り値が元の領域を指すことは言える（ISO C 7.26.4、7.26.5）。
+    #
+    # C++ では、`const char*` を渡すと `const char*` を返す多重定義が被さって
+    # いて、`_Z6strchrB…` のようなマングル名で現れる。C の名前だけを見ていると、
+    # その外側が契約の無い関数になり、呼び出し側は何も言えなくなる。
     _entry(
-        r"^_?(?:strcpy|strncpy|strcat|strncat|strlen|strcmp|strncmp|strchr|strstr|strdup)$"
-        r"|^__str(?:cpy|cat|ncpy|ncat)_chk$",
+        r"^_?(?:strcmp|strncmp|strcoll)$",
+        "strcmp",
+        [("requires", "arg0 ≢ nullptr × arg1 ≢ nullptr")],
+        "null を渡すのは未定義動作。戻り値の符号までは追わない",
+    ),
+    _entry(
+        r"^_?(?:strchr|strrchr|strstr|strpbrk)$"
+        r"|^_Z\d+(?:strchr|strrchr|strstr|strpbrk)[A-Za-z0-9_]*",
+        "strchr",
+        [
+            ("requires", "arg0 ≢ nullptr"),
+            ("derives", "arg0"),
+            ("may_return_null", "result"),
+        ],
+        "見つからなければ null を返す。参照外しの前に確かめること",
+    ),
+    _entry(
+        r"^_?(?:strdup|strndup)$",
+        "strdup",
+        [("requires", "arg0 ≢ nullptr"), ("allocates", "result"),
+         ("may_return_null", "result")],
+        "確保して複製を返す。free で解放する",
+        "strdup で確保した記憶域",
+        "[C の記憶域]",
+    ),
+    # 長さを渡す形は、書き込む範囲が引数から決まる。memcpy と同じように扱える
+    # （ISO C 7.26.2.4、7.26.3.2）。重なった領域へのコピーは未定義動作である。
+    _entry(
+        r"^_?(?:strncpy|strncat)$|^__str(?:ncpy|ncat)_chk$",
+        "strncpy",
+        [
+            ("requires", "arg0 ≢ nullptr × arg1 ≢ nullptr"),
+            ("requires", "separated (bytes arg0 arg2) (bytes arg1 arg2)"),
+            ("modifies", "arg0[0 .. arg2 - 1]"),
+        ],
+        "書き込む範囲は長さで決まる。重なっていると未定義動作",
+    ),
+    # 長さを渡さない形は、NUL 終端までの長さに結果が左右される。終端の位置を
+    # 表せないので、黙って通さずに打ち切る。
+    _entry(
+        r"^_?(?:strcpy|strcat|strlen)$|^__str(?:cpy|cat)_chk$",
         "strcpy など",
         [],
         "",
         "",
         "",
-        "文字列関数は NUL 終端までの長さに結果が左右され、終端の位置を表せないため、"
-        "まだ扱えない",
+        "長さを渡さない文字列関数は NUL 終端までの長さに結果が左右され、終端の"
+        "位置を表せないため、まだ扱えない",
     ),
     _entry(
         r"^free$",

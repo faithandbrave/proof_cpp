@@ -499,9 +499,18 @@ class StdlibTest(unittest.TestCase):
         文字列関数だけである。終端の位置を表す仕組みがないので、黙って通すと
         長さについて何でも言えてしまう。
         """
-        reason = stdlib.unsupported_reason("strcpy")
-        self.assertIsNotNone(reason)
-        self.assertIn("NUL", reason)
+        for name in ("strcpy", "strcat", "strlen"):
+            reason = stdlib.unsupported_reason(name)
+            self.assertIsNotNone(reason, name)
+            self.assertIn("NUL", reason)
+        # 長さを渡す形と、読むだけの形は扱える。
+        for name in ("strncpy", "strncat", "strcmp", "strncmp", "strdup"):
+            self.assertIsNone(stdlib.unsupported_reason(name), name)
+            self.assertIsNotNone(stdlib.lookup(name), name)
+        # C++ 側の多重定義（`_Z6strchrB…`）にも当たること。当たらないと、その
+        # 外側が契約の無い関数になり、呼び出し側は何も言えなくなる。
+        wrapper = "_Z6strchrB11n240000qe23Ua9enable_ifILb1EEPKci"
+        self.assertIsNotNone(stdlib.lookup(wrapper))
 
     def test_what_is_left_unsupported_is_only_the_string_functions(self) -> None:
         """打ち切っている項目が増えていないこと。

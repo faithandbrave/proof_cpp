@@ -32,3 +32,35 @@ void shift_left_ok(int* a, int n) {
 void copy_halves(int* a) {
     std::memcpy(a, a + 8, 4 * sizeof(int));
 }
+
+// C の文字列関数のうち、長さを渡さないものは NUL 終端までの長さに結果が左右
+// される。終端の位置を表す仕組みがないので、`strcpy` / `strcat` / `strlen` は
+// 打ち切る。長さを渡す `strncpy` は memcpy と同じように扱える。
+// Among the C string functions, those taking no length depend on how far the
+// NUL terminator is. There is no way to express where it sits, so `strcpy`,
+// `strcat` and `strlen` are refused. `strncpy`, which takes a length, is handled
+// like memcpy.
+#include <cstring>
+
+void copy_n(char* dst, const char* src, std::size_t n) noexcept
+{
+    std::strncpy(dst, src, n);
+}
+
+// 読むだけの関数は、終端を知らなくても扱える。null を渡すのが未定義動作である
+// ことは言える。
+// A function that only reads is handled without knowing the terminator: that
+// passing null is undefined can still be said.
+int compare(const char* a, const char* b) noexcept
+{
+    return std::strcmp(a, b);
+}
+
+// 探す側は、見つからなければ null を返す。確かめずに参照外しすれば捕まる。
+// A search returns null when it finds nothing; dereferencing it unchecked is
+// caught.
+char first_found(const char* s, int c) noexcept
+{
+    const char* p = std::strchr(s, c);
+    return *p;
+}

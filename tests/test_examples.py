@@ -1072,9 +1072,17 @@ CASES = [
     (
         "18-cmemory/memcpy.cpp",
         "c++17",
-        {"only": ["copy_apart", "shift_left_ok", "copy_halves"]},
+        {"only": ["copy_apart", "shift_left_ok", "copy_halves", "copy_n", "compare"]},
         0,
         ["証明できた"],
+    ),
+    # 探す側は見つからなければ null を返す。確かめずに参照外しすれば捕まる。
+    (
+        "18-cmemory/memcpy.cpp",
+        "c++17",
+        {"only": ["first_found"]},
+        1,
+        ["null ポインタの参照外し"],
     ),
     (
         "18-cmemory/memcpy.cpp",
