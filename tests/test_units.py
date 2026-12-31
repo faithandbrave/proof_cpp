@@ -582,6 +582,19 @@ module @"t.cpp" attributes {cir.triple = "arm64-apple-macosx26.0.0"} {
         # 中継でない名前はそのまま。
         self.assertEqual(thunk_target("_ZNK1C1bEv"), "_ZNK1C1bEv")
 
+    def test_a_virtual_base_is_read_past_the_vptr(self) -> None:
+        # 仮想継承では、基底の部分オブジェクトが別の型として現れ、自分で仮想
+        # 関数を持つクラスは先頭に vptr を置く。どちらも読み飛ばして拾う。
+        module = parse_module(
+            """
+!rec_Base2Ebase = !cir.struct<"Base.base" packed {data !cir.vptr, data !s32i}>
+!rec_Left = !cir.struct<"Left" {data !cir.vptr, data !rec_Base2Ebase}>
+module @"t.cpp" attributes {cir.triple = "arm64-apple-macosx26.0.0"} {
+}
+"""
+        )
+        self.assertEqual(base_classes(module)["Left"], ["Base"])
+
     def test_the_second_base_contract_reaches_its_override(self) -> None:
         self.assertEqual(
             overrides(self.module),

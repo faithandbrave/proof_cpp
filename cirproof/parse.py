@@ -464,7 +464,10 @@ def base_classes(module: Module) -> dict[str, list[str]]:
     for alias, text in module.aliases.items():
         m = _RECORD_NAME_RE.search(text)
         if m is not None:
-            named[alias] = m.group(1)
+            # 仮想継承では、基底の部分オブジェクトが `"Base.base"` という別の
+            # 型として現れる。クラスとしては同じものを指すので、`.base` を落とす。
+            name = m.group(1)
+            named[alias] = name[: -len(".base")] if name.endswith(".base") else name
     out: dict[str, list[str]] = {}
     for alias, text in module.aliases.items():
         name = named.get(alias)
@@ -473,11 +476,17 @@ def base_classes(module: Module) -> dict[str, list[str]]:
         body = text.split("{", 1)[1] if "{" in text else ""
         found: list[str] = []
         for member in _split_toplevel(body):
+            if "!cir.vptr" in member and "!rec_" not in member:
+                # 自分で仮想関数を持つクラスは、先頭に vptr を置く。基底の
+                # 並びはそのあとに続く。
+                continue
             m = re.search(r"(!rec_[\w.$-]+)", member)
             if m is None or m.group(1) == alias or m.group(1) not in named:
                 # レコード型のメンバが途切れたところで基底の並びは終わる。
                 break
-            found.append(named[m.group(1)])
+            base = named[m.group(1)]
+            if base != name and base not in found:
+                found.append(base)
         if found:
             out[name] = found
     return out

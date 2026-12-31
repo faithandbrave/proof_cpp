@@ -3780,7 +3780,17 @@ class Verifier:
         base = self.value_of(state, op.operands[0])
         idx = self.value_of(state, op.operands[1])
         place = base.expr
-        assert isinstance(place, Place)
+        if not isinstance(place, Place):
+            if op.operands[0] in self._vptr_static or isinstance(base.expr, Opaque):
+                # 仮想基底への変換は、仮想関数表に置かれた「基底までの差」を
+                # 読んでから `this` に足す形になる。表の中身を記憶域として
+                # 持っていないので、ここは追えない。
+                raise UnsupportedConstruct(
+                    "仮想基底の位置を仮想関数表から読む形には対応していない"
+                )
+            raise UnsupportedConstruct(
+                f"ポインタでない値からポインタ演算をしている: {op.header.strip()}"
+            )
         off = idx.expr
         if isinstance(idx.ty, IntType) and idx.ty.width < 64:
             off = (

@@ -395,7 +395,13 @@ The same holds under multiple inheritance. A call through the second base and be
 inheriting the contract written on the base: Record::bytes ← Sized::bytes
 ```
 
-Virtual inheritance (a base marked `virtual`) is not picked up; where it is not, the virtual call is treated as a call without a contract.
+Under virtual inheritance the base's contract reaches the override too. The base subobject appears as a separate type named `"Base.base"`, and a class with virtual functions of its own puts a vptr first, so both are read past to find the bases.
+
+```
+inheriting the contract written on the base: Scaled::read ← Reading::read
+```
+
+Conversion to a virtual base (`Both*` to `Base*`) is not supported, though: the distance to the base is held inside the virtual table, which cannot be read without holding the table's contents as storage. Meeting that shape stops with a note saying it could not be read.
 
 The whole of it is in [`examples/42-virtual/`](examples/42-virtual/).
 
@@ -1766,7 +1772,7 @@ The examples are split into one directory per category. Their comments are writt
 
 | Example | Subject | Result |
 |---------|---------|--------|
-| [`shape.cpp`](examples/42-virtual/shape.cpp) | Inheriting the base's contract | The caller proves the range of the result from the base's contract alone. The override that keeps the contract goes through; the one returning a negative area is refuted by the postcondition. Under multiple inheritance the second base's contract reaches its override too |
+| [`shape.cpp`](examples/42-virtual/shape.cpp) | Inheriting the base's contract | The caller proves the range of the result from the base's contract alone. The override that keeps the contract goes through; the one returning a negative area is refuted by the postcondition. Under multiple inheritance the second base's contract, and under virtual inheritance the virtual base's contract, reach the override too |
 
 ### 41-nonempty
 
@@ -1872,7 +1878,7 @@ Not impossible in principle, but outside this design, which symbolically execute
 
 ### What is merely unimplemented
 
-- Virtual inheritance (a base marked `virtual`: where the base sits is decided at run time, so which slot of which table is not settled statically)
+- Conversion to a virtual base (where the base sits is held inside the virtual table, which cannot be read without holding the table's contents as storage)
 - A pointer to member function that points at a virtual function (it walks the virtual table from `this` as raw bytes)
 - The value of a byte other than the first when an object is viewed as bytes (storage is indexed by element, so only the first byte can be pointed at)
 - Unwinding after a `throw` (the path is read up to the `throw` and stops there)

@@ -55,3 +55,21 @@ fn bytes_of (s : Sized*) -> int {
 -- lands there.
 fn record_bytes () -> int {
 }
+
+-- 仮想基底に書く契約。
+-- The contract on the virtual base.
+type Reading {
+    invariant { 0 ≤ value_ × value_ ≤ 9 }
+}
+
+fn Reading::read (this : Reading*) const -> int {
+    ensures { 0 ≤ result × result ≤ 9 }
+}
+
+fn read_twice (r : Reading*) -> int {
+    requires { r ≢ nullptr }
+    ensures  { 0 ≤ result × result ≤ 18 }
+}
+
+fn scaled_reading () -> int {
+}

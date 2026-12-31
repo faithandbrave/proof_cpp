@@ -1363,6 +1363,21 @@ CASES = [
         1,
         ["契約の出どころ: 基底クラスに書かれた契約（引き継ぎ）", "事後条件 `1 ≤ result`"],
     ),
+    # 仮想継承。基底の部分オブジェクトも vptr も読み飛ばして基底を拾う。
+    (
+        "42-virtual/shape.cpp",
+        "c++17",
+        {"only": ["read_twice", "Scaled::read"]},
+        0,
+        ["Scaled::read ← Reading::read"],
+    ),
+    (
+        "42-virtual/shape.cpp",
+        "c++17",
+        {"only": ["scaled_reading"]},
+        1,
+        ["仮想基底の位置を仮想関数表から読む形には対応していない"],
+    ),
     # 空でない列・null でないポインタ・0 でない除数。検査が型へ移る。
     (
         "41-nonempty/head.cpp",

@@ -96,3 +96,33 @@ int record_bytes()
     Record r;
     return bytes_of(&r);
 }
+
+// 仮想継承。基底の部分オブジェクトが `"Base.base"` という別の型として現れ、
+// 自分で仮想関数を持つクラスは先頭に vptr を置く。どちらも読み飛ばして基底の
+// 並びを拾うので、基底の契約は仮想継承でも上書きに届く。
+// Virtual inheritance. The base subobject appears as a separate type named
+// `"Base.base"`, and a class with virtual functions of its own puts a vptr
+// first. Both are read past to find the bases, so the base's contract reaches
+// the override under virtual inheritance as well.
+struct Reading {
+    int value_;
+    virtual int read() const { return value_; }
+};
+
+// 仮想基底の契約を引き継ぐ。
+// Inherits the contract of the virtual base.
+struct Scaled : virtual Reading {
+    int read() const override { return 5; }
+};
+
+int read_twice(Reading* r)
+{
+    return r->read() * 2;
+}
+
+int scaled_reading()
+{
+    Scaled s;
+    s.value_ = 1;
+    return read_twice(&s);
+}
