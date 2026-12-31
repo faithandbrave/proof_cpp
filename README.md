@@ -1885,7 +1885,7 @@ Their comments are written in both Japanese and English.
 
 | Example | Subject | Result |
 |---------|---------|--------|
-| [`at.cpp`](examples/03-array/at.cpp) / [`at.proof`](examples/03-array/at.proof) | Subscripting and aggregate initialisation | Checks out-of-bounds access and indeterminate reads, and follows initialised element values |
+| [`at.cpp`](examples/03-array/at.cpp) / [`at.proof`](examples/03-array/at.proof) | Subscripting and aggregate initialisation | Checks out-of-bounds access and indeterminate reads, and follows initialised element values. A multidimensional array has each dimension's subscript checked, and one past the inner extent is refuted |
 
 ### 04-pointer
 

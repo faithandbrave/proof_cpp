@@ -2708,6 +2708,10 @@ class Verifier:
             return True
         if str(declared) == str(access):
             return True
+        scalar = (IntType, FloatType, BoolType)
+        if not isinstance(declared, scalar) or not isinstance(access, scalar):
+            # 配列の要素を要素の型で読むなど、別の機構で追っているもの。
+            return True
         # 符号だけ違う同じ幅の整数は、ビットベクタとして同じものである。
         return (
             isinstance(declared, IntType)
@@ -3713,15 +3717,17 @@ class Verifier:
             # `int a[2][3]` の `a[0][5]` のように、内側の寸法を越えて隣の行へ
             # はみ出すアクセスを見逃す。
             dimension = base.ty.pointee.count
-            raw = self._offset_of(self.value_of(state, op.operands[1]).expr)
-            self.require(
-                state,
-                z3.ULT(raw, z3.BitVecVal(dimension, 64)),
-                "out-of-bounds",
-                f"`{self.cells[moved.cell].name}` の添字が、この次元の"
-                f"要素数 {dimension} を越えている",
-                op.header.strip(),
-            )
+            owner = None if moved.is_null else self.cells.get(moved.cell)
+            if owner is not None:
+                raw = self._offset_of(self.value_of(state, op.operands[1]).expr)
+                self.require(
+                    state,
+                    z3.ULT(raw, z3.BitVecVal(dimension, 64)),
+                    "out-of-bounds",
+                    f"`{owner.name}` の添字が、この次元の"
+                    f"要素数 {dimension} を越えている",
+                    op.header.strip(),
+                )
             result_ty = PtrType(base.ty.pointee.element)
         state.vals[op.results[0]] = Value(result_ty, moved)
         return None

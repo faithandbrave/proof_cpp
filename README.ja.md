@@ -1806,7 +1806,7 @@ size_t の幅        : 64 bit
 
 | 例 | 内容 | 結果 |
 |----|------|------|
-| [`at.cpp`](examples/03-array/at.cpp) / [`at.proof`](examples/03-array/at.proof) | 添字アクセスと集成体初期化 | 範囲外アクセス・不定値の読み出しを検査し、初期化した要素の値も追う |
+| [`at.cpp`](examples/03-array/at.cpp) / [`at.proof`](examples/03-array/at.proof) | 添字アクセスと集成体初期化 | 範囲外アクセス・不定値の読み出しを検査し、初期化した要素の値も追う。多次元配列は次元ごとに添字を確かめ、内側の寸法を越えた添字は反例 |
 
 ### 04-pointer — ポインタと寿命
 

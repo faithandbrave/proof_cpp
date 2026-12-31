@@ -9,3 +9,23 @@ fn initialised (i : int) -> int {
 
     ensures  { result ≡ 10 * (i + 1) }
 }
+
+-- 次元ごとに添字を絞れば証明できる。
+-- Narrowing each dimension's subscript proves it.
+fn cell (row : int, col : int) -> int {
+    requires { 0 ≤ row × row < 2 }
+    requires { 0 ≤ col × col < 3 }
+
+    ensures  { result ≡ 3 * row + col + 1 }
+}
+
+-- 内側の寸法を越えた添字。反例が出る。
+-- A subscript past the inner extent: a counterexample comes out.
+fn spills (row : int) -> int {
+    requires { 0 ≤ row × row < 2 }
+}
+
+fn from_row (m : int*, col : int) -> int {
+    requires { m ≢ nullptr }
+    requires { 0 ≤ col × col < 3 }
+}
