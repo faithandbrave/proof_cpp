@@ -953,6 +953,19 @@ ENTRIES: list[StdEntry] = [
         [("sets", "engaged")],
         "",
     ),
+    # swap は入れ替えるだけなので、どちらも分からなくなることはない。契約が
+    # 無いと、`a.swap(b)` のあとに `*a` が使えるかどうかさえ言えなくなる。
+    _entry(
+        rf"^_ZN{_NS}\d*(?:optional|unique_ptr)I.*E4swap{_TAG}ER"
+        rf"|^_ZN{_NS}4swap{_TAG}.*(?:optional|unique_ptr)I",
+        "std::optional::swap",
+        [
+            ("invalidates", "this"),
+            ("swaps", "engaged"),
+            ("swaps", HELD_CLAUSE),
+        ],
+        "相手と中身を入れ替える",
+    ),
     _entry(
         r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*optionalI.*E7emplace",
         "std::optional::emplace",

@@ -99,3 +99,35 @@ int empty_or(int fallback) noexcept
     std::optional<int> o;
     return o.value_or(fallback);
 }
+
+// 自己代入では中身を失わない。相手から受け取るものが自分の持ち物だからである。
+// Self-assignment does not lose the value: what comes from the other side is
+// what this one already held.
+#include <utility>
+
+int self_assign() noexcept
+{
+    std::optional<int> o = 3;
+    o = o;
+    return *o;
+}
+
+// swap は入れ替えるだけなので、どちらも分からなくなることはない。メンバの
+// `swap` でも `std::swap` でも同じ。
+// A swap only exchanges, so neither side goes unknown -- the member `swap` and
+// `std::swap` alike.
+int after_swap() noexcept
+{
+    std::optional<int> a = 3;
+    std::optional<int> b = 7;
+    a.swap(b);
+    return *a;
+}
+
+int after_std_swap() noexcept
+{
+    std::optional<int> a = 3;
+    std::optional<int> b = 7;
+    std::swap(a, b);
+    return *a;
+}

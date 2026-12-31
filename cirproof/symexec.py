@@ -6850,7 +6850,14 @@ class Verifier:
         # （実際に `o = 3; o = 7;` で起きた）。読むだけの呼び出しでは捨てない。
         mutating = any(c.kind in MUTATING_CLAUSES for c in callee_spec.clauses)
         if mutating and args and isinstance(args[0].expr, Place):
-            if not args[0].expr.is_null:
+            # 自分自身への代入では捨てない。`o = o` で中身が分からなくなるのは
+            # 行き過ぎで、相手から受け取るものが自分の持ち物だからである。
+            same = (
+                len(args) >= 2
+                and isinstance(args[1].expr, Place)
+                and args[1].expr.cell == args[0].expr.cell
+            )
+            if not args[0].expr.is_null and not same:
                 state.counters.pop((args[0].expr.cell, HELD_VALUE), None)
 
         # 所有だけを手放し、解放はしない（`unique_ptr::release`）。握っていた資源は
@@ -6879,6 +6886,30 @@ class Verifier:
                         f"`{callee_spec.name}` が返した記憶域の出どころを追えて"
                         "いないため、解放されるかどうかを確かめていない"
                     )
+
+        # 相手と状態を入れ替える（`swap`）。入れ替えだけなので、どちらも
+        # 分からなくなることはない。契約が無いと、`a.swap(b)` のあとに
+        # `*a` が使えるかどうかさえ言えなくなる。
+        for clause in callee_spec.of_kind("swaps"):
+            if not isinstance(clause.expr, spec_mod.Ref) or len(args) < 2:
+                continue
+            left, right = args[0].expr, args[1].expr
+            if not (isinstance(left, Place) and isinstance(right, Place)):
+                continue
+            if left.is_null or right.is_null or left.cell == right.cell:
+                continue
+            name = clause.expr.name
+            if name == HELD_VALUE:
+                store = state.counters
+            else:
+                store = state.flags
+            a = store.get((left.cell, name))
+            b = store.get((right.cell, name))
+            for cell, value in ((left.cell, b), (right.cell, a)):
+                if value is None:
+                    store.pop((cell, name), None)
+                else:
+                    store[(cell, name)] = value
 
         # 相手の状態をそのまま受け取る（コピー代入・ムーブ代入）。等号で結ぶと、
         # 古い状態との間で矛盾が起き、そこから何でも証明できてしまう。代入として

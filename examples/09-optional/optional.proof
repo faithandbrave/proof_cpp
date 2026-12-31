@@ -31,3 +31,20 @@ fn empty_or (fallback : int) -> int {
     throws  { false }
     ensures { result ≡ fallback }
 }
+
+fn self_assign () -> int {
+    throws  { false }
+    ensures { result ≡ 3 }
+}
+
+-- 入れ替えたので 7 になる。
+-- Exchanged, so it is 7.
+fn after_swap () -> int {
+    throws  { false }
+    ensures { result ≡ 7 }
+}
+
+fn after_std_swap () -> int {
+    throws  { false }
+    ensures { result ≡ 7 }
+}
