@@ -7134,6 +7134,31 @@ class Verifier:
                     table, raw, z3.BoolVal(value)
                 )
 
+        # 第1引数のその状態を、分からなくする。`clears`（偽にする）と違い、
+        # 真偽のどちらとも言わない。イテレータを動かしたあと、終端かどうかが
+        # 分からなくなるのがこれにあたる。偽にすると「終端ではない」と断じる
+        # ことになり、最後の要素から進めた形で嘘になる。
+        for clause in callee_spec.of_kind("forgets"):
+            if not isinstance(clause.expr, spec_mod.Ref):
+                self._note_ignored_clause(
+                    clause, callee_spec.name, "状態の名前を 1 つ書くこと"
+                )
+                continue
+            if args and isinstance(args[0].expr, Place):
+                cell = args[0].expr.cell
+                name = clause.expr.name
+                # 消すだけでは足りない。`past_end` のように既定が偽の旗は、
+                # 消すと「偽である」に戻ってしまい、断じたのと同じになる。
+                # 新しい未知の値を置いて、どちらとも言わない状態にする。
+                label = self.cells[cell].name if cell in self.cells else str(cell)
+                if (cell, name) in state.flags or name in self._DEFAULT_FALSE_FLAGS:
+                    state.flags[(cell, name)] = z3.Bool(
+                        self.fresh(f"flag.{label}.{name}#{cell}")
+                    )
+                else:
+                    state.flags.pop((cell, name), None)
+                state.counters.pop((cell, name), None)
+
         # オブジェクトの状態を書き換える（std::optional が値を持つかなど）。
         # `modifies` による忘却より後に置く。前に置くと、同じ契約に書いた
         # `modifies { b }` が、その契約自身の `clears { engaged }` を

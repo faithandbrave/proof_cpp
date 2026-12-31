@@ -1128,6 +1128,11 @@ ENTRIES: list[StdEntry] = [
         [
             ("ensures", "(past_end arg0 × past_end arg1) → ¬ result"),
             ("ensures", "¬ result → (past_end arg0 ≡ past_end arg1)"),
+            # 終端と違うなら、終端ではない。`for (it = begin; it != end; ++it)`
+            # の見張りが `¬ past_end it` を立てるのに要る。これが無いと、
+            # `++` の側で「終端でない」と断じるほかなくなる。
+            ("ensures", "(result × past_end arg1) → ¬ past_end arg0"),
+            ("ensures", "(result × past_end arg0) → ¬ past_end arg1"),
         ],
         "同じ列の終端イテレータどうしは等しいので、違えばどちらかは終端でない",
     ),
@@ -1403,7 +1408,12 @@ ENTRIES: list[StdEntry] = [
         # comes off.
         rf"^_ZN{_NS}\d*(?:__wrap_iter|__normal_iterator)I.*E(?:pp|mm|pL|mI){_TAG}",
         "イテレータを動かす (operator++ / operator-- / += / -=)",
-        [("clears", "past_end")],
+        # 動かした先が終端かどうかは分からない。最後の要素から進めれば終端に
+        # なる。`clears past_end`（終端ではない）と書いていたため、
+        # `auto it = v.begin(); ++it; *it;` が要素 1 つの列でも通っていた。
+        # 見張りの `it != end` のほうで「終端でない」が立つようにしたので、
+        # ここは忘れるだけでよい。
+        [("forgets", "past_end")],
         "動かした先は終端とは限らない",
     ),
     _entry(

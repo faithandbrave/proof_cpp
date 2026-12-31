@@ -478,6 +478,8 @@ _LIBRARY_ONLY_KINDS = (
     "writes_elements",
     # スレッドの本体へ引数を渡す構築。渡した先の寿命を見るための目印。
     "starts_thread",
+    # 第1引数のその状態を、分からなくする。`clears`（偽にする）とは違う。
+    "forgets",
     # 戻り値の旗を、条件そのものとして置く。
     "sets_result_pred",
     # 戻り値の旗を、分からないものとして置く。

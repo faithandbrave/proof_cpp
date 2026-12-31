@@ -1,0 +1,15 @@
+-- 見張りのある書き方。不変条件は `true` でよい。終端でないことは見張りが立てる。
+-- The guarded shape: the invariant can be `true`, the guard establishing that it
+-- is not past the end.
+fn last_of (v : const vector&) -> int {
+    requires  { size v ≤ 100 }
+    invariant { true }
+    throws    { false }
+}
+
+-- 見張りがないので、参照外しの事前条件を満たせない。反例が出る。
+-- Unguarded, the precondition of the dereference cannot be met.
+fn past_the_end (v : const vector&) -> int {
+    requires { size v ≡ 1 }
+    throws   { false }
+}
