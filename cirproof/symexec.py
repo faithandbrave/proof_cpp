@@ -120,6 +120,9 @@ class Cell:
     # リテラルがこれにあたる。const_cast で外しても、書き込めば未定義動作
     # （[dcl.type.cv]/4）。
     read_only: bool = False
+    # 共用体のメンバなら、(共用体の記憶域, メンバの番号, メンバの名前)。
+    # 活性でないメンバの読み出しを見つけるために使う。
+    union_member: tuple[int, int, str] | None = None
 
 
 IDX = z3.BitVecSort(64)
@@ -285,6 +288,11 @@ class State:
     # このパスで中身を書き換えた記憶域。呼び出し側が「この関数は何も書かない」
     # と見なせるかの判断に使う。
     touched: set[int] = field(default_factory=set)
+    # 共用体で、いまどのメンバが活性か。共用体の記憶域 -> メンバの番号。
+    # 活性でないメンバを読むと未定義動作なので（[class.union]/2）、書いたときに
+    # 覚えて、読むときに照合する。番号が入っていなければ、まだどれも書かれて
+    # いない。
+    union_active: dict[int, int] = field(default_factory=dict)
     # try の中にいる深さ。0 なら、ここで飛んだ例外は関数の外へ出ていく。
     in_try: int = 0
     status: str = "run"  # run / return / break / continue
@@ -312,6 +320,7 @@ class State:
             pending_flags={k: list(v) for k, v in self.pending_flags.items()},
             inferred=set(self.inferred),
             touched=set(self.touched),
+            union_active=dict(self.union_active),
             in_try=self.in_try,
             status=self.status,
             retval=self.retval,
@@ -1794,6 +1803,7 @@ class Verifier:
                 raise UnsupportedConstruct("添字が記号のポインタ配列への書き込みには対応していない")
             state.ptr_data.setdefault(place.cell, {})[key] = value.expr
             state.init[place.cell] = z3.Store(state.init[place.cell], place.offset, z3.BoolVal(True))
+            self._note_union_write(state, place)
 
             # 局所変数のアドレスを、関数より長く生きるところへ入れている。
             # 関数を抜けた時点で、そのポインタは宙に浮く（[basic.life]/5）。
@@ -1834,6 +1844,7 @@ class Verifier:
             return None
 
         self.store_mem(state, place, value)
+        self._note_union_write(state, place)
 
         # 値渡しのクラス引数が、入口で局所変数へ写されたところ。呼び出し側が
         # 不変条件を満たすものとして作ったオブジェクトなので、ここから先はそれを
@@ -1849,6 +1860,49 @@ class Verifier:
             # 見ていなければ、呼び出し先の事後条件と結びつかない。
             state.vals[op.operands[0]] = Value(value.ty, place)
         return None
+
+    def _note_union_write(self, state: State, place: Place) -> None:
+        """共用体のメンバへ書いたら、そのメンバが活性になる（[class.union]/2）。"""
+        info = self.cells.get(place.cell)
+        if info is None or info.union_member is None:
+            return
+        parent, index, _ = info.union_member
+        state.union_active[parent] = index
+
+    def _check_union_read(self, state: State, place: Place, op: Op) -> None:
+        """活性でないメンバの読み出しを見つける。
+
+        どのメンバが活性か分からないとき（共用体を丸ごと写した、引数で受け取った）
+        は何も言わない。そこを言い当てるには記憶域の中身をバイト単位で持つ必要が
+        あり、いまの持ち方では分からないためである。初期化されていない共用体の
+        読み出しは、不定値の読み出しとして別に捕まる。
+        """
+        info = self.cells.get(place.cell)
+        if info is None or info.union_member is None:
+            return
+        parent, index, name = info.union_member
+        active = state.union_active.get(parent)
+        if active is None or active == index:
+            return
+        other = next(
+            (
+                cell.union_member[2]
+                for cell in self.cells.values()
+                if cell.union_member is not None
+                and cell.union_member[0] == parent
+                and cell.union_member[1] == active
+            ),
+            f"{active} 番目",
+        )
+        owner = self.cells[parent].name
+        self.require(
+            state,
+            z3.BoolVal(False),
+            "inactive-union-member",
+            f"共用体 `{owner}` の活性でないメンバ `{name}` を読み出している"
+            f"（いま値が入っているのは `{other}`）",
+            op.header.strip(),
+        )
 
     def _assume_type_invariant(self, state: State, place: Place, record_text: str) -> None:
         """その場所にあるオブジェクトの型の不変条件を、仮定としてパスに加える。"""
@@ -1913,6 +1967,8 @@ class Verifier:
                 f"未初期化の `{cell.name}` を読み出している",
                 op.header.strip(),
             )
+
+        self._check_union_read(state, place, op)
 
         loaded = self.load_mem(state, place, ty)
         if isinstance(ty, OpaqueType) and isinstance(loaded.expr, Opaque):
@@ -3337,15 +3393,13 @@ class Verifier:
             raise UnsupportedConstruct(f"メンバの型が読めない: {op.header.strip()}")
 
         base = self.value_of(state, op.operands[0])
-        if "union<" in str(base.ty):
-            # 共用体はメンバが記憶域を共有する。メンバごとに別の記憶域として
-            # 扱うと、非アクティブなメンバを読んだときに前に書いた値が残って
-            # いることになり、成り立たないことを証明してしまう。型の別名を
-            # 展開した綴りで見ないと、`!rec_U` のままでは判別できない。
-            raise UnsupportedConstruct(
-                "共用体のメンバへのアクセスには対応していない"
-                "（非アクティブなメンバの読み出しを区別できないため）"
-            )
+        # 共用体はメンバが記憶域を共有する。メンバごとに別の記憶域として扱うが、
+        # どのメンバが活性かを覚えておき、活性でないメンバの読み出しを未定義動作
+        # として報告する（[class.union]/2）。前に書いた値が別のメンバとして残って
+        # いるように見えるのは、その読み出しを許すときだけなので、検査を通った
+        # プログラムについては食い違わない。型の別名を展開した綴りで見ないと、
+        # `!rec_U` のままでは共用体だと分からない。
+        is_union = "union<" in str(base.ty)
         if not isinstance(base.expr, Place):
             raise UnsupportedConstruct("メンバを取り出す先がオブジェクトでない")
         if not self.check_access(state, base.expr, op, "メンバへのアクセス"):
@@ -3386,6 +3440,9 @@ class Verifier:
         # 親の寿命が尽きていれば、メンバもそうである。
         if base.expr.cell in state.dead:
             state.dead.add(cell)
+
+        if is_union:
+            self.cells[cell].union_member = (base.expr.cell, index, name)
 
         state.vals[op.results[0]] = Value(
             ptr_ty, Place(cell, _zero_offset(), base.expr.origin, base.expr.version)

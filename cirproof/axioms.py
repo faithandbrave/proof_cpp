@@ -113,6 +113,15 @@ LANGUAGE_AXIOMS: tuple[Axiom, ...] = (
         ("uninitialized-read", "erroneous-read"),
     ),
     Axiom(
+        "inactive-union-member",
+        "[class.union]/2",
+        "共用体のうち、いちどに値を持つのは 1 つのメンバだけである。活性でない"
+        "メンバを読み出すと、動作は未定義である。",
+        "At most one member of a union holds a value at a time; reading a member"
+        " that is not the active one has undefined behaviour.",
+        ("inactive-union-member",),
+    ),
+    Axiom(
         "const-write",
         "[dcl.type.cv]/4",
         "const オブジェクトへの書き込みの動作は未定義である。",

@@ -1199,6 +1199,21 @@ CASES = [
         0,
         ["red_of", "neighbour_kept", "signed_range"],
     ),
+    # 共用体。書いたメンバを読む形は通り、別のメンバを読む形は反例になる。
+    (
+        "40-union/variant.cpp",
+        "c++17",
+        {"only": ["round_trip", "integer_of"]},
+        0,
+        ["round_trip", "integer_of"],
+    ),
+    (
+        "40-union/variant.cpp",
+        "c++17",
+        {"only": ["punned"]},
+        1,
+        ["活性でないメンバ `i` を読み出している"],
+    ),
 ]
 
 

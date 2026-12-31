@@ -1729,6 +1729,12 @@ Their comments are written in both Japanese and English.
 |---------|---------|--------|
 | [`generic.cpp`](examples/36-template/generic.cpp) | A function template and a class template | One contract for `twice` covers the int and the long instantiation. An explicit instantiation verifies the whole API of `Ring<int, 4>`. Pushing without checking goes out of range on the fifth one |
 
+### 40-union
+
+| Example | Subject | Result |
+|---------|---------|--------|
+| [`variant.cpp`](examples/40-union/variant.cpp) | Which member is active | Reading the member that was written, and reading a tagged union according to its tag, are proved. Reading another member -- type punning -- is refuted as a read of an inactive member |
+
 ### 39-bitfield
 
 | Example | Subject | Result |
@@ -1841,7 +1847,6 @@ Not impossible in principle, but outside this design, which symbolically execute
 ### What is merely unimplemented
 
 - The target of a virtual call (a derived class inheriting a base's contract; constructors and destructors do go through)
-- Access to a union member (an inactive member's read cannot be told apart, so verification stops)
 - `goto` and unstructured control flow (`cir.br`)
 - A function pointer stored in a variable, and a pointer to member function
 - A write through a type read as another (`reinterpret_cast` and then a store)
@@ -1948,8 +1953,8 @@ sets these out in three groups.
 - **Needs a different model** (memory ordering, thread interleaving, priority
   inversion, a template as opposed to an instantiation). Outside this design,
   but a different design reaches them
-- **Merely unimplemented** (the target of a virtual call, unions, `goto`).
-  Work puts them in
+- **Merely unimplemented** (the target of a virtual call, `goto`, pointers to
+  member functions). Work puts them in
 
 The limit of expressive power belongs to the second group. Widening what can be
 quantified over means leaving this decidable fragment, and at that moment the

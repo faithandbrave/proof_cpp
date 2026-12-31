@@ -1,0 +1,16 @@
+-- 書いたメンバを読む形は、そのまま読み出せる。
+-- Reading the member that was written gives the value back.
+fn round_trip (v : int) -> int {
+    ensures { result ≡ v }
+}
+
+-- 別のメンバを読む形は、活性でないメンバの読み出しとして反例が出る。
+-- Reading another member is refuted as a read of an inactive member.
+fn punned () -> int {
+}
+
+-- 標識つきの共用体。標識の通りに読んでいるので、未定義動作は起きない。
+-- A tagged union read according to its tag: no undefined behaviour.
+fn integer_of (v : int) -> int {
+    ensures { result ≡ v }
+}
