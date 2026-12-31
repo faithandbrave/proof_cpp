@@ -1688,39 +1688,57 @@ def run_case(name: str, std: str, options: dict) -> tuple[int, str]:
     return code, buffer.getvalue()
 
 
+# 成果物の往復を確かめる例。検証条件の種別が互いに違うものを選んである。
+# 書き出せない種別があると、成果物の意味（検証器を通さずに解き直せること）が
+# その分だけ崩れるので、種別ごとに一度は通しておきたい。
+_CERTIFICATE_CASES = [
+    ("01-integer/add.cpp", "c++17"),      # 桁あふれ、事後条件
+    ("50-range/algorithm.cpp", "c++23"),  # 範囲にならないイテレータの対
+    ("46-aliasing/punning.cpp", "c++17"), # 型を読み替えたアクセス
+    ("40-union/variant.cpp", "c++17"),    # 活性でないメンバ
+    ("43-goto/jump.cpp", "c++17"),        # ラベルを切れ目にした不変条件
+]
+
+
 def check_certificate() -> int:
     """証明の成果物を書き出し、検証器を通さずに解き直せることを確かめる。
 
     ここで見たいのは、書き出した問いだけでソルバが同じ答えを出すことである。
     記号実行が C++ の意味を写せているかはここでは問わない（それは上の例が見る）。
     """
-    with tempfile.TemporaryDirectory() as tmp:
-        out = Path(tmp) / "proof"
-        buffer = io.StringIO()
-        with contextlib.redirect_stdout(buffer):
-            code = driver_main(
-                [
-                    str(EXAMPLES / "01-integer" / "add.cpp"),
-                    "--clang",
-                    CLANG,
-                    "--emit-proof",
-                    str(out),
-                ]
-            )
-        if code != 0:
-            print("NG  証明の成果物: 検証そのものが通らなかった")
-            print(buffer.getvalue())
-            return 1
-        buffer = io.StringIO()
-        with contextlib.redirect_stdout(buffer):
-            code = driver_main(["--recheck", str(out)])
-        text = buffer.getvalue()
-        if code != 0 or "書き出した証明をすべて解き直せた" not in text:
-            print("NG  証明の成果物: 解き直せなかった")
-            print(text)
-            return 1
-        print("OK  証明の成果物を書き出して解き直す")
-        return 0
+    for name, std in _CERTIFICATE_CASES:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "proof"
+            buffer = io.StringIO()
+            with contextlib.redirect_stdout(buffer), contextlib.redirect_stderr(
+                io.StringIO()
+            ):
+                driver_main(
+                    [
+                        str(EXAMPLES / name),
+                        "--clang",
+                        CLANG,
+                        "--std",
+                        std,
+                        "--all",
+                        "--emit-proof",
+                        str(out),
+                    ]
+                )
+            if not (out / "manifest.json").exists():
+                print(f"NG  証明の成果物: {name} で書き出せなかった")
+                print(buffer.getvalue())
+                return 1
+            buffer = io.StringIO()
+            with contextlib.redirect_stdout(buffer):
+                code = driver_main(["--recheck", str(out)])
+            text = buffer.getvalue()
+            if code != 0 or "書き出した証明をすべて解き直せた" not in text:
+                print(f"NG  証明の成果物: {name} を解き直せなかった")
+                print(text)
+                return 1
+    print(f"OK  証明の成果物を書き出して解き直す（{len(_CERTIFICATE_CASES)} 例）")
+    return 0
 
 
 def check_baseline() -> int:
