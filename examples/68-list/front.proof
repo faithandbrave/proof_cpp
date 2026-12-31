@@ -29,3 +29,17 @@ fn deref_begin (l : const list&) -> int {
 fn guarded_begin (l : const list&) -> int {
     throws { false }
 }
+
+-- 端から端まで歩くだけなら通る。
+-- Walking from end to end goes through.
+fn walk (l : const list&) -> int {
+    invariant { true }
+    throws    { false }
+}
+
+-- 要素が 1 つのときに終端を参照外しする。
+-- With a single element this dereferences the end.
+fn one_past (l : const list&) -> int {
+    requires { 0 < size l }
+    throws   { false }
+}

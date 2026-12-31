@@ -64,3 +64,25 @@ int guarded_begin(const std::list<int>& l)
     }
     return *l.begin();
 }
+
+// イテレータで端から端まで歩く。比較の契約にも綴りを足したので、契約の無い
+// 呼び出しが残らない。
+// Walking from end to end with an iterator. The spelling was added to the
+// comparison contracts too, so no contract-less call is left.
+int walk(const std::list<int>& l)
+{
+    int last = 0;
+    for (auto it = l.begin(); it != l.end(); ++it) {
+        last = *it;
+    }
+    return last;
+}
+
+// 1 つ進めた先は、要素が 1 つなら終端である。反例が出る。
+// One step on is the end when there is a single element: a counterexample.
+int one_past(const std::list<int>& l)
+{
+    auto it = l.begin();
+    ++it;
+    return *it;
+}

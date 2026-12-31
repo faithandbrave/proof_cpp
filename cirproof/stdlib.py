@@ -1125,7 +1125,7 @@ ENTRIES: list[StdEntry] = [
     # 出る。「違えば終端でない」と言うと嘘になる（終端でない 2 点も違うため）
     # ので、この向きでしか言わない。
     _entry(
-        rf"^_ZN{_NS}eq{_TAG}.*(?:__tree|__map|__hash_map|__wrap)_",
+        rf"^_ZN{_NS}eq{_TAG}.*(?:__tree|__map|__hash_map|__wrap|__list|__forward_list)_",
         "イテレータの operator==",
         [
             ("ensures", "(past_end arg0 × past_end arg1) → result"),
@@ -1134,7 +1134,7 @@ ENTRIES: list[StdEntry] = [
         "同じ列の終端イテレータどうしは等しく、等しいなら終端かどうかも一致する",
     ),
     _entry(
-        rf"^_ZN{_NS}ne{_TAG}.*(?:__tree|__map|__hash_map|__wrap)_",
+        rf"^_ZN{_NS}ne{_TAG}.*(?:__tree|__map|__hash_map|__wrap|__list|__forward_list)_",
         "イテレータの operator!=",
         [
             ("ensures", "(past_end arg0 × past_end arg1) → ¬ result"),
