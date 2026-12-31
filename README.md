@@ -929,6 +929,15 @@ The body of a catch clause is verified too. Where in the try the throw came from
 
 What is held, though, is taken as it was before the try was entered: how far the acquisitions had got when the throw happened is unknown, and that intermediate state cannot be expressed. Entering a catch is reported as a gap.
 
+On a path that leaves through a `throw`, whether what was acquired has been released is asked as well. Unwinding does not call `free`, so reaching a `throw` while still holding it leaks. What the report points at is not a `return` but the `throw` the path left through.
+
+```
+  [counterexample] a resource is not released
+         storage acquired is not released before the function returns: storage acquired with malloc
+         at: examples/15-exception/noexcept.cpp:104:9
+                       throw std::runtime_error("bad");
+```
+
 ## Keeping floating point away from NaN
 
 Floating point arithmetic is solved under the rules of IEEE 754. NaN is not undefined behaviour but a value the standard prescribes; an unintended one is usually a mistake all the same, so a contract can require its absence.
@@ -1868,7 +1877,7 @@ Not impossible in principle, but outside this design, which symbolically execute
 - What is seen when an object is viewed as bytes (the access itself is let through as allowed; the value read is not followed)
 - Unwinding after a `throw` (the path is read up to the `throw` and stops there)
 - The body of a destructor that does not declare `frees(owned)` (without that declaration, what it was holding is unknown)
-- What is held at the point of a throw (the catch is verified, but what is held is taken from before the try)
+- What is held at the point of a throw, as seen from the side that caught it (the catch is verified, but what is held is taken from before the try)
 - `contract_assert` (it cannot be expressed as an annotation)
 - Aliasing combinations among five or more pointer parameters of the same pointee type (up to four are examined)
 - Pointer arithmetic across the dimensions of a multidimensional array (each dimension's subscript is checked)

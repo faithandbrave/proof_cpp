@@ -11,6 +11,8 @@
 #include <optional>
 #include <vector>
 #include <cstddef>
+#include <cstdlib>
+#include <stdexcept>
 
 // 投げないと宣言しているのに、判定せずに value を呼んでいる。
 // Declared not to throw, yet calls value without checking.
@@ -83,4 +85,40 @@ int divide_in_catch(std::optional<int> o, int d) noexcept
     } catch (...) {
         return 100 / d;
     }
+}
+
+// 例外が飛ぶ経路でも、確保したものを手放したかは問われる。巻き戻しでは
+// `free` は呼ばれないので、確保したまま `throw` に達すれば漏れる。報告が指すのは
+// `return` ではなく、抜けた場所である `throw` のほうになる。
+// Whether what was acquired has been released is asked on a throwing path as
+// well: unwinding does not call `free`, so reaching a `throw` while still
+// holding it leaks. What the report points at is the `throw` it left through,
+// not a `return`.
+int leak_on_throw(std::size_t n, int flag)
+{
+    int* p = (int*)std::malloc(n * sizeof(int));
+    if (p == nullptr) {
+        return -1;
+    }
+    if (flag < 0) {
+        throw std::runtime_error("bad");
+    }
+    std::free(p);
+    return 0;
+}
+
+// 投げる前に手放している。
+// Released before the throw.
+int freed_before_throw(std::size_t n, int flag)
+{
+    int* p = (int*)std::malloc(n * sizeof(int));
+    if (p == nullptr) {
+        return -1;
+    }
+    if (flag < 0) {
+        std::free(p);
+        throw std::runtime_error("bad");
+    }
+    std::free(p);
+    return 0;
 }

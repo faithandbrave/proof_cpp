@@ -82,6 +82,21 @@ CASES = [
         1,
         ["0 による除算", "noexcept.cpp:84"],
     ),
+    # 例外が飛ぶ経路での資源漏れ。報告は抜けた場所である `throw` を指す。
+    (
+        "15-exception/noexcept.cpp",
+        "c++17",
+        {"only": ["leak_on_throw"]},
+        1,
+        ["資源の解放忘れ", "throw std::runtime_error"],
+    ),
+    (
+        "15-exception/noexcept.cpp",
+        "c++17",
+        {"only": ["freed_before_throw"]},
+        1,
+        ["検証条件: 0 件", "`throw` から先"],
+    ),
     (
         "15-exception/noexcept.cpp",
         "c++17",

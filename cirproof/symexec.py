@@ -391,6 +391,9 @@ class State:
     cut_origin: set[str] = field(default_factory=set)
     # 不変条件の無いラベルを、この経路が何回通ったか。展開を打ち切るために使う。
     visits: dict[int, int] = field(default_factory=dict)
+    # この経路が関数を抜けた場所。出口で分かる誤り（解放忘れなど）を、
+    # どこで抜けた経路の話なのかと一緒に出すために使う。
+    exit_loc: tuple[str, int, int] | None = None
 
     def fork(self) -> State:
         return State(
@@ -424,6 +427,7 @@ class State:
             entry_pc=list(self.entry_pc),
             cut_origin=set(self.cut_origin),
             visits=dict(self.visits),
+            exit_loc=self.exit_loc,
         )
 
     @property
@@ -671,7 +675,16 @@ class Verifier:
             return z3.BitVecSort(self.env.target.pointer_width)
         raise UnsupportedConstruct(f"記憶域に置けない型: {ty}")
 
-    def require(self, state: State, condition, kind: str, message: str, detail: str = "") -> None:
+    def require(
+        self,
+        state: State,
+        condition,
+        kind: str,
+        message: str,
+        detail: str = "",
+        *,
+        loc: tuple[str, int, int] | None = None,
+    ) -> None:
         """未定義動作を避けるための証明義務を積む。
 
         単純化して恒真になる条件（添字が定数のスカラー変数へのアクセスなど）は
@@ -689,7 +702,7 @@ class Verifier:
                 condition=condition,
                 path=state.path,
                 detail=detail,
-                loc=getattr(self.current_op, "loc", None),
+                loc=loc if loc is not None else getattr(self.current_op, "loc", None),
             )
         )
 
@@ -1633,6 +1646,11 @@ class Verifier:
                     if cell in allowed or cell not in st.data:
                         continue
                     info = self.cells.get(cell)
+                    if info is not None and info.read_only:
+                        # 書き換えてはいけない記憶域（文字列リテラルなど）は、
+                        # 何をしても変わらない。契約の無い関数へ渡したあとに
+                        # 知識を捨てた分まで「変わった」と言わない。
+                        continue
                     name = info.name if info is not None else str(cell)
                     self.obligations.append(
                         Obligation(
@@ -1688,7 +1706,9 @@ class Verifier:
                         sorted(names)
                     )
                     kind_name = "memory-leak"
-                self.require(st, z3.BoolVal(False), kind_name, message, "")
+                self.require(
+                    st, z3.BoolVal(False), kind_name, message, "", loc=st.exit_loc
+                )
 
         # 型の不変条件を出口で確かめる。private メンバは外から壊せないので、
         # 公開メンバ関数を一通りこれで検証すれば、その型を使う側は不変条件を
@@ -5460,6 +5480,7 @@ class Verifier:
 
     def op_cir_return(self, op: Op, state: State):
         state.status = "return"
+        state.exit_loc = getattr(op, "loc", None)
         if op.operands:
             state.retval = self.value_of(state, op.operands[0])
             place = state.retval.expr
@@ -5637,6 +5658,9 @@ class Verifier:
             "`throw` から先（例外が飛んだあと）は検証していない"
         )
         state.status = "return"
+        # この経路は `throw` で抜ける。出口で分かる誤り（解放忘れなど）は、
+        # `return` ではなくここを指す。
+        state.exit_loc = getattr(op, "loc", None)
         return [state]
 
     def op_cir_eh_typeid(self, op: Op, state: State):

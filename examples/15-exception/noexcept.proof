@@ -33,3 +33,14 @@ fn recovered (o : optional) -> int {
 fn divide_in_catch (o : optional, d : int) -> int {
     throws { false }
 }
+
+-- 例外が飛ぶ経路で確保したものが残る。報告は `throw` のほうを指す。
+-- What was acquired is left over on the throwing path, and the report points at
+-- the `throw`.
+fn leak_on_throw (n : size_t, flag : int) -> int {
+    requires { 1 ≤ n × n ≤ 1000 }
+}
+
+fn freed_before_throw (n : size_t, flag : int) -> int {
+    requires { 1 ≤ n × n ≤ 1000 }
+}
