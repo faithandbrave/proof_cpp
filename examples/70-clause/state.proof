@@ -1,0 +1,114 @@
+-- 旗を立てる。`sets` は名前だけを書く節なので、条件式は書けない。
+-- Raises the flag. `sets` is a name-only clause, so no condition may be written.
+fn open_it (h : Handle*) {
+    requires { h ≢ nullptr }
+    sets     { open }
+    modifies { h }
+    throws   { false }
+}
+
+-- 旗を下ろす。
+-- Lowers the flag.
+fn close_it (h : Handle*) {
+    requires { h ≢ nullptr }
+    clears   { open }
+    modifies { h }
+    throws   { false }
+}
+
+-- 旗を読み出す。`returns` は、その旗をそのまま返すことを表す。
+-- Reads the flag back. `returns` says the flag itself comes back.
+fn is_open (h : const Handle*) -> bool {
+    requires { h ≢ nullptr }
+    returns  { open }
+    throws   { false }
+}
+
+-- 数を返す。`counts` は、その数をそのまま返すことを表す。
+-- Returns a number. `counts` says the number itself comes back.
+fn size_of (h : const Handle*) -> int {
+    requires { h ≢ nullptr }
+    counts   { size }
+    throws   { false }
+}
+
+-- 開いた直後なので真。
+-- Just after opening, so true.
+fn open_then_check (h : Handle*) -> bool {
+    requires { h ≢ nullptr }
+    ensures  { result }
+    throws   { false }
+}
+
+-- 閉じた直後なので偽。
+-- Just after closing, so false.
+fn close_then_check (h : Handle*) -> bool {
+    requires { h ≢ nullptr }
+    ensures  { ¬ result }
+    throws   { false }
+}
+
+-- 開いてから閉じたので偽。
+-- Opened and then closed, so false.
+fn open_close_check (h : Handle*) -> bool {
+    requires { h ≢ nullptr }
+    ensures  { ¬ result }
+    throws   { false }
+}
+
+-- 何もしていないので分からない。真だと言うと反例が出る。
+-- Nothing was done, so it is not known: claiming true is refuted.
+fn unknown_state (h : Handle*) -> bool {
+    requires { h ≢ nullptr }
+    ensures  { result }
+    throws   { false }
+}
+
+-- 同じ数を 2 回足す。偶数になる。
+-- The same number added twice, so it comes out even.
+fn size_twice (h : const Handle*) -> int {
+    requires { h ≢ nullptr }
+    requires { 0 ≤ size h × size h ≤ 1000 }
+    ensures  { result ≡ 2 * size h }
+    throws   { false }
+}
+
+-- 戻り値に旗を立てる。`sets_result` は、返したものに付ける節である。
+-- Raises a flag on the result. `sets_result` is the clause that puts it on what
+-- came back.
+fn end_cursor (h : Handle*) -> Cursor {
+    requires    { h ≢ nullptr }
+    sets_result { past_end }
+    throws      { false }
+}
+
+-- 戻り値の旗を下ろす。
+-- Lowers the flag on the result.
+fn first_cursor (h : Handle*) -> Cursor {
+    requires      { h ≢ nullptr }
+    clears_result { past_end }
+    throws        { false }
+}
+
+-- 旗を読み出す。
+-- Reads the flag back.
+fn at_end (c : Cursor) -> bool {
+    returns { past_end }
+    throws  { false }
+}
+
+-- 終端を返したのだから、終端である。
+-- The end was returned, so it is the end.
+fn end_is_end (h : Handle*) -> bool {
+    requires { h ≢ nullptr }
+    ensures  { result }
+    throws   { false }
+}
+
+-- 先頭を返したのだから、終端ではない。
+-- The first was returned, so it is not the end.
+fn first_is_not_end (h : Handle*) -> bool {
+    requires { h ≢ nullptr }
+    ensures  { ¬ result }
+    throws   { false }
+}

@@ -1,0 +1,82 @@
+-- 取り出した参照は、この道具から出たものである。`derives` でそう言っておくと、
+-- 道具が変わったときに無効になる。
+-- A reference taken out came from this handle. Saying so with `derives` makes it
+-- go stale when the handle changes.
+fn element_at (b : Buffer*, index : int) -> int* {
+    requires { b ≢ nullptr }
+    requires { 0 ≤ index × index < count b }
+    derives  { b }
+    throws   { false }
+}
+
+-- 育てると、取り出してあった参照は無効になる。
+-- Growing makes a reference taken out earlier go stale.
+fn grow (b : Buffer*) {
+    requires    { b ≢ nullptr }
+    invalidates { b }
+    modifies    { b }
+    throws      { false }
+}
+
+-- 抱えていた記憶域を手放す。`owns` は、その道具が持ち物を抱えていることを表す。
+-- Lets go of the storage it held. `owns` says the handle is holding something.
+fn make_buffer () -> Buffer* {
+    allocates       { result }
+    may_return_null { result }
+    throws          { false }
+}
+
+fn release (b : Buffer*) {
+    requires { b ≢ nullptr }
+    owns     { b }
+    frees    { b }
+    throws   { false }
+}
+
+-- 育てたあとに使う。反例が出る。
+-- Used after growing: a counterexample comes out.
+fn stale_after_grow (b : Buffer*) -> int {
+    requires { b ≢ nullptr }
+    requires { 0 < count b }
+    throws   { false }
+}
+
+-- 育てる前に使う。通る。
+-- Used before growing, and it goes through.
+fn fresh_before_grow (b : Buffer*) -> int {
+    requires { b ≢ nullptr }
+    requires { 0 < count b }
+    throws   { false }
+}
+
+-- 作って手放す。釣り合う。
+-- Made and let go: it balances.
+fn owns_and_releases () {
+    throws { false }
+}
+
+-- 手放さずに抜ける。反例が出る。
+-- Leaves without letting go: a counterexample.
+fn owns_and_drops () {
+    throws { false }
+}
+
+-- 確かめずに置く前提。報告に「検証せずに置いた前提」として出る。
+-- A premise taken without checking, shown in the report as such.
+fn divide_assumed (d : int) -> int {
+    assume { d ≢ 0 }
+    throws { false }
+}
+
+-- 呼び出し側が示す義務。
+-- An obligation for the caller to show.
+fn divide_required (d : int) -> int {
+    requires { d ≢ 0 }
+    throws   { false }
+}
+
+-- どちらも書かない。反例が出る。
+-- Neither is written: a counterexample comes out.
+fn divide_unguarded (d : int) -> int {
+    throws { false }
+}

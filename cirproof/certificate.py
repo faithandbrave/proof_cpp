@@ -121,6 +121,10 @@ class Certificate:
         # いないので、監査される側の成果物に残す。残さないと、解き直した人が
         # 確かめた範囲を見誤る。
         self.relaxed: list[str] = []
+        # 契約に `assume` として置いた、検証しない前提。呼び出し側でも確かめ
+        # ないので、証明はこの前提の上に乗っている。成果物に残さないと、
+        # 解き直した人には何の上に立った証明か分からない。
+        self.assumptions: list[str] = []
         self.entries: list[Entry] = []
         # マングル名 -> 証明できた検証条件の件数。すべて通った関数だけを入れる。
         self.verified: dict[str, int] = {}
@@ -263,6 +267,7 @@ class Certificate:
             "extra_args": self.extra_args,
             "premises": self.axiom_idents,
             "relaxed": self.relaxed,
+            "assumptions": self.assumptions,
             "not_verified_functions": self.not_verified,
             "verified_functions": [
                 {"symbol": symbol, "proved": count}

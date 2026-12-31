@@ -327,6 +327,72 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # 状態と戻り値の節を人が書いた契約で使う。
+    (
+        "70-clause/state.cpp",
+        "c++17",
+        {
+            "only": [
+                "open_then_check",
+                "close_then_check",
+                "open_close_check",
+                "size_twice",
+                "end_is_end",
+                "first_is_not_end",
+            ]
+        },
+        0,
+        ["証明できた"],
+    ),
+    (
+        "70-clause/state.cpp",
+        "c++17",
+        {"only": ["unknown_state"]},
+        1,
+        ["事後条件"],
+    ),
+    # 所有と無効化と仮定の節。`assume` は報告に必ず出す。
+    (
+        "70-clause/ownership.cpp",
+        "c++17",
+        {
+            "only": [
+                "fresh_before_grow",
+                "owns_and_releases",
+                "divide_required",
+            ]
+        },
+        0,
+        ["証明できた"],
+    ),
+    (
+        "70-clause/ownership.cpp",
+        "c++17",
+        {"only": ["divide_assumed"]},
+        0,
+        ["検証せずに置いた前提"],
+    ),
+    (
+        "70-clause/ownership.cpp",
+        "c++17",
+        {"only": ["stale_after_grow"]},
+        1,
+        [],
+    ),
+    (
+        "70-clause/ownership.cpp",
+        "c++17",
+        {"only": ["owns_and_drops"]},
+        1,
+        ["解放忘れ"],
+    ),
+    (
+        "70-clause/ownership.cpp",
+        "c++17",
+        {"only": ["divide_unguarded"]},
+        1,
+        ["0 による除算"],
+    ),
     # 確保と解放の節を人が書いた契約で使う。
     (
         "70-clause/memory.cpp",

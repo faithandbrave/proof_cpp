@@ -1948,6 +1948,24 @@ def verify_function(
     else:
         print("  契約なし（未定義動作の検査のみ）")
 
+    # 検証せずに置いた前提を並べる。`assume` は呼び出し側でも検査しないので、
+    # 黙っていると、証明がこの前提の上に乗っていることが誰にも分からない。
+    # 判定は下げない（下げると逃げ道として使えなくなる）が、必ず見せる。
+    if fspec:
+        assumed = [
+            c.source for c in fspec.of_kind("assume") if c.origin != "inferred"
+        ]
+        if assumed:
+            print(
+                "  検証せずに置いた前提（呼び出し側でも確かめない）: "
+                + "、".join(f"`{text}`" for text in assumed)
+            )
+            if certificate is not None:
+                for text in assumed:
+                    note = f"{fspec.name}: assume {{ {text} }}"
+                    if note not in certificate.assumptions:
+                        certificate.assumptions.append(note)
+
     # 同じ条件の義務は一度だけ解く。ループを展開すると同じものが何十件も並ぶ。
     solved: dict[tuple, CheckResult] = {}
     results: list[CheckResult] = []
@@ -2218,6 +2236,15 @@ def run_recheck(directory: Path, timeout_ms: int) -> int:
             "  この証明は検査を緩めて書き出されている（"
             + "、".join(relaxed)
             + "）。緩めた分は確かめていない"
+        )
+    # 検証せずに置いた前提。解き直しても、この前提そのものは出てこない。
+    # 何の上に立った証明かを、解き直す人に伝える。
+    assumptions = manifest.get("assumptions") or []
+    if assumptions:
+        print(
+            "  この証明は、検証していない前提の上に立っている（"
+            + "、".join(assumptions)
+            + "）。呼び出し側でも確かめていない"
         )
     print()
 

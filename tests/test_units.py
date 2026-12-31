@@ -2448,5 +2448,36 @@ class DeclaredExtentTest(unittest.TestCase):
             )
         )
 
+
+class AssumptionDisclosureTest(unittest.TestCase):
+    ROOT = Path(__file__).resolve().parent.parent
+
+    """`assume` で置いた前提が、成果物に残ること。
+
+    呼び出し側でも確かめない前提なので、黙っていると証明が何の上に立っている
+    かが分からない。緩めた記録（`relaxed`）と同じく、監査される側に残す。
+    """
+
+    def test_the_manifest_has_a_place_for_assumptions(self):
+        source = (self.ROOT / "cirproof" / "certificate.py").read_text()
+        self.assertIn(
+            '"assumptions": self.assumptions',
+            source,
+            "目録に assumptions が無い。`assume` を書いても成果物に残らない",
+        )
+
+    def test_the_report_and_the_recheck_both_show_them(self):
+        source = (self.ROOT / "cirproof" / "driver.py").read_text()
+        self.assertIn(
+            "検証せずに置いた前提",
+            source,
+            "検証のときに前提を見せていない",
+        )
+        self.assertIn(
+            "検証していない前提の上に立っている",
+            source,
+            "解き直すときに前提を見せていない",
+        )
+
 if __name__ == "__main__":
     unittest.main()
