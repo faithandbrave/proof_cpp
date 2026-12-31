@@ -523,6 +523,7 @@ class State:
             flags=dict(self.flags),
             counters=dict(self.counters),
             members=dict(self.members),
+            elements=dict(self.elements),
             derived=dict(self.derived),
             pending_derive=dict(self.pending_derive),
             pending_flags={k: list(v) for k, v in self.pending_flags.items()},
@@ -2510,6 +2511,7 @@ class Verifier:
             }
             arbitrary.flags = {k: v for k, v in arbitrary.flags.items() if k[0] != cell}
             arbitrary.members.pop(cell, None)
+            arbitrary.elements.pop(cell, None)
         if self._calls_without_contract(ops):
             self.forget_reachable(arbitrary, [])
         saved_old = self._old_allowed

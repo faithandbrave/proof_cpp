@@ -1605,6 +1605,27 @@ class ForgettingTest(unittest.TestCase):
             "捨てないなら、その理由を KEPT に書くこと: " + ", ".join(sorted(unknown)),
         )
 
+    def test_every_per_cell_field_is_copied_on_fork(self) -> None:
+        """記憶域ごとの状態が、パスを分けるときに写されていること。
+
+        `fork` に書き忘れると、分岐のたびにその状態が丸ごと消える。嘘には
+        ならないが、ループの不変条件が保てなくなるなど、効かない形で壊れる。
+        要素の値 (`elements`) で実際に踏んだ。
+        """
+        source = (Path(symexec.__file__)).read_text(encoding="utf-8")
+        body = source.split("def fork", 1)[1].split("\n    def ", 1)[0]
+        missing = sorted(
+            name
+            for name in self.per_cell_fields()
+            if f"self.{name}" not in body
+        )
+        self.assertEqual(
+            missing,
+            [],
+            "この状態が `fork` で写されていない（分岐のたびに消える）: "
+            + ", ".join(missing),
+        )
+
     def test_the_fields_that_must_be_forgotten_are_forgotten(self) -> None:
         source = (Path(symexec.__file__)).read_text(encoding="utf-8")
         body = source.split("def reset_storage", 1)[1].split("\n    def ", 1)[0]
