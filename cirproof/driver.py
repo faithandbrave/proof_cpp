@@ -332,18 +332,6 @@ def delegates_to_sibling(module: Module, func: Func) -> bool:
     return bool(called & siblings & set(module.funcs))
 
 
-def match_function(
-    module: Module,
-    name: str,
-    arity: int | None,
-    param_types: list[str] | None = None,
-    is_const: bool | None = None,
-) -> Func | None:
-    """契約に書かれた名前から、検証する関数を 1 つ選ぶ。"""
-    found = match_functions(module, name, arity, param_types, is_const)
-    return found[0] if found else None
-
-
 def match_functions(
     module: Module,
     name: str,

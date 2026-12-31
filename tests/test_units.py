@@ -578,6 +578,31 @@ class StdlibTest(unittest.TestCase):
         )
         self.assertIsNotNone(parsed)
 
+    def test_no_public_helper_goes_unused(self) -> None:
+        """誰からも呼ばれていない関数が残っていないこと。
+
+        使われない関数は、あとで使われたときに誤りの入り口になる。実際に
+        `match_function` が残っていて、多重定義のうち先頭だけを返す形だった。
+        const 版と非 const 版を取り違える誤りは、このセッションで別途踏んで
+        いる。
+        """
+        import re
+
+        package = Path(symexec.__file__).parent
+        sources = {p.stem: p.read_text(encoding="utf-8") for p in package.glob("*.py")}
+        everything = "\n".join(sources.values())
+        for folder in ("tests", "tools"):
+            for path in (Path(__file__).parent.parent / folder).glob("*.py"):
+                everything += "\n" + path.read_text(encoding="utf-8")
+        unused = [
+            f"{mod}.{name}"
+            for mod, text in sources.items()
+            for name in re.findall(r"^def ([a-z][a-z0-9_]*)\(", text, re.M)
+            if not name.startswith("_")
+            and len(re.findall(rf"\b{name}\b", everything)) <= 1
+        ]
+        self.assertEqual(unused, [], "使われていない関数: " + ", ".join(unused))
+
     def test_the_manifest_says_what_it_did_not_look_at(self) -> None:
         """見ていない関数が、成果物から読めること。
 
