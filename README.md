@@ -161,6 +161,8 @@ Four more make a real project easier to approach.
 ./verify src/foo.cpp --all --baseline proof.baseline
 ```
 
+A baseline silences only what matches on all three of the function's mangled name, the kind of check and the message. An unproved obligation of the same kind, raised in another function, stays a failure. Since the mechanism exists to silence failures, matching too widely would swallow new ones; the example tests check that dropping one line from the baseline brings that failure back.
+
 ### Leaving the proof behind
 
 By default a successful proof leaves nothing but the report: the solver said "unsatisfiable", and that has to be taken on faith. With `--emit-proof` the queries handed to the solver are written out.

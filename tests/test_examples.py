@@ -1723,6 +1723,61 @@ def check_certificate() -> int:
         return 0
 
 
+def check_baseline() -> int:
+    """既知の未証明を基準線に残し、新しい失敗はそれでも落ちることを確かめる。
+
+    基準線は失敗を黙らせる仕組みなので、広く当たりすぎると新しい失敗まで飲み
+    込む。既存のコードに当て始めるときに頼る機能で、ここが緩いと「通っている」
+    ことに意味がなくなる。
+    """
+    source = EXAMPLES / "01-integer" / "undefined_behavior.cpp"
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "baseline.txt"
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            driver_main(
+                [str(source), "--clang", CLANG, "--all", "--write-baseline", str(path)]
+            )
+        if not path.exists() or not path.read_text(encoding="utf-8").strip():
+            print("NG  基準線: 書き出せなかった")
+            print(buffer.getvalue())
+            return 1
+        lines = [
+            line
+            for line in path.read_text(encoding="utf-8").splitlines()
+            if line and not line.startswith("#")
+        ]
+        if not lines:
+            print("NG  基準線: 中身が空だった")
+            return 1
+
+        # 挙げたものは失敗に数えない。
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = driver_main(
+                [str(source), "--clang", CLANG, "--all", "--baseline", str(path)]
+            )
+        if code != 0:
+            print("NG  基準線: 挙げた未証明が失敗のままだった")
+            print(buffer.getvalue())
+            return 1
+
+        # 1 行減らせば、その分はまた失敗になる。黙らせているのが「挙げたものだけ」
+        # であることの裏返しである。
+        path.write_text("\n".join(lines[1:]) + "\n", encoding="utf-8")
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = driver_main(
+                [str(source), "--clang", CLANG, "--all", "--baseline", str(path)]
+            )
+        if code == 0:
+            print("NG  基準線: 挙げていない未証明まで飲み込んでいる")
+            print(buffer.getvalue())
+            return 1
+        print("OK  基準線に挙げた未証明だけを失敗から外す")
+        return 0
+
+
 def check_dependent_repo() -> int:
     """値に依存する型のライブラリが、単体で配れる形に組み立つことを確かめる。
 
@@ -1803,6 +1858,7 @@ def main() -> int:
         else:
             print(f"OK  {label}")
     extra = check_certificate()
+    extra += check_baseline()
     extra += check_dependent_repo()
     print()
     print(f"{len(CASES) - failures}/{len(CASES)} 件が期待どおり")
