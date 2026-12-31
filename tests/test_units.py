@@ -1311,6 +1311,24 @@ class ReadmeLinkTest(unittest.TestCase):
     def test_the_english_readme_has_no_broken_link(self) -> None:
         self.assertEqual(self.broken("README.md"), [])
 
+    def test_every_example_is_exercised(self) -> None:
+        """例は、回帰テストから一度は参照されていること。
+
+        README に載せた例が一度も回されないと、黙って腐る。例を足したときに
+        テストへ足し忘れないよう、ここで突き合わせる。
+        """
+        cases = (self.ROOT / "tests" / "test_examples.py").read_text(encoding="utf-8")
+        missing = sorted(
+            f"{path.parent.name}/{path.name}"
+            for path in (self.ROOT / "examples").glob("*/*.cpp")
+            if f"{path.parent.name}/{path.name}" not in cases
+        )
+        self.assertEqual(
+            missing,
+            [],
+            "この例を回している回帰テストが無い: " + ", ".join(missing),
+        )
+
     def test_every_example_is_listed(self) -> None:
         text = (self.ROOT / "README.ja.md").read_text(encoding="utf-8")
         english = (self.ROOT / "README.md").read_text(encoding="utf-8")

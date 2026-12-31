@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import subprocess
 import sys
 import tempfile
@@ -1796,6 +1797,59 @@ def check_baseline() -> int:
         return 0
 
 
+def check_json() -> int:
+    """CI から読む JSON が、読める形で、位置まで入っていること。
+
+    この出力は人ではなく道具が読む。鍵の名前や入れ子が変わると、読む側が黙って
+    壊れる。落ちた条件の位置（ファイル・行・列）が入っていることまで見る。
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "report.json"
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer), contextlib.redirect_stderr(io.StringIO()):
+            driver_main(
+                [
+                    str(EXAMPLES / "01-integer" / "undefined_behavior.cpp"),
+                    "--clang",
+                    CLANG,
+                    "--all",
+                    "--json",
+                    str(out),
+                ]
+            )
+        if not out.exists():
+            print("NG  JSON: 書き出されなかった")
+            print(buffer.getvalue())
+            return 1
+        try:
+            report = json.loads(out.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            print(f"NG  JSON: 読めない（{exc}）")
+            return 1
+        for key in ("source", "std", "functions"):
+            if key not in report:
+                print(f"NG  JSON: 最上位に {key} が無い")
+                return 1
+        refuted = [
+            ob
+            for func in report["functions"]
+            for ob in func.get("obligations", [])
+            if ob.get("status") == "refuted"
+        ]
+        if not refuted:
+            print("NG  JSON: 反例が 1 件も入っていない（この例には必ずある）")
+            return 1
+        for key in ("kind", "label", "message", "status", "file", "line", "column"):
+            if key not in refuted[0]:
+                print(f"NG  JSON: 反例に {key} が無い")
+                return 1
+        if not isinstance(refuted[0]["line"], int):
+            print("NG  JSON: 行が数で入っていない")
+            return 1
+        print("OK  CI から読む JSON に、落ちた条件が位置つきで入る")
+        return 0
+
+
 def check_emit_llvm() -> int:
     """検証を通ったときだけ LLVM IR を書き出し、印を付けても壊れないこと。
 
@@ -1940,6 +1994,7 @@ def main() -> int:
     extra = check_certificate()
     extra += check_baseline()
     extra += check_emit_llvm()
+    extra += check_json()
     extra += check_dependent_repo()
     print()
     print(f"{len(CASES) - failures}/{len(CASES)} 件が期待どおり")
