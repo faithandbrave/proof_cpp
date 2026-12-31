@@ -1893,6 +1893,7 @@ size_t の幅        : 64 bit
 | [`frame.cpp`](examples/05-contract/frame.cpp) / [`frame.proof`](examples/05-contract/frame.proof) | フレーム条件 | 書き換えない記憶域の知識が保たれることを示す |
 | [`frame_range.cpp`](examples/05-contract/frame_range.cpp) / [`frame_range.proof`](examples/05-contract/frame_range.proof) | 範囲を限ったフレーム条件 | 配列の一部だけを埋める関数のあとでも、範囲外の値が分かる |
 | [`side_effect.cpp`](examples/05-contract/side_effect.cpp) / [`side_effect.proof`](examples/05-contract/side_effect.proof) | 呼び出し先の副作用 | 契約の無い関数の後はグローバル変数の値を当てにしない |
+| [`contradiction.cpp`](examples/05-contract/contradiction.cpp) / [`contradiction.proof`](examples/05-contract/contradiction.proof) | 矛盾した事前条件 | 同時に満たせない条件を書くと、何も確かめられていないことを未検証として報告する |
 | [`input_validation.cpp`](examples/05-contract/input_validation.cpp) / [`input_validation.proof`](examples/05-contract/input_validation.proof) | 外部入力 | 検証漏れを反例で指摘し、信頼境界を明示する |
 
 ### 06-concurrency — 並行性

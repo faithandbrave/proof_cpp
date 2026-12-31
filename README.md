@@ -1567,6 +1567,7 @@ The examples are split into one directory per category. Their comments are writt
 | [`frame.cpp`](examples/05-contract/frame.cpp) / [`frame.proof`](examples/05-contract/frame.proof) | Frame condition | Shows that knowledge about unmodified storage is preserved |
 | [`frame_range.cpp`](examples/05-contract/frame_range.cpp) / [`frame_range.proof`](examples/05-contract/frame_range.proof) | A narrowed frame | Values outside the written range stay known across the call |
 | [`side_effect.cpp`](examples/05-contract/side_effect.cpp) / [`side_effect.proof`](examples/05-contract/side_effect.proof) | Callee side effects | Global values are not relied on across a call without a contract |
+| [`contradiction.cpp`](examples/05-contract/contradiction.cpp) / [`contradiction.proof`](examples/05-contract/contradiction.proof) | A precondition that contradicts itself | Writing conditions that cannot hold at once is reported as a gap: nothing about that function has been established |
 | [`input_validation.cpp`](examples/05-contract/input_validation.cpp) / [`input_validation.proof`](examples/05-contract/input_validation.proof) | External input | Points out missing validation and makes the trust boundary explicit |
 
 ### 06-concurrency

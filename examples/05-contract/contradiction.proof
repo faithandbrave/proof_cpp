@@ -1,0 +1,17 @@
+-- 同時に満たせない 2 つの条件。`0 < x` と `x < 0` は両立しない。
+-- Two conditions that cannot hold at once: `0 < x` and `x < 0`.
+fn never_called (x : int) -> int {
+    requires { 0 < x }
+    requires { x < 0 }
+
+    ensures  { result ≡ 42 }
+}
+
+-- 両立する条件。0 を除いてあるので、割り算は通る。
+-- Conditions that do hold together; zero is excluded, so the division goes
+-- through.
+fn reachable (x : int) -> int {
+    requires { 0 < x × x ≤ 100 }
+
+    ensures  { 1 ≤ result × result ≤ 100 }
+}

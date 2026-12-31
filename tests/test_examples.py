@@ -211,6 +211,21 @@ CASES = [
     # 関数をまたいだ検証。呼び出し側で事前条件を証明する。
     ("05-contract/pipeline.cpp", "c++17", {"only": ["percentage", "safe_report"]}, 0, ["証明できた"]),
     ("05-contract/pipeline.cpp", "c++17", {"only": ["report"]}, 1, ["呼び出し先の事前条件", "whole = 0"]),
+    # 矛盾した事前条件。何も確かめられていないことを未検証として報告する。
+    (
+        "05-contract/contradiction.cpp",
+        "c++17",
+        {"only": ["reachable"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "05-contract/contradiction.cpp",
+        "c++17",
+        {"only": ["never_called"]},
+        1,
+        ["事前条件を同時に満たす入力が無い", "証明しきれていない"],
+    ),
     # ポインタ引数の別名。
     ("04-pointer/alias.cpp", "c++17", {"only": ["distinct"]}, 0, ["証明できた"]),
     (
