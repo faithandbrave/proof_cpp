@@ -1395,6 +1395,8 @@ int third_element(proof::vec<int, 4> a)
 
 `vec<int, 4>::at` has not one precondition, and freedom from out-of-bounds access is still proved, because the parameter type `fin<4>` carries that the index is below 4. A class parameter passed by value is given the invariant of its type, so the callee may rely on it.
 
+Naming a member of a by-value struct **from a contract** is not possible yet. Taking `struct View { int* p; std::size_t n; };` by value and writing `v.p != nullptr` stops at "a value type the specification cannot handle" as a precondition, and at "`v.p` has no value yet" as a postcondition. There are two reasons. A precondition is evaluated in the entry state, while a by-value struct is copied into a local at the head of the body, where that copy does not exist yet; and after the copy, storing a whole struct leaves no symbol in the members. A type invariant -- the `proof::fin<4>` shape -- works because a separate path imposes it after the copy, and naming a member from a contract does not go through that path. Taking the parameter by reference (`const View&`) allows both.
+
 A length fixed only at run time cannot sit in a type. There, the length and the region are paired instead -- Σ(n : nat).Vec n from dependent type theory, written as a C++ struct with an invariant.
 
 ```cpp
