@@ -573,6 +573,9 @@ class Verifier:
         # {番地, this の調整} という組で現れ、低い 1 ビットで仮想かどうかを
         # 見分ける。番地を整数で持たないと、そのビット演算が追えない。
         self._member_read_cache: dict[str, set[str]] = {}
+        # 仮想関数表の中の位置（バイト）。仮想関数を指すメンバ関数
+        # ポインタから取り出した値を、行き先に直すまで運ぶ。
+        self._vtable_byte_offset: dict[str, int] = {}
         self._fn_address: dict[str, int] = {}
         self._address_fn: dict[int, str] = {}
         # 仮想呼び出しとして扱った行き先。報告に出す。
@@ -2609,6 +2612,17 @@ class Verifier:
 
         ty = cell.elem_ty
         key = self._offset_key(place.offset)
+        # オブジェクトの先頭からポインタを読み出している。多相なクラスなら、
+        # そこにあるのは vptr である（Itanium ABI）。仮想関数を指すメンバ関数
+        # ポインタは、この読み出しを通って表を辿る形になる。
+        if key == 0 and op.results:
+            record = self._polymorphic_record(cell)
+            if record is not None and self._loads_pointer(op):
+                state.vals[op.results[0]] = Value(
+                    PtrType(OpaqueType("!cir.vptr")), Opaque()
+                )
+                self._vptr_static[op.results[0]] = record
+                return None
         if key == 0 and place.cell in state.const_record:
             state.vals[op.results[0]] = Value(
                 ty, ConstRecord(state.const_record[place.cell])
@@ -2737,6 +2751,32 @@ class Verifier:
             op.header.strip(),
         )
         return False
+
+    def _polymorphic_record(self, cell: Cell) -> str | None:
+        """その記憶域が、仮想関数表を持つクラスのオブジェクトなら、その名前。"""
+        for text in (cell.declared_ty, str(cell.elem_ty)):
+            record = self._record_name(text) if text else None
+            if record is not None and record in self.vtables:
+                return record
+        return None
+
+    @staticmethod
+    def _loads_pointer(op: Op) -> bool:
+        """この読み出しが、バイトを指すポインタを取り出しているか。
+
+        vptr はどのクラスでも同じ位置にあるが、ClangIR 上では `!cir.ptr<!s8i>`
+        や `!cir.ptr<!void>` として読まれる。
+        """
+        m = re.search(r",\s*(\S.*)$", op.header.strip())
+        if m is None:
+            return False
+        text = m.group(1).strip()
+        return text in (
+            "!cir.ptr<!s8i>",
+            "!cir.ptr<!u8i>",
+            "!cir.ptr<!void>",
+            "!cir.vptr",
+        )
 
     def _uninitialized_kind(self, cell: Cell | None = None) -> str:
         """不定値の読み出しをどう呼ぶか。
@@ -3638,6 +3678,11 @@ class Verifier:
                             self.fresh(f"mem.{cell.name}"), IDX, sort
                         )
             state.vals[op.results[0]] = Value(dst_ty, value.expr)
+            # 仮想呼び出しの印は、型を読み替えても消えない。
+            if op.operands[0] in self._virtual_targets:
+                self._virtual_targets.add(op.results[0])
+            if op.operands[0] in self._vptr_static:
+                self._vptr_static[op.results[0]] = self._vptr_static[op.operands[0]]
             return None
 
         raise UnsupportedConstruct(f"未対応の cast 種別 `{kind}`")
@@ -3693,6 +3738,13 @@ class Verifier:
         規格では、配列の要素か、その末尾のひとつ先までしかポインタを作れない。
         その外側を作ること自体が未定義動作なので、参照外しを待たずに確かめる。
         """
+        # vptr からの移動は、仮想関数表の中の位置を指している。仮想関数を指す
+        # メンバ関数ポインタがこの形で現れるので、ここで行き先に直す。
+        if len(op.operands) >= 2 and op.operands[0] in self._vptr_static:
+            resolved = self._virtual_from_table(op, state)
+            if resolved is not None:
+                return resolved
+
         base, moved = self._strided_place(op, state)
         cell = self.cells.get(moved.cell)
         limit = None if moved.is_null else self.element_count(state, moved.cell)
@@ -3707,6 +3759,35 @@ class Verifier:
             )
         state.vals[op.results[0]] = Value(base.ty, moved)
         return None
+
+    def _virtual_from_table(self, op: Op, state: State):
+        """vptr と、表の中のバイト位置から、呼び出しの行き先を引く。
+
+        行き先は静的な型の表から引く。動的な型は分からないので、**基底に
+        書かれた契約**だけで呼び出しを要約する（仮想呼び出しと同じ扱い）。
+        """
+        record = self._vptr_static.get(op.operands[0])
+        offset = self._vtable_byte_offset.get(op.operands[1])
+        if offset is None:
+            value = state.vals.get(op.operands[1])
+            if value is None or not z3.is_bv(value.expr):
+                return None
+            simplified = z3.simplify(value.expr)
+            if not z3.is_bv_value(simplified):
+                return None
+            offset = simplified.as_long()
+        entries = self.vtables.get(record or "", [])
+        width = self.env.target.pointer_width // 8
+        if offset % width != 0:
+            return None
+        index = offset // width
+        if index >= len(entries) or not op.results:
+            return None
+        state.vals[op.results[0]] = Value(
+            PtrType(OpaqueType("!cir.func")), FunctionRef(entries[index])
+        )
+        self._virtual_targets.add(op.results[0])
+        return [state]
 
     def op_cir_get_element(self, op: Op, state: State):
         # 添字アクセスの範囲は、読み書きのところで確かめる。
@@ -4035,16 +4116,11 @@ class Verifier:
                 f"中身の分からない集成体からメンバを取り出している: {op.header.strip()}"
             )
         # 仮想関数を指すメンバ関数ポインタは、`this` から仮想関数表を生のバイト
-        # 列として辿る形になる。そこを記号実行すると、ありもしない参照外しを
-        # 報告してしまうので、読めなかったことを言って止める。
-        if (
-            len(fields) == 2
-            and isinstance(fields[1], int)
-            and fields[1] % 2 == 1
-        ):
-            raise UnsupportedConstruct(
-                "仮想関数を指すメンバ関数ポインタには対応していない"
-            )
+        # 列として辿る形になる。番地ではなく表の中の位置が入っているので、
+        # 取り出した値を「表の何バイト目か」として覚えておく。
+        if len(fields) == 2 and isinstance(fields[1], int) and fields[1] % 2 == 1:
+            if index == 0 and isinstance(fields[0], int):
+                self._vtable_byte_offset[op.results[0]] = fields[0]
         value = fields[index]
         if isinstance(value, str):
             # 関数そのもの。番地として置き、`int_to_ptr` で引き戻す。
@@ -5324,11 +5400,18 @@ class Verifier:
             if not self._satisfiable(st.pc):
                 continue
             ops = op.region(region)
+            # 枝が返すのが仮想呼び出しの行き先なら、その印を結果へ引き継ぐ。
+            # 仮想関数を指すメンバ関数ポインタが、この形で行き先を運んでくる。
+            yielded = [
+                o.operands[0] for o in ops if o.name == "cir.yield" and o.operands
+            ]
             results = self.exec_ops(ops, [st])
             for r in results:
                 # cir.yield が結果を `__yield__` に残す。
                 if "__yield__" in r.vals and op.results:
                     r.vals[op.results[0]] = r.vals.pop("__yield__")
+                    if any(name in self._virtual_targets for name in yielded):
+                        self._virtual_targets.add(op.results[0])
                 out.append(r)
         return out
 

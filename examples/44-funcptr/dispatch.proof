@@ -51,3 +51,18 @@ fn pick_member (c : const Counter&, big : bool) -> int {
 -- A call through a null function pointer.
 fn call_null (x : int) -> int {
 }
+
+-- 仮想関数に書く契約。メンバ関数ポインタを通しても、これで要約される。
+-- The contract written on the virtual function: going through a pointer to
+-- member function is summarised by it too.
+fn Tagged::kind (this : const Tagged*) -> int {
+    ensures { 1 ≤ result × result ≤ 9 }
+}
+
+fn virtual_member (t : const Tagged&) -> int {
+    ensures { 1 ≤ result × result ≤ 9 }
+}
+
+fn tagged_kind () -> int {
+    ensures { 1 ≤ result × result ≤ 9 }
+}

@@ -11,9 +11,11 @@
 from __future__ import annotations
 
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
+from urllib.parse import unquote
 
 import z3
 
@@ -960,6 +962,66 @@ class AliasPartitionTest(unittest.TestCase):
 
     def test_four_parameters_give_fifteen_ways(self) -> None:
         self.assertEqual(len(symexec._partitions([0, 1, 2, 3])), 15)
+
+
+def _github_slug(heading: str) -> str:
+    """GitHub が見出しに付ける印（アンカー）と同じ綴りを作る。
+
+    小文字にして、語を作らない文字（読点や括弧）を落とし、空白をハイフンに
+    する。仮名や漢字は残るが、`、` のような約物は落ちる。
+    """
+    text = heading.strip().lower()
+    kept = []
+    for ch in text:
+        if ch.isalnum() or ch in " -_" or "\u3040" <= ch <= "\u9fff" or ch == "ー":
+            kept.append(ch)
+    return "".join(kept).strip().replace(" ", "-")
+
+
+class ReadmeLinkTest(unittest.TestCase):
+    """README のリンクが切れていないこと。
+
+    例を足すたびに README の一覧も足すので、綴り違いや消し忘れがそのまま残る。
+    ClangIR を要しない検査なので、単体テストの側に置く。
+    """
+
+    ROOT = Path(__file__).resolve().parent.parent
+
+    def broken(self, name: str) -> list[str]:
+        text = (self.ROOT / name).read_text(encoding="utf-8")
+        anchors = {
+            _github_slug(line.lstrip("#"))
+            for line in text.splitlines()
+            if line.startswith("#")
+        }
+        bad: list[str] = []
+        for match in re.finditer(r"\]\(([^)]+)\)", text):
+            link = match.group(1)
+            if link.startswith(("http://", "https://", "mailto:")):
+                continue
+            if link.startswith("#"):
+                if unquote(link[1:]) not in anchors:
+                    bad.append(link)
+                continue
+            path = unquote(link.split("#", 1)[0])
+            if not (self.ROOT / path).exists():
+                bad.append(link)
+        return bad
+
+    def test_the_japanese_readme_has_no_broken_link(self) -> None:
+        self.assertEqual(self.broken("README.ja.md"), [])
+
+    def test_the_english_readme_has_no_broken_link(self) -> None:
+        self.assertEqual(self.broken("README.md"), [])
+
+    def test_every_example_is_listed(self) -> None:
+        text = (self.ROOT / "README.ja.md").read_text(encoding="utf-8")
+        english = (self.ROOT / "README.md").read_text(encoding="utf-8")
+        for path in sorted((self.ROOT / "examples").iterdir()):
+            if not path.is_dir() or not path.name[0].isdigit():
+                continue
+            self.assertIn(f"examples/{path.name}/", text, f"{path.name} が日本語の README に無い")
+            self.assertIn(f"examples/{path.name}/", english, f"{path.name} が英語の README に無い")
 
 
 def _module_with(symbol: str) -> object:

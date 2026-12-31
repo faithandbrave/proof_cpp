@@ -1396,10 +1396,12 @@ CASES = [
                 "chosen",
                 "callback_field",
                 "pick_member",
+                "virtual_member",
+                "tagged_kind",
             ]
         },
         0,
-        ["add_one", "Counter::twice"],
+        ["add_one", "Counter::twice", "仮想呼び出し（静的な型に書かれた契約だけで要約"],
     ),
     (
         "44-funcptr/dispatch.cpp",

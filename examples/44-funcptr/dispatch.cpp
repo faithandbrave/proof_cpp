@@ -72,3 +72,36 @@ int call_null(int x)
     int (*f)(int) = nullptr;
     return f(x);
 }
+
+// 仮想関数を指すメンバ関数ポインタ。AArch64 の Itanium ABI では、組の調整の側の
+// 低い 1 ビットが立ち、もう一方には関数の番地ではなく仮想関数表の中の位置が入る。
+// 呼び出しは `this` から vptr を読み、その位置を足して行き先を引く形になる。
+// A pointer to a virtual member function. Under the Itanium ABI on AArch64 the
+// low bit of the adjustment is set, and the other half holds not the address of
+// the function but a position inside the virtual table. The call reads the vptr
+// from `this` and adds that position to reach the target.
+struct Tagged {
+    int n_;
+    virtual int kind() const { return 1; }
+};
+
+// 行き先は静的な型の表から引く。動的な型は分からないので、基底に書かれた契約
+// だけで要約する（ふつうの仮想呼び出しと同じ扱い）。
+// The target is read from the table of the static type. The dynamic type is
+// unknown, so it is summarised by the contract written on the base, exactly as
+// an ordinary virtual call is.
+int virtual_member(const Tagged& t)
+{
+    int (Tagged::*m)() const = &Tagged::kind;
+    return (t.*m)();
+}
+
+// 仮想関数表は、オブジェクトを作るコードがあって初めて ClangIR に現れる。
+// A virtual table reaches ClangIR only once there is code that creates an
+// object.
+int tagged_kind()
+{
+    Tagged t;
+    t.n_ = 0;
+    return virtual_member(t);
+}
