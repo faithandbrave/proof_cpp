@@ -131,3 +131,14 @@ int after_std_swap() noexcept
     std::swap(a, b);
     return *a;
 }
+
+// 相手の状態が分かっていなくても、代入すれば同じ状態になる。分からないものを
+// 別々の未知にしてしまうと、「受け取ったほうは値を持っていて、相手は持って
+// いない」という組み合わせを解が選べてしまう。
+// Even when the other side's state is unknown, an assignment makes them the
+// same. Treating the unknown as two independent unknowns would let a solver pick
+// "the one assigned to holds a value and the other does not".
+void copy_into(std::optional<int>& dst, const std::optional<int>& src) noexcept
+{
+    dst = src;
+}

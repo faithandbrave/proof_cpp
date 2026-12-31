@@ -492,6 +492,19 @@ class StdlibTest(unittest.TestCase):
         self.assertEqual([c.source for c in spec.of_kind("tries_acquire")], ["arg1"])
         self.assertEqual([c.source for c in spec.of_kind("owns")], ["arg1"])
 
+    def test_copying_a_state_ties_it_even_when_unknown(self) -> None:
+        """相手の状態が分からなくても、代入で同じ記号に結ぶこと。
+
+        捨てて別々の未知にすると、受け取ったほうが真で相手が偽、という組み合わせ
+        を解が選べてしまう。`ensures { engaged dst ≡ engaged src }` に偽の反例が
+        出たのがそれである。
+        """
+        source = Path(symexec.__file__).read_text(encoding="utf-8")
+        start = source.index('of_kind("copies")')
+        body = source[start : start + 1400]
+        self.assertIn("object_flag(state, src.cell, name)", body)
+        self.assertNotIn("state.flags.pop((dst.cell, name), None)", body)
+
     def test_a_bare_template_name_is_explained(self) -> None:
         """実引数を書かずにテンプレート名だけを渡したら、そう言うこと。
 

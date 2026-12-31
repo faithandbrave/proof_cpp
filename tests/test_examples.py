@@ -290,6 +290,7 @@ CASES = [
                 "self_assign",
                 "after_swap",
                 "after_std_swap",
+                "copy_into",
             ]
         },
         0,

@@ -6926,27 +6926,24 @@ class Verifier:
             if dst.is_null or src.is_null:
                 continue
             name = clause.expr.name
+            # 相手の状態が分かっていなくても、同じ記号で結ぶ。捨てて別々の未知に
+            # すると、受け取ったほうが真で相手が偽、という組み合わせを解が選べて
+            # しまう（`ensures { engaged dst ≡ engaged src }` に偽の反例が出た）。
             if name == HELD_VALUE:
-                carried = state.counters.get((src.cell, name))
-                if carried is None:
-                    state.counters.pop((dst.cell, name), None)
-                else:
-                    state.counters[(dst.cell, name)] = carried
+                carried = self.object_counter(state, src.cell, name, nonneg=False)
+                state.counters[(dst.cell, name)] = carried
             else:
-                carried = state.flags.get((src.cell, name))
-                if carried is None:
-                    state.flags.pop((dst.cell, name), None)
-                else:
-                    state.flags[(dst.cell, name)] = carried
-                    # 呼び出し側から見れば、この関数も状態を変える関数である。
-                    # 相手の状態が分かっているときだけ、立てた・下ろしたとして
-                    # 伝える。分からないときは何も言わない。
-                    if self._param_ref(dst) == "arg0":
-                        decided = z3.simplify(carried)
-                        if z3.is_true(decided):
-                            state.inferred.add(("sets", name, ""))
-                        elif z3.is_false(decided):
-                            state.inferred.add(("clears", name, ""))
+                carried = self.object_flag(state, src.cell, name)
+                state.flags[(dst.cell, name)] = carried
+                # 呼び出し側から見れば、この関数も状態を変える関数である。相手の
+                # 状態が分かっているときだけ、立てた・下ろしたとして伝える。
+                # 分からないときは何も言わない。
+                if self._param_ref(dst) == "arg0":
+                    decided = z3.simplify(carried)
+                    if z3.is_true(decided):
+                        state.inferred.add(("sets", name, ""))
+                    elif z3.is_false(decided):
+                        state.inferred.add(("clears", name, ""))
 
         # 呼び出し側の仮定: 呼び出し先の事後条件。`old(...)` は、この呼び出しの
         # 直前の状態で読む。

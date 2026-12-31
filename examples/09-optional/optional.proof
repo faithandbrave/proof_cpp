@@ -48,3 +48,11 @@ fn after_std_swap () -> int {
     throws  { false }
     ensures { result ≡ 7 }
 }
+
+-- 代入したあとは、どちらも同じ状態である。
+-- After the assignment both are in the same state.
+fn copy_into (dst : optional&, src : const optional&) {
+    modifies { dst }
+    throws   { false }
+    ensures  { engaged dst ≡ engaged src }
+}
