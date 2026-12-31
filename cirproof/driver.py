@@ -2387,9 +2387,16 @@ def main(argv: list[str] | None = None) -> int:
     if args.emit_llvm is not None:
         # 検査を黙らせたまま書き出すなら、そう言う。黙らせた分は確かめていない
         # ので、「検証を通った」とだけ言うと、読む人が確かめた範囲を見誤る。
+        # 種別を外す `--ignore-kind`、既知として見逃す `--baseline`、何を失敗と
+        # 数えるかを緩める `--fail-on` の 3 つが、同じ効き方をする。
         silenced = sorted(args.ignore_kind or [])
-        passed = "検証を通った" if not silenced else (
-            "黙らせた検査（" + "、".join(silenced) + "）を除いて検証を通った"
+        relaxed: list[str] = list(silenced)
+        if args.baseline is not None:
+            relaxed.append(f"基準線 {args.baseline}")
+        if args.fail_on != "any":
+            relaxed.append(f"--fail-on {args.fail_on}")
+        passed = "検証を通った" if not relaxed else (
+            "緩めた分（" + "、".join(relaxed) + "）を除いて検証を通った"
         )
         if status == 0:
             emit_llvm_ir(args.source, std, args.clang, args.emit_llvm, extra_args or None)
@@ -2399,7 +2406,7 @@ def main(argv: list[str] | None = None) -> int:
                 text = args.emit_llvm.read_text(encoding="utf-8")
                 args.emit_llvm.write_text(
                     cert_mod.annotate_llvm_ir(
-                        text, certificate.verified, manifest_sha, silenced
+                        text, certificate.verified, manifest_sha, relaxed
                     ),
                     encoding="utf-8",
                 )

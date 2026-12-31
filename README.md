@@ -210,7 +210,7 @@ Only functions whose every verification condition went through are marked, so th
 
 What the artifact removes is one thing only: **having to believe the solver's answer**. Whether the symbolic execution models C++ faithfully is not something it can settle; if the query is wrong, all that can be confirmed is that the wrong query is unsatisfiable.
 
-`./verify --list-kinds` prints the names a check goes by, so that `--ignore-kind signed-overflow` can leave out one that is not wanted yet. The IR can still be written with one switched off, but it is announced -- "passed verification apart from the checks that were silenced (...)" -- and the kinds are recorded in the `!proof_cpp.verified` metadata, so that a later tool reading only the mark does not take everything to have been checked.
+`./verify --list-kinds` prints the names a check goes by, so that `--ignore-kind signed-overflow` can leave out one that is not wanted yet. The IR can still be written with one switched off, but it is announced -- "passed verification apart from what was relaxed (...)" -- and what was relaxed is recorded in the `!proof_cpp.verified` metadata. Three options relax in the same way: `--ignore-kind` drops a kind, `--baseline` lets known findings pass, and `--fail-on` loosens what counts as a failure. The record is there so that a later tool reading only the mark does not take everything to have been checked.
 
 Example run (the real output is in Japanese; translated here):
 
