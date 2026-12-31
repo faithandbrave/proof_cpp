@@ -449,6 +449,8 @@ class Verifier:
                 key = alias
             self.member_names[(key, offset)] = name
         self.entry_ssa: dict[str, str] = {}
+        # 値渡しのクラス引数。SSA 名 -> 解決したクラスの型表記。
+        self._record_params: dict[str, str] = {}
         self.current_op: Op | None = None
         # オブジェクトごとの vptr の置き場所。
         self._vptr_cells: dict[int, int] = {}
@@ -1289,6 +1291,10 @@ class Verifier:
             elif isinstance(ty, (OpaqueType, ArrayType)):
                 # クラスや構造体。中身は追わず、場所としてだけ扱う。
                 state.vals[ssa] = Value(ty, Opaque())
+                if self._record_name(str(ty)) is not None:
+                    # 値渡しのクラス。本体の入口で局所変数へ写されるので、その
+                    # 写した先に型の不変条件を課す（`_assume_param_invariant`）。
+                    self._record_params[ssa] = str(ty)
             else:
                 raise UnsupportedConstruct(f"引数の型 {ty} には対応していない")
 
@@ -1828,7 +1834,33 @@ class Verifier:
             return None
 
         self.store_mem(state, place, value)
+
+        # 値渡しのクラス引数が、入口で局所変数へ写されたところ。呼び出し側が
+        # 不変条件を満たすものとして作ったオブジェクトなので、ここから先はそれを
+        # 前提にしてよい。`at(fin<4> i)` のように添字の範囲を型に持たせる書き方
+        # は、これがないと関数の中で範囲が分からない。
+        record_text = self._record_params.get(op.operands[0])
+        if record_text is not None and not place.is_null:
+            # 呼び出し側が構築したオブジェクトなので、中身は初期化済みである。
+            state.init[place.cell] = z3.K(IDX, z3.BoolVal(True))
+            self._assume_type_invariant(state, place, record_text)
         return None
+
+    def _assume_type_invariant(self, state: State, place: Place, record_text: str) -> None:
+        """その場所にあるオブジェクトの型の不変条件を、仮定としてパスに加える。"""
+        name = self._record_name(record_text)
+        tspec = self.type_spec_for(name)
+        if tspec is None:
+            return
+        binds = self._type_invariant_bindings(state, place, record_text)
+        for clause in tspec.of_kind("invariant"):
+            try:
+                cond = self.eval_spec(
+                    clause.expr, state, None, bindings=binds, local_scope=False
+                )
+            except UnsupportedConstruct:
+                continue
+            state.pc.append(self._to_bool(cond))
 
     def op_cir_load(self, op: Op, state: State):
         ptr = self.value_of(state, op.operands[0])
@@ -1995,6 +2027,11 @@ class Verifier:
         `this` だけでは足りない。`merge(Buffer& other)` が `other` を壊せば、
         壊れた `Buffer` が外に残る。引数で渡された同じ型のオブジェクトにも、
         入口で仮定し出口で確かめる。
+
+        値渡しのクラス引数も同じである。`at(fin<4> i)` の `i` は、呼び出し側が
+        不変条件を満たすものとして作ったオブジェクトであり、関数の中でもそれを
+        前提にしてよい。添字の範囲を型に持たせる書き方は、これがないと成り立た
+        ない。
         """
         if not self.type_specs:
             return []
@@ -2007,12 +2044,16 @@ class Verifier:
             if value.expr.cell in seen:
                 continue
             try:
-                ptr_ty = self.ty(tytext)
+                param_ty = self.ty(tytext)
             except Exception:
                 continue
-            if not isinstance(ptr_ty, PtrType):
+            if isinstance(param_ty, PtrType):
+                text = str(param_ty.pointee)
+            elif self._record_name(str(param_ty)) is not None:
+                # 値渡しのクラス。記憶域そのものが引数として渡っている。
+                text = str(param_ty)
+            else:
                 continue
-            text = str(ptr_ty.pointee)
             name = self._record_name(text)
             if name is None:
                 continue
@@ -5340,13 +5381,22 @@ class Verifier:
         if parent is None:
             return None
         wanted = f"{parent.name}.{name}"
+        # 親が初期化済みとして扱われているなら、メンバもそれに従う。外部の記憶域
+        # だけでなく、値渡しで受け取ったオブジェクトもここに入る。
+        initialized = parent.external or bool(
+            z3.is_true(
+                z3.simplify(z3.Select(state.init[place.cell], place.offset))
+            )
+            if place.cell in state.init
+            else False
+        )
         for (owner, _), ident in self.member_cells.items():
             if owner == place.cell and self.cells[ident].name == wanted:
                 # 別のパスで作った記憶域は、このパスではまだ中身を持たない。
                 # 引数が複数あると null の場合分けでパスが分かれるので、
                 # ここで用意しておかないと値が読めない。
                 if ident not in state.data and ident not in state.ptr_data:
-                    self.alloc_state_cell(state, ident, initialized=parent.external)
+                    self.alloc_state_cell(state, ident, initialized=initialized)
                 return ident
         # 本体を走る前でも参照できるよう、控えておいた並び順から作る。
         layout = self.member_layout.get((str(parent.elem_ty), name))
@@ -5379,7 +5429,7 @@ class Verifier:
         else:
             cell = self.new_cell(wanted, pointee, 1, external=parent.external)
         self.member_cells[(place.cell, index)] = cell
-        self.alloc_state_cell(state, cell, initialized=parent.external)
+        self.alloc_state_cell(state, cell, initialized=initialized)
         self.cells[cell].scope_depth = parent.scope_depth
         return cell
 

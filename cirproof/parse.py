@@ -363,9 +363,20 @@ def strip_template_args(name: str) -> str:
     return name
 
 
+#: `4UL` のような整数リテラルの接尾辞。テンプレート実引数の綴りが、CIR の型名と
+#: デマングルした関数名とで食い違う（`proof::fin<4UL>` と `proof::fin<4>`）。
+_LITERAL_SUFFIX_RE = re.compile(r"\b(\d+)(?:[uU][lL]{0,2}|[lL]{1,2}[uU]?|[zZ][uU]?)\b")
+
+
 def canonical_name(name: str) -> str:
-    """名前を比較できる形にする。テンプレート実引数の空白を無視する。"""
-    return re.sub(r"\s+", "", name)
+    """名前を比較できる形にする。
+
+    テンプレート実引数の空白と、整数リテラルの接尾辞を無視する。CIR のクラス名は
+    非型テンプレート引数を `proof::fin<4UL>` と綴るのに対し、関数名をデマングル
+    すると `proof::fin<4>` になる。同じ型なので、どちらの綴りでも契約が当たる
+    ようにする。
+    """
+    return _LITERAL_SUFFIX_RE.sub(r"\1", re.sub(r"\s+", "", name))
 
 
 # 位置を演算まで運ぶための印。`loc(#locN)` をこの形に書き換えてから構文解析し、
