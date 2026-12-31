@@ -981,6 +981,42 @@ class Verifier:
         state.touched.add(place.cell)
         state.init[place.cell] = z3.Store(state.init[place.cell], place.offset, z3.BoolVal(True))
 
+    def _check_raw_range_pair(
+        self, state: State, first: Place, last: Place, op: Op, name: str
+    ) -> None:
+        """生のポインタの対が、範囲として成り立っているか。
+
+        同じ配列の中を指していること、先頭が末尾を追い越していないことを見る
+        （[algorithms.requirements]/1）。どちらかが関数の外から来たものなら、
+        呼び出し側が同じ配列を指している場合があるので、何も言わない。
+        """
+        for place in (first, last):
+            if place.is_null or place.cell not in self.cells:
+                return
+            info = self.cells[place.cell]
+            if info.external or info.heap:
+                return
+        if first.cell != last.cell:
+            first_name = self.cells[first.cell].name
+            last_name = self.cells[last.cell].name
+            self.require(
+                state,
+                z3.BoolVal(False),
+                "mixed-range",
+                f"`{name}` に、別々の列を指すポインタを渡している"
+                f"（`{first_name}` と `{last_name}`）",
+                op.header.strip(),
+            )
+            return
+        self.require(
+            state,
+            z3.ULE(first.offset, last.offset),
+            "mixed-range",
+            f"`{name}` に、先頭と末尾を逆に渡している"
+            f"（`{self.cells[first.cell].name}`）",
+            op.header.strip(),
+        )
+
     def _check_range_pair(
         self, state: State, first: Value, last: Value, op: Op, name: str
     ) -> None:
@@ -995,6 +1031,11 @@ class Verifier:
         begin = state.derived.get(first.expr.cell)
         end = state.derived.get(last.expr.cell)
         if begin is None or end is None:
+            # コンテナから取ったイテレータではない。生のポインタでも、この関数
+            # の中で作った記憶域どうしなら、同じ列かどうかと並びが分かる。
+            # 引数で渡されたポインタは、呼び出し側が同じ配列の中を指している
+            # かもしれないので、別の記憶域に見えても何も言わない。
+            self._check_raw_range_pair(state, first.expr, last.expr, op, name)
             return
         if begin[0] != end[0]:
             first_name = self.cells[begin[0]].name if begin[0] in self.cells else "?"

@@ -2479,5 +2479,37 @@ class AssumptionDisclosureTest(unittest.TestCase):
             "解き直すときに前提を見せていない",
         )
 
+
+class ClauseCoverageTest(unittest.TestCase):
+    """人が書ける節が、例のどれかで実際に書かれていること。
+
+    書けるのに一度も試していない節は、壊れても気づけない。実際、この見張りを
+    入れる前は 16 種が一度も書かれておらず、そのうち 4 種で不備が見つかった。
+    """
+
+    ROOT = Path(__file__).resolve().parent.parent
+
+    def test_every_writable_clause_appears_in_an_example(self):
+        from cirproof import spec as spec_mod
+
+        writable = set(spec_mod._CONTRACT_KINDS) - set(
+            spec_mod._LIBRARY_ONLY_KINDS
+        )
+        # `pre` / `post` は注釈側の綴りで、.proof では requires / ensures と書く。
+        writable -= {"pre", "post"}
+        seen: set[str] = set()
+        for path in (self.ROOT / "examples").rglob("*.proof"):
+            for m in re.finditer(
+                r"^\s*([a-z_]+)\s*\{", path.read_text(encoding="utf-8"), re.M
+            ):
+                seen.add(m.group(1))
+        missing = sorted(writable - seen)
+        self.assertEqual(
+            missing,
+            [],
+            "例のどれからも書かれていない節がある。書けるのに試していない節は、"
+            "壊れても気づけない: " + "、".join(missing),
+        )
+
 if __name__ == "__main__":
     unittest.main()

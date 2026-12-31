@@ -1,0 +1,98 @@
+-- 鍵を入れる。`inserts` は、その鍵を持つようになることを表す。
+-- Puts a key in. `inserts` says that key comes to be held.
+fn add (r : Registry*, key : int) {
+    requires { r ≢ nullptr }
+    inserts  { key }
+    modifies { r }
+    throws   { false }
+}
+
+-- 鍵を消す。`removes` は、その鍵を持たなくなることを表す。
+-- Removes a key. `removes` says that key ceases to be held.
+fn remove_key (r : Registry*, key : int) {
+    requires { r ≢ nullptr }
+    removes  { key }
+    modifies { r }
+    throws   { false }
+}
+
+-- 持っているかどうかを返す。
+-- Returns whether it is held.
+fn holds (r : const Registry*, key : int) -> bool {
+    requires { r ≢ nullptr }
+    ensures  { result ≡ contains r key }
+    throws   { false }
+}
+
+-- 持っていることが前提。
+-- Being held is the premise.
+fn value_of (r : const Registry*, key : int) -> int {
+    requires { r ≢ nullptr }
+    requires { contains r key }
+    throws   { false }
+}
+
+-- 入れた直後なので真。
+-- Just after putting it in, so true.
+fn add_then_holds (r : Registry*, key : int) -> bool {
+    requires { r ≢ nullptr }
+    ensures  { result }
+    throws   { false }
+}
+
+-- 消した直後なので偽。
+-- Just after removing it, so false.
+fn remove_then_holds (r : Registry*, key : int) -> bool {
+    requires { r ≢ nullptr }
+    ensures  { ¬ result }
+    throws   { false }
+}
+
+-- 入れてから消したので偽。
+-- Put in and then removed, so false.
+fn add_remove_holds (r : Registry*, key : int) -> bool {
+    requires { r ≢ nullptr }
+    ensures  { ¬ result }
+    throws   { false }
+}
+
+-- 別の鍵を入れただけ。真だと言うと反例が出る。
+-- Only another key was put in: claiming true is refuted.
+fn other_key (r : Registry*, key : int, other : int) -> bool {
+    requires { r ≢ nullptr }
+    ensures  { result }
+    throws   { false }
+}
+
+-- 入れてから取り出す。事前条件を満たせる。
+-- Put in and then taken out: the precondition can be met.
+fn add_then_value (r : Registry*, key : int) -> int {
+    requires { r ≢ nullptr }
+    throws   { false }
+}
+
+-- 入れずに取り出す。反例が出る。
+-- Taken out without putting in: a counterexample.
+fn value_without_add (r : Registry*, key : int) -> int {
+    requires { r ≢ nullptr }
+    throws   { false }
+}
+
+-- 2 つの引数が同じ列の正しい並びであること。
+-- That the two arguments name the same sequence in the right order.
+fn count_between (first : const int*, last : const int*) -> int {
+    same_range { true }
+    throws     { false }
+}
+
+fn over_one_array () -> int {
+    throws { false }
+}
+
+fn reversed_pair () -> int {
+    throws { false }
+}
+
+fn across_arrays () -> int {
+    throws { false }
+}

@@ -327,6 +327,43 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # 鍵の出し入れと、同じ範囲を指す節。
+    (
+        "70-clause/registry.cpp",
+        "c++17",
+        {
+            "only": [
+                "add_then_holds",
+                "remove_then_holds",
+                "add_remove_holds",
+                "add_then_value",
+                "over_one_array",
+            ]
+        },
+        0,
+        ["証明できた"],
+    ),
+    (
+        "70-clause/registry.cpp",
+        "c++17",
+        {"only": ["other_key", "value_without_add"]},
+        1,
+        [],
+    ),
+    (
+        "70-clause/registry.cpp",
+        "c++17",
+        {"only": ["reversed_pair"]},
+        1,
+        ["逆に渡している"],
+    ),
+    (
+        "70-clause/registry.cpp",
+        "c++17",
+        {"only": ["across_arrays"]},
+        1,
+        ["別々の列"],
+    ),
     # 状態と戻り値の節を人が書いた契約で使う。
     (
         "70-clause/state.cpp",
