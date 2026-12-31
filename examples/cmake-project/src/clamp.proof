@@ -4,3 +4,14 @@ fn geometry::clamp_to (v : int) (hi : int) -> int {
     requires { 0 ≤ hi }
     ensures  { 0 ≤ result × result ≤ hi }
 }
+
+-- ラムダを通しても同じことが言える。
+-- The same holds through a lambda.
+fn _ZZN8geometryL10make_clampEiENK3$_0clEi (self : closure, x : int) -> int {
+    throws { false }
+}
+
+fn geometry::clamp_via_lambda (v : int) (hi : int) -> int {
+    requires { 0 ≤ hi }
+    throws   { false }
+}

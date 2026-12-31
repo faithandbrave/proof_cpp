@@ -361,7 +361,7 @@ CASES = [
     (
         "cmake-project/src/clamp.cpp",
         "c++17",
-        {"extra_args": ["-Iexamples/cmake-project/include"]},
+        {"extra_args": ["-Iexamples/cmake-project/include"], "check_all": True},
         0,
         ["証明できた"],
     ),

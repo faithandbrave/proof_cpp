@@ -224,6 +224,14 @@ IDX = z3.BitVecSort(64)
 DEFAULT_SPEC_WIDTH = 64
 
 # 個数として扱う状態の名前。これ以外は真偽値の状態として扱う。
+# 呼び出しの型注釈から戻り値の型を取る。型の名前には、ラムダが定義された位置が
+# 入ることがある（テンプレート実引数にラムダを渡すと、その綴りに現れる）。パスに
+# `-` を含むディレクトリは珍しくないので、字の並びに入れておく。入れていないと
+# 型が読めず、戻り値が置かれないまま「未定義の SSA 値」になる。
+RETURN_TYPE_RE = re.compile(
+    r"->\s*\(?\s*(![\w.<>,!+~@:/\- ]+?)\s*(?:\{[^}]*\})?\s*\)?\s*$"
+)
+
 COUNTER_NAMES = {"size", "length", "capacity", "count"}
 
 # 対象を並べて書く述語。名前だけ書かれたら、そう案内する。
@@ -6556,9 +6564,7 @@ class Verifier:
 
         # 戻り値の型を呼び出しの型注釈から取る。
         ret_ty: Type | None = None
-        rm = re.search(
-            r"->\s*\(?\s*(![\w.<>,! ]+?)\s*(?:\{[^}]*\})?\s*\)?\s*$", op.header.strip()
-        )
+        rm = RETURN_TYPE_RE.search(op.header.strip())
         if rm:
             ret_ty = self.ty(rm.group(1))
 

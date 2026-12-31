@@ -578,6 +578,27 @@ class StdlibTest(unittest.TestCase):
         )
         self.assertIsNotNone(parsed)
 
+    def test_a_return_type_with_a_hyphen_is_read(self) -> None:
+        """型の名前に `-` が入っていても、戻り値の型を読めること。
+
+        テンプレート実引数にラムダを渡すと、型の綴りにラムダの定義された位置が
+        入る。`my-project/` のようなパスだとそこに `-` が現れ、字の並びに入れて
+        いないと型が読めない。戻り値が置かれないまま「未定義の SSA 値」になる。
+        範囲ライブラリのビュー（`v | std::views::filter(...)`）で実際に踏んだ。
+        """
+        plain = "%3 = cir.call @f() : () -> !u64i"
+        self.assertEqual(symexec.RETURN_TYPE_RE.search(plain).group(1), "!u64i")
+        hyphen = (
+            "%8 = cir.call @g(%7) nothrow : (!cir.ptr<!rec_a>) "
+            "-> !rec_std3A3A__13A3Atuple3C28lambda_at_2Fmy-project2Fsrc2Ea2Ecpp3E"
+        )
+        found = symexec.RETURN_TYPE_RE.search(hyphen)
+        self.assertIsNotNone(found, "`-` を含む型が読めていない")
+        self.assertIn("my-project", found.group(1))
+        # 属性つきの形も読める。
+        with_attr = "%4 = cir.call @h() : () -> (!s32i {llvm.noundef})"
+        self.assertEqual(symexec.RETURN_TYPE_RE.search(with_attr).group(1), "!s32i")
+
     def test_no_public_helper_goes_unused(self) -> None:
         """誰からも呼ばれていない関数が残っていないこと。
 
