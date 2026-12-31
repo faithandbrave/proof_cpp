@@ -246,9 +246,16 @@ CASES = [
     (
         "50-range/algorithm.cpp",
         "c++23",
-        {"only": ["sorted"]},
+        {"only": ["sorted", "guarded_find"]},
         0,
         ["証明できた"],
+    ),
+    (
+        "50-range/algorithm.cpp",
+        "c++23",
+        {"only": ["unguarded_find"]},
+        1,
+        ["呼び出し先の事前条件"],
     ),
     (
         "50-range/algorithm.cpp",

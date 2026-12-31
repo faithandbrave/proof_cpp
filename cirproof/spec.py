@@ -450,6 +450,8 @@ _CLAUSE_KINDS = (
     "same_range",
     # 戻り値の旗を、条件そのものとして置く。
     "sets_result_pred",
+    # 戻り値の旗を、分からないものとして置く。
+    "sets_result_unknown",
 )
 
 

@@ -5315,6 +5315,16 @@ class Verifier:
                     (clause.expr.name, value)
                 )
 
+        # 戻り値の旗を、分からないものとして置く。`std::find` が終端を返すかは
+        # 見つかったかどうかであり、こちらからは言えない。下ろしたことにすると
+        # 守らない参照外しを見逃すので、未知の真偽値を置く。
+        for clause in callee_spec.of_kind("sets_result_unknown"):
+            if not (isinstance(clause.expr, spec_mod.Ref) and op.results):
+                continue
+            state.pending_flags.setdefault(op.results[0], []).append(
+                (clause.expr.name, z3.Bool(self.fresh(f"flag.{clause.expr.name}")))
+            )
+
         # 戻り値の旗を、条件そのものとして置く。`m.find(k)` が終端を返すのは
         # 「その鍵を持っていないとき」であり、立てるか下ろすかでは言えない。
         for clause in callee_spec.of_kind("sets_result_pred"):

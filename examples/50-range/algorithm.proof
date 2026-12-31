@@ -10,3 +10,13 @@ fn mixed (v : vector*, w : vector*) {
 
 fn reversed (v : vector*) {
 }
+
+fn guarded_find (v : const vector&, k : int) -> int {
+    throws { false }
+}
+
+-- 末尾と比べずに参照外ししている。反例が出る。
+-- Dereferenced without comparing with the end. A counterexample is expected.
+fn unguarded_find (v : const vector&, k : int) -> int {
+    throws { false }
+}

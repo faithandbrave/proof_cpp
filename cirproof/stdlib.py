@@ -639,13 +639,22 @@ ENTRIES: list[StdEntry] = [
         "見つからなければ end() を返す。鍵を持っているかから、終端かどうかが決まる",
         "map の要素",
     ),
+    # 鍵が整数でないときや `lower_bound` のときは、終端かどうかを鍵の在否から
+    # 決められない。未知にしておけば、守らない参照外しだけが捕まる。
     _entry(
         rf"^_ZN{_CV}{_NS}\d*(?:map|set|multimap|multiset|unordered_map|unordered_set)I.*E"
-        rf"(?:4find|11lower_bound|11upper_bound|8contains|5count){_TAG}",
-        "std::map::find",
-        [("derives", "this")],
+        rf"(?:4find|11lower_bound|11upper_bound){_TAG}",
+        "std::map::find / lower_bound",
+        [("sets_result_unknown", "past_end"), ("derives", "this")],
         "見つからなければ end() を返す。参照外しの前に end() と比べること",
         "map の要素",
+    ),
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*(?:map|set|multimap|multiset|unordered_map|unordered_set)I.*E"
+        rf"(?:8contains|5count){_TAG}",
+        "std::map::contains / count",
+        [("derives", "this")],
+        "その鍵を持っているかを返す",
     ),
     # --- std::atomic --------------------------------------------------------
     # [intro.races]/17 はデータ競合を「少なくとも一方がアトミックでない」2 つの
@@ -849,13 +858,25 @@ ENTRIES: list[StdEntry] = [
         ],
         "同じ列の終端イテレータどうしは等しいので、違えばどちらかは終端でない",
     ),
+    # 探す側のアルゴリズムは、見つからなければ末尾のイテレータを返す
+    # ([alg.find] ほか)。見つかったかどうかはここでは言えないので、終端かどうかを
+    # 未知にしておく。守らずに参照外しすれば捕まり、`it != v.end()` で守れば通る。
+    # `min_element` / `max_element` は、終端を返すのが「範囲が空のとき」であって
+    # 探索の失敗ではないため、ここには入れない。
+    _entry(
+        rf"^_ZN{_NS}\d*(?:4find|7find_if|11find_if_not|12find_first_of|12adjacent_find"
+        rf"|6search|8search_n|11lower_bound|11upper_bound|15partition_point){_TAG}I",
+        "std::find など（探す側のアルゴリズム）",
+        [("sets_result_unknown", "past_end"), ("same_range", "true")],
+        "見つからなければ末尾のイテレータを返す。参照外しの前に末尾と比べること",
+    ),
     # --- イテレータの対を取るアルゴリズム ------------------------------------
     # `[first, last)` は範囲でなければならない（[algorithms.requirements]/1）。
     # 別々の列から取った対や、先頭と末尾を逆に渡した形は範囲にならない。
     _entry(
-        rf"^_ZN{_NS}\d*(?:4sort|4find|5count|8for_each|6all_of|6any_of|7none_of"
+        rf"^_ZN{_NS}\d*(?:4sort|5count|8for_each|6all_of|6any_of|7none_of"
         rf"|11min_element|11max_element|7reverse|4fill|6copy_n|11stable_sort"
-        rf"|10accumulate|7find_if|5equal|6search|6unique){_TAG}I",
+        rf"|10accumulate|5equal|6unique){_TAG}I",
         "std::sort など（イテレータの対）",
         [("same_range", "true")],
         "`[first, last)` は、同じ列から取った、その並びのイテレータでなければ"

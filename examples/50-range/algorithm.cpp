@@ -38,3 +38,25 @@ void reversed(std::vector<int>& v)
 {
     std::sort(v.end(), v.begin());
 }
+
+// 探す側のアルゴリズムは、見つからなければ末尾のイテレータを返す。参照外しの前
+// に末尾と比べる必要がある。守らない形は反例が出る。
+// A search algorithm returns the end iterator when it finds nothing, so the
+// result has to be compared with the end before it is dereferenced. Leaving that
+// out is refuted.
+#include <algorithm>
+
+int guarded_find(const std::vector<int>& v, int k) noexcept
+{
+    auto it = std::find(v.begin(), v.end(), k);
+    if (it != v.end()) {
+        return *it;
+    }
+    return 0;
+}
+
+int unguarded_find(const std::vector<int>& v, int k) noexcept
+{
+    auto it = std::find(v.begin(), v.end(), k);
+    return *it;
+}

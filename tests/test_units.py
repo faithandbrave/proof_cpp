@@ -1182,6 +1182,32 @@ class KeyMembershipTest(unittest.TestCase):
         self.assertIsNotNone(spec)
         self.assertEqual(spec.of_kind("throws"), [])
 
+    def test_a_search_leaves_it_unknown_whether_it_found_anything(self) -> None:
+        """探す側のアルゴリズムが、終端かどうかを未知にすること。
+
+        下ろしたことにすると、守らない参照外しを見逃す（実際に見逃していた）。
+        """
+        for symbol, expected in (
+            ("_ZNSt3__14findB11n240000qe23INS_11__wrap_iterIPKiEEiEET_S5_S5_RKT0_", True),
+            (
+                "_ZNKSt3__13mapIiiNS_4lessIiEENS_9allocatorINS_4pairIKiiEEEEE11lower_bound"
+                "B11n240000qe23ERKi",
+                True,
+            ),
+            # 空かどうかの話であって、探索の失敗ではない。
+            (
+                "_ZNSt3__111min_elementB11n240000qe23INS_11__wrap_iterIPKiEEEET_S5_S5_",
+                False,
+            ),
+        ):
+            spec = stdlib.lookup(symbol)
+            self.assertIsNotNone(spec, symbol)
+            marked = [c.source for c in spec.of_kind("sets_result_unknown")]
+            if expected:
+                self.assertEqual(marked, ["past_end"], symbol)
+            else:
+                self.assertEqual(marked, [], symbol)
+
     def test_count_is_tied_to_membership(self) -> None:
         """`count(k)` が 0 かどうかを、鍵の在否に結び付けること。
 
