@@ -331,14 +331,22 @@ CASES = [
     (
         "64-element/values.cpp",
         "c++23",
-        {"only": ["first_two", "first_two_at"]},
+        {"only": ["first_two", "first_two_at", "one_element"]},
         0,
         ["証明できた"],
     ),
     (
         "64-element/values.cpp",
         "c++23",
-        {"only": ["after_unknown", "after_write", "after_assign", "after_sort"]},
+        {
+            "only": [
+                "after_unknown",
+                "after_write",
+                "after_assign",
+                "after_sort",
+                "ends_differ",
+            ]
+        },
         1,
         ["事後条件"],
     ),

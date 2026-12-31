@@ -72,3 +72,19 @@ int after_sort(std::vector<int>& v)
     std::sort(v.begin(), v.end());
     return v[0];
 }
+
+// `front` は 0 番目、`back` は `size - 1` 番目の要素である。別々の添字なので、
+// 一般には同じ値とは言えない。
+// `front` is the element at 0 and `back` the one at `size - 1`: different
+// indices, so in general they are not the same value.
+int ends_differ(const std::vector<int>& v)
+{
+    return v.front() - v.back();
+}
+
+// 要素がひとつなら、どちらも 0 番目を指す。差は 0 である。
+// With one element both name index 0, and the difference is zero.
+int one_element(const std::vector<int>& v)
+{
+    return v.front() - v.back();
+}

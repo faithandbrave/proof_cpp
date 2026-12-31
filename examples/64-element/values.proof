@@ -37,3 +37,18 @@ fn after_sort (v : vector&) -> int {
     requires { elem v 0 ≡ 3 }
     ensures  { result ≡ 3 }
 }
+
+-- 長さが分からなければ、差が 0 とは言えない。反例が出る。
+-- With the length unknown, the difference cannot be said to be zero.
+fn ends_differ (v : const vector&) -> int {
+    requires { 1 ≤ size v }
+    ensures  { result ≡ 0 }
+}
+
+-- 要素がひとつなら、0 番目と `size - 1` 番目が同じ添字になる。
+-- With one element, index 0 and index `size - 1` are the same index.
+fn one_element (v : const vector&) -> int {
+    requires { size v ≡ 1 }
+    ensures  { result ≡ 0 }
+    throws   { false }
+}
