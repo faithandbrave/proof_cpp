@@ -812,6 +812,52 @@ class FunctionPointerTest(unittest.TestCase):
         self.assertIn("!cir.func<(!s32i) -> !s32i>", parts[0])
 
 
+class ConstructorMemberTest(unittest.TestCase):
+    """構築子が書いたメンバの数え方。"""
+
+    BODY = [
+        '    %2 = cir.get_member %1[0] {name = "a_"} : !cir.ptr<!rec_Pair> -> !cir.ptr<!s32i>',
+        "    cir.store %3, %2 : !s32i, !cir.ptr<!s32i>",
+    ]
+
+    def test_the_members_written_are_counted(self) -> None:
+        v = object.__new__(symexec.Verifier)
+        names, calls = symexec.Verifier._ctor_touched_members(v, parse_region(self.BODY))
+        self.assertEqual(names, {"a_"})
+        self.assertEqual(calls, [])
+
+    def test_handing_this_to_another_function_is_not_settled(self) -> None:
+        v = object.__new__(symexec.Verifier)
+        body = [*self.BODY, "    cir.call @_ZN4Base4initEv(%1) : (!cir.ptr<!rec_Pair>) -> ()"]
+        names, calls = symexec.Verifier._ctor_touched_members(v, parse_region(body))
+        self.assertEqual(names, {"a_"})
+        self.assertEqual(calls, ["_ZN4Base4initEv"])
+
+    def test_a_member_handed_to_its_own_constructor_is_not_a_hole(self) -> None:
+        # メンバそのものを受け取る呼び出しは、そのメンバの構築子である。
+        v = object.__new__(symexec.Verifier)
+        body = [
+            *self.BODY,
+            "    cir.call @_ZN3BoxC1Ev(%2) : (!cir.ptr<!s32i>) -> ()",
+        ]
+        _, calls = symexec.Verifier._ctor_touched_members(v, parse_region(body))
+        self.assertEqual(calls, [])
+
+    def test_reads_of_members_are_collected(self) -> None:
+        class _Callee:
+            symbol = "_ZNK4Pair3sumEv"
+            body = parse_region(
+                [
+                    '    %2 = cir.get_member %1[1] {name = "b_"} : !cir.ptr<!rec_Pair> -> !cir.ptr<!s32i>',
+                    "    %3 = cir.load align(4) %2 : !cir.ptr<!s32i>, !s32i",
+                ]
+            )
+
+        v = object.__new__(symexec.Verifier)
+        v._member_read_cache = {}
+        self.assertEqual(symexec.Verifier._member_reads(v, _Callee()), {"b_"})
+
+
 def _module_with(symbol: str) -> object:
     class _Module:
         funcs = {symbol: object()}

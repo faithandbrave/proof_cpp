@@ -1320,6 +1320,23 @@ CASES = [
         1,
         ["null の関数ポインタを呼び出している"],
     ),
+    (
+        "45-ctor/forgot.cpp",
+        "c++17",
+        {"only": ["both_initialised", "assigned_later"]},
+        0,
+        ["Both::Both", "Pair::Pair"],
+    ),
+    (
+        "45-ctor/forgot.cpp",
+        "c++17",
+        {"only": ["read_member", "read_through_member"]},
+        1,
+        [
+            "未初期化の `p.b_` を読み出している",
+            "未初期化の `p.b_` を `Pair::sum` が読み出している",
+        ],
+    ),
 ]
 
 

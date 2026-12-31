@@ -547,6 +547,7 @@ class Verifier:
         # 関数を整数の番地として表す。メンバ関数ポインタは Itanium ABI の
         # {番地, this の調整} という組で現れ、低い 1 ビットで仮想かどうかを
         # 見分ける。番地を整数で持たないと、そのビット演算が追えない。
+        self._member_read_cache: dict[str, set[str]] = {}
         self._fn_address: dict[str, int] = {}
         self._address_fn: dict[int, str] = {}
         # 仮想呼び出しとして扱った行き先。報告に出す。
@@ -2085,20 +2086,205 @@ class Verifier:
             self._old_allowed = saved_old
         return arbitrary
 
+    def _ctor_touched_members(self, ops: list[Op]) -> tuple[set[str], list[str]]:
+        """構築子の本体が触れたメンバの名前と、`this` を渡した呼び出しの行き先。
+
+        2 つめが空でなければ、そこで何が初期化されたかはこの本体だけでは分から
+        ない。完全なオブジェクトの構築子（C1）は基底部分の構築子（C2）を呼ぶ
+        だけなので、呼び先まで辿れるかどうかで決まる。
+        """
+        names: set[str] = set()
+        members: set[str] = set()
+        calls: list[str] = []
+
+        def walk(op_list: list[Op]) -> None:
+            for op in op_list:
+                if op.name == "cir.get_member":
+                    m = re.search(r'\{name = "([^"]*)"\}', op.header)
+                    if m is not None:
+                        names.add(m.group(1))
+                        if op.results:
+                            members.add(op.results[0])
+                elif op.name in (
+                    "cir.copy",
+                    "cir.memcpy",
+                    "cir.libc.memcpy",
+                    "cir.memmove",
+                    "cir.libc.memmove",
+                    "cir.libc.memset",
+                ):
+                    # 丸ごと写したり埋めたりしている。どのメンバが初期化された
+                    # かはここでは決めない。
+                    calls.append("")
+                elif op.name == "cir.call":
+                    first = op.operands[0] if op.operands else None
+                    if first in members:
+                        # メンバそのものを受け取る呼び出し（メンバの構築子）。
+                        continue
+                    m = re.search(r'cir\.call\s+@("[^"]*"|[\w.$]+)\(', op.header)
+                    calls.append(_normalise_symbol(m.group(1)) if m else "")
+                for region in op.regions:
+                    walk(region.ops)
+
+        walk(ops)
+        return names, calls
+
+    def _members_left_uninitialised(self, callee, depth: int = 0) -> set[str]:
+        """構築子が初期化しなかったメンバの名前。
+
+        読み切れなければ空集合を返す。「初期化したものとして扱う」側に倒す。
+        """
+        if not callee.params:
+            return set()
+        ptr = self.ty(callee.params[0][1])
+        if not isinstance(ptr, PtrType):
+            return set()
+        record = str(ptr.pointee)
+        known = {name for (owner, name) in self.member_layout if owner == record}
+        if not known:
+            return set()
+        touched = self._ctor_touched(callee, record, depth)
+        if touched is None:
+            return set()
+        return known - touched
+
+    def _ctor_touched(self, callee, record: str, depth: int) -> set[str] | None:
+        """この構築子が触れたメンバ。決めきれなければ None。
+
+        同じクラスの別の構築子を呼んでいるだけなら、その先まで辿る。完全な
+        オブジェクトの構築子は基底部分の構築子を呼ぶ形で現れるので、ここを
+        辿らないと何も分からない。
+        """
+        if depth > 4:
+            return None
+        names, calls = self._ctor_touched_members(callee.body)
+        for symbol in calls:
+            inner = self.module.funcs.get(symbol) if symbol else None
+            if inner is None or not inner.special.endswith("ctor") or not inner.body:
+                return None
+            if not inner.params:
+                return None
+            inner_ptr = self.ty(inner.params[0][1])
+            if not isinstance(inner_ptr, PtrType) or str(inner_ptr.pointee) != record:
+                return None
+            deeper = self._ctor_touched(inner, record, depth + 1)
+            if deeper is None:
+                return None
+            names |= deeper
+        return names
+
+    def _note_ctor_members(self, op: Op, states: list[State]) -> None:
+        """構築子の呼び出しのあと、初期化されなかったメンバに印を付ける。
+
+        呼び出しは契約で置き換えられるので、既定では「呼び出し先が書いた」もの
+        として初期化済みになる。構築子については本体が見えているので、書いて
+        いないメンバを未初期化のまま残せる。初期化し忘れたメンバを読めば、
+        不定値の読み出しとして捕まる。
+        """
+        m = re.search(r'cir\.call\s+@("[^"]*"|[\w.$]+)\(', op.header)
+        if m is None or not op.operands:
+            return
+        callee = self.module.funcs.get(_normalise_symbol(m.group(1)))
+        if callee is None or not callee.special.endswith("ctor") or not callee.body:
+            return
+        missing = self._members_left_uninitialised(callee)
+        if not missing:
+            return
+        for st in states:
+            value = st.vals.get(op.operands[0])
+            if value is None or not isinstance(value.expr, Place):
+                continue
+            if value.expr.is_null:
+                continue
+            for name in sorted(missing):
+                cell = self.member_cell_for(st, value.expr, name)
+                if cell is not None:
+                    st.init[cell] = z3.K(IDX, z3.BoolVal(False))
+
+    def _member_reads(self, callee) -> set[str]:
+        """この関数が読み出すメンバの名前。
+
+        初期化し忘れたメンバを、呼び出し側で捕まえるために使う。読んでいる
+        のが `this` のメンバか、引数で渡された同じ型のメンバかはここでは
+        区別しない。どちらもそのクラスのメンバであり、初期化されていなければ
+        読んだ時点で未定義動作になる（[basic.indet]/2）。
+        """
+        cached = self._member_read_cache.get(callee.symbol)
+        if cached is not None:
+            return cached
+        names: dict[str, str] = {}
+        reads: set[str] = set()
+
+        def walk(op_list: list[Op]) -> None:
+            for op in op_list:
+                if op.name == "cir.get_member" and op.results:
+                    m = re.search(r'\{name = "([^"]*)"\}', op.header)
+                    if m is not None:
+                        names[op.results[0]] = m.group(1)
+                elif op.name == "cir.load" and op.operands:
+                    found = names.get(op.operands[0])
+                    if found is not None:
+                        reads.add(found)
+                for region in op.regions:
+                    walk(region.ops)
+
+        walk(callee.body)
+        self._member_read_cache[callee.symbol] = reads
+        return reads
+
+    def _check_callee_member_reads(self, op: Op, state: State) -> None:
+        """呼び出し先が読むメンバが、初期化されているかを確かめる。
+
+        構築子が初期化し忘れたメンバは、そのクラスのメンバ関数の中で読まれる
+        ことが多い。呼び出し先の本体が見えていれば、どのメンバを読むかは
+        分かるので、呼び出し側で確かめられる。
+        """
+        m = re.search(r'cir\.call\s+@("[^"]*"|[\w.$]+)\(', op.header)
+        if m is None or not op.operands:
+            return
+        callee = self.module.funcs.get(_normalise_symbol(m.group(1)))
+        if callee is None or not callee.body:
+            return
+        value = state.vals.get(op.operands[0])
+        if value is None or not isinstance(value.expr, Place) or value.expr.is_null:
+            return
+        place = value.expr
+        if place.cell not in state.init:
+            return
+        for name in sorted(self._member_reads(callee)):
+            cell = self.member_cell_for(state, place, name)
+            if cell is None or cell not in state.init:
+                continue
+            owner = self.cells.get(cell)
+            label = owner.name if owner is not None else name
+            self.require(
+                state,
+                z3.Select(state.init[cell], _zero_offset()),
+                self._uninitialized_kind(owner),
+                f"未初期化の `{label}` を `{demangle(callee.symbol)}` が読み出している",
+                op.header.strip(),
+            )
+
     def exec_op(self, op: Op, state: State) -> list[State]:
         # いま実行している演算を控えておく。`require` が反例にソースの位置を
         # 載せるために使う。演算を回すのはここ 1 か所なので、各ハンドラに
         # 位置を配って回らずに済む。
         self.current_op = op
+        if op.name == "cir.call":
+            self._check_callee_member_reads(op, state)
         handler = getattr(self, "op_" + op.name.replace(".", "_"), None)
         if handler is None:
             raise UnsupportedConstruct(f"未対応の演算 `{op.name}`: {op.header.strip()}")
         result = handler(op, state)
         if result is None:
-            return [state]
-        if isinstance(result, State):
-            return [result]
-        return result
+            states = [state]
+        elif isinstance(result, State):
+            states = [result]
+        else:
+            states = result
+        if op.name == "cir.call":
+            self._note_ctor_members(op, states)
+        return states
 
     # ---- 記憶域 ----------------------------------------------------------
 

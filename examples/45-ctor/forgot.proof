@@ -1,0 +1,43 @@
+-- 構築子の契約は 1 行も要らない。本体を見て、書いたメンバを数えている。
+-- Not a line of contract is needed on the constructor: the body is read and the
+-- members it writes are counted.
+fn read_member () -> int {
+}
+
+fn read_through_member () -> int {
+}
+
+-- 構築子が両方のメンバを書いているので、何も起きない。足し算の桁あふれだけは
+-- 残るので、メンバの範囲を契約に書いておく。
+-- The constructor writes both members, so nothing happens here. Only the
+-- overflow of the sum is left, so the range of the members is written down.
+fn Both::sum (this : const Both*) -> int {
+    requires { -1073741824 ≤ this.a_ × this.a_ ≤ 1073741823 }
+    requires { -1073741824 ≤ this.b_ × this.b_ ≤ 1073741823 }
+    ensures  { result ≡ this.a_ + this.b_ }
+}
+
+fn Both::Both (this : Both*, a : int) {
+    ensures { this.a_ ≡ a }
+    ensures { this.b_ ≡ 0 }
+}
+
+fn both_initialised () -> int {
+    ensures { result ≡ 1 }
+}
+
+fn Pair::sum (this : const Pair*) -> int {
+    requires { -1073741824 ≤ this.a_ × this.a_ ≤ 1073741823 }
+    requires { -1073741824 ≤ this.b_ × this.b_ ≤ 1073741823 }
+    ensures  { result ≡ this.a_ + this.b_ }
+}
+
+fn Pair::Pair (this : Pair*, a : int) {
+    ensures { this.a_ ≡ a }
+}
+
+-- 構築子のあとで代入している。初期化し忘れではないので、何も起きない。
+-- Assigned after construction, so there is no forgotten member here.
+fn assigned_later () -> int {
+    ensures { result ≡ 3 }
+}

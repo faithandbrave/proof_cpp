@@ -705,6 +705,48 @@ Phrasing it as "the digit sum never exceeds the number itself" is what lets the 
 
 `no_progress`, which forgets to reduce its argument, fails the decrease; `even_only`, which reduces by two, steps over zero and fails the lower bound.
 
+## A member the constructor forgot to initialise
+
+A call to a constructor is replaced by its contract, as any call is. That alone
+would mean the callee wrote all of it, and a forgotten member would disappear.
+The body of a constructor is visible, so the members it writes are counted and
+the rest are left uninitialised.
+
+```cpp
+struct Pair {
+    int a_;
+    int b_;
+    Pair(int a) : a_(a) {}       // b_ is never initialised
+    int sum() const { return a_ + b_; }
+};
+```
+
+```
+  [counterexample] undefined behaviour: read of an indeterminate value
+         uninitialised `p.b_` is read
+```
+
+It is caught even when the read is inside the callee: what members a callee
+reads is known when its body is visible, so the call site can establish it.
+
+```
+  [counterexample] undefined behaviour: read of an indeterminate value
+         uninitialised `p.b_` is read by `Pair::sum`
+```
+
+The constructor for the complete object appears as a call to the constructor for
+the base object and nothing else (C1 and C2 under the Itanium ABI). Following
+that call is the only way to learn anything, so a call to another constructor of
+the same class is followed. Where `this` goes to some other function instead, or
+the object is copied or filled wholesale, what was initialised cannot be
+settled; there the verifier falls back on treating it as initialised. Falling
+back that way can miss a forgotten member, but it never reports one that is not
+there.
+
+Assigning a member after construction and then reading it is not a forgotten
+member, so nothing happens. The whole of it is in
+[`examples/45-ctor/`](examples/45-ctor/).
+
 ## Pointers to functions and to member functions
 
 Even when the target of a call sits in a variable, the target's contract is used
@@ -1943,6 +1985,12 @@ Their comments are written in both Japanese and English.
 | Example | Subject | Result |
 |---------|---------|--------|
 | [`generic.cpp`](examples/36-template/generic.cpp) | A function template and a class template | One contract for `twice` covers the int and the long instantiation. An explicit instantiation verifies the whole API of `Ring<int, 4>`. Pushing without checking goes out of range on the fifth one |
+
+### 45-ctor
+
+| Example | What it covers | What happens |
+|---|---|---|
+| [`forgot.cpp`](examples/45-ctor/forgot.cpp) | A forgotten member | A member the constructor did not write is left uninitialised. Reading it directly and reading it inside a member function are both refuted; a constructor that writes both, and an assignment after construction, raise nothing |
 
 ### 44-funcptr
 
