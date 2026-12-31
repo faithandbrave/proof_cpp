@@ -206,6 +206,21 @@ LANGUAGE_AXIOMS: tuple[Axiom, ...] = (
         ("unguarded-access", "escaped-local"),
     ),
     Axiom(
+        # 確保の失敗は経路として持たない。言語の規則ではなく、この検証器が
+        # 置いている前提なので、検査の種別は持たない。
+        "allocation-succeeds",
+        "[basic.stc.dynamic.allocation]/3",
+        "記憶域の確保は成功するものとして扱う。失敗すると `new` は "
+        "`std::bad_alloc` を投げ、コンテナの操作もそれを伝えるが、その経路は"
+        "持たない。したがって `push_back` を呼ぶ `noexcept` 関数は、"
+        "「投げない」として扱われる。`malloc` が null を返す側は別に扱う。",
+        "Allocation is taken to succeed. On failure `new` throws "
+        "`std::bad_alloc` and a container operation passes it on, but that path "
+        "is not carried, so a `noexcept` function calling `push_back` counts as "
+        "not throwing. `malloc` returning null is handled separately.",
+        (),
+    ),
+    Axiom(
         "mismatched-deallocation",
         "[expr.delete]/3",
         "確保と解放の形が合っていない（`new[]` を `delete` で解放するなど）とき、"

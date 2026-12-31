@@ -1153,7 +1153,7 @@ Standard library functions carry no annotations. Their bodies are not part of wh
 | `fopen` / `fclose` | Whether an opened file was closed; `fopen` returns null on failure |
 | `memcpy` / `memmove` / `memset` | The range written. memcpy leaves overlapping regions undefined; only memmove allows them |
 | `strcpy` / `strlen` and such | The result turns on the distance to the NUL terminator, whose position cannot be stated, so verification stops |
-| `malloc` / `calloc` / `free` | Acquisition and release; returns null on failure, and kept apart from `new` so mismatches are caught |
+| `malloc` / `calloc` / `free` | Acquisition and release; returns null on failure, and kept apart from `new` so mismatches are caught. `new` and the container operations, by contrast, are taken to allocate successfully (`allocation-succeeds` under `--list-axioms`): the `std::bad_alloc` path is not carried, so a `noexcept` function calling `push_back` counts as not throwing |
 | `operator new (nothrow)` | Returns null on failure rather than throwing |
 
 This turns "RAII is safer than doing it by hand" into a proof. The two functions below, from [`examples/08-stdlib/lock_guard.cpp`](examples/08-stdlib/lock_guard.cpp), have the same shape and different outcomes.
