@@ -331,7 +331,7 @@ CASES = [
     (
         "64-element/values.cpp",
         "c++23",
-        {"only": ["first_two"]},
+        {"only": ["first_two", "first_two_at"]},
         0,
         ["証明できた"],
     ),

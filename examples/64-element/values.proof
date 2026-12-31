@@ -6,6 +6,12 @@ fn first_two (v : const vector&) -> int {
     throws   { false }
 }
 
+fn first_two_at (v : const vector&) -> int {
+    requires { 2 ≤ size v }
+    requires { ∀ j. 0 ≤ j × j < size v → -1000 ≤ elem v j × elem v j ≤ 1000 }
+    throws   { false }
+}
+
 -- どちらも、書いた範囲を出口で言い直せない。反例が出る。
 -- Neither can restate the range at the exit, so both are refuted.
 fn after_unknown (v : vector&) -> int {

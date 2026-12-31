@@ -23,11 +23,18 @@
 
 void mutate(std::vector<int>& v);
 
-// 全要素が範囲内なら、足しても桁あふれしない。
-// With every element in range, the sum does not overflow.
+// 全要素が範囲内なら、足しても桁あふれしない。添字アクセスでも `at` でも同じ。
+// `std::array` と `std::span` でも同じように書ける。
+// With every element in range, the sum does not overflow, through the subscript
+// or through `at`. A `std::array` and a `std::span` take the same shape.
 int first_two(const std::vector<int>& v)
 {
     return v[0] + v[1];
+}
+
+int first_two_at(const std::vector<int>& v)
+{
+    return v.at(0) + v.at(1);
 }
 
 // 契約の無い関数を通したあとは、要素の値を覚えていない。

@@ -1337,7 +1337,12 @@ ENTRIES: list[StdEntry] = [
     _entry(
         rf"^_ZN{_CV}{_NS}\d*(?:vector|array|basic_string)I.*E2at",
         "std::vector::at",
-        [("throws", "¬ (arg1 < size this)")],
+        [
+            ("throws", "¬ (arg1 < size this)"),
+            ("derives", "this"),
+            # 投げずに返ったなら、その添字の要素の値を指す参照である。
+            ("ensures", "*result ≡ elem this arg1"),
+        ],
         "範囲外のときは std::out_of_range を投げる",
     ),
     # --- 列の一部を切り出す -------------------------------------------------
