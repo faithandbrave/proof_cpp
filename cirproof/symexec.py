@@ -419,6 +419,9 @@ class State:
     # 真偽値のほか、条件そのもの（Z3 の式）も置ける。`find` の結果が終端かは
     # 「その鍵を持っていないこと」なので、立てるか下ろすかでは言えない。
     pending_flags: dict[str, list[tuple[str, object]]] = field(default_factory=dict)
+    # 値で返ってきたオブジェクトが持っている値。格納されたところで入れ物へ移す。
+    # `make_unique` のように、返ってきた構造体をあとから変数へ格納する形で要る。
+    pending_values: dict[str, list[tuple[str, object]]] = field(default_factory=dict)
     # このパスで中身を書き換えた記憶域。呼び出し側が「この関数は何も書かない」
     # と見なせるかの判断に使う。
     touched: set[int] = field(default_factory=set)
@@ -468,6 +471,7 @@ class State:
             derived=dict(self.derived),
             pending_derive=dict(self.pending_derive),
             pending_flags={k: list(v) for k, v in self.pending_flags.items()},
+            pending_values={k: list(v) for k, v in self.pending_values.items()},
             inferred=set(self.inferred),
             touched=set(self.touched),
             union_active=dict(self.union_active),
@@ -2637,6 +2641,10 @@ class Verifier:
             state.derived[place.cell] = tag
 
         # 値で返ってきたオブジェクトの旗も、入れ物に移す。
+        for name, carried in state.pending_values.pop(op.operands[0], []):
+            if not place.is_null:
+                state.counters[(place.cell, name)] = carried
+
         for flag, truth in state.pending_flags.pop(op.operands[0], []):
             if not place.is_null:
                 state.flags[(place.cell, flag)] = (
@@ -5503,6 +5511,26 @@ class Verifier:
                 continue
             state.pending_flags.setdefault(op.results[0], []).append(
                 (expr.lhs.name, self._to_bool(condition))
+            )
+
+        # 値で返ってきたオブジェクトが持っている値を置く。`make_unique` は
+        # unique_ptr を値で返すので、`this` ではなく戻り値に付ける。
+        for clause in callee_spec.of_kind("sets_result_value"):
+            if not op.results:
+                continue
+            try:
+                carried = self.eval_spec(
+                    clause.expr, state, result, bindings=bindings, local_scope=False
+                )
+            except UnsupportedConstruct:
+                continue
+            if isinstance(carried, Value):
+                try:
+                    carried = self._value_to_bv(carried)
+                except UnsupportedConstruct:
+                    continue
+            state.pending_values.setdefault(op.results[0], []).append(
+                (HELD_VALUE, carried)
             )
 
         # オブジェクトの状態を書き換える（std::optional が値を持つかなど）。

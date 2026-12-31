@@ -195,7 +195,7 @@ Rechecking the proof artifact: proof
 
 This path touches neither ClangIR nor the symbolic execution. A file whose contents no longer match the hash in the manifest is reported as a disagreement, so a rewritten query cannot pass, and the hash of the source is kept as well, so a proof written before an edit cannot pass as a proof of the code after it. Refuted conditions are written out too, recorded as expecting `sat` -- a counterexample exists -- so that a counterexample quietly disappearing is also reported as a disagreement.
 
-Writing out and re-solving all 87 translation units of the examples across the 52 categories re-solved every one of the 41 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run.
+Writing out and re-solving all 88 translation units of the examples across the 52 categories re-solved every one of the 41 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run.
 
 Passing `--emit-proof` together with `--emit-llvm` marks the functions in the LLVM IR that was written out.
 
@@ -1109,7 +1109,7 @@ Standard library functions carry no annotations. Their bodies are not part of wh
 | An unsigned integer wrapping around | The wrap is defined as a modulo of a power of two ([basic.fundamental]/2), so it is not reported by itself. A `v.size() - i` is caught only once a postcondition such as `ensures { result ≤ size v }` is written down |
 | The front of a sequence that may be empty | The iterator `begin()` returns is the end exactly when the sequence is empty, so dereferencing it without guarding on `empty()` or `size()` is refuted. After a `push_back` the sequence is not empty, so an iterator taken again can be dereferenced as it is |
 | A search algorithm | The iterator `find`, `find_if`, `lower_bound`, `search`, `partition_point` and the like return is left with it unknown whether it is the end: dereferencing it without comparing with the end is refuted, and guarding with `it != v.end()` proves. `min_element` and `max_element` are left out, since they return the end when the range is empty rather than when a search failed |
-| The value a `std::optional` holds | Not only whether a value is held but what it is: `std::optional<int> o = 3; *o` is proved to be 3. Assignment takes over the other's state, so no stale 3 survives `o = 7`, and dereferencing after an empty optional was assigned is refuted. It is forgotten after a call with no contract |
+| The value a `std::optional` or `std::unique_ptr` holds | Not only whether a value is held but what it is: `std::optional<int> o = 3; *o` is proved to be 3, as is `*p` after `make_unique<int>(3)`. Assignment takes over the other's state, so no stale 3 survives `o = 7`, and dereferencing after an empty optional was assigned is refuted. It is forgotten after a call with no contract. `unique_ptr::reset` still gives up, since the mangled name does not say whether an argument was passed |
 | An associative container with an integer key | Which keys are held is followed key by key: checking with `contains` or `count` before `at` proves it does not throw; an iterator from `find` is the end exactly when the key is not held, so dereferencing it without the `it != m.end()` guard is refuted; and what `operator[]`, `try_emplace`, `insert_or_assign` and `set::insert` put in and `erase` takes out is followed too (`insert(pair)` keeps the key inside the pair, out of reach); it is dropped after a call with no contract. With a key that cannot be followed -- a string, say -- no contract saying `at` can throw is attached either |
 | `std::sort` and others taking a pair of iterators | Whether `[first, last)` holds together as a range: a pair taken from different sequences, and one handed the end as its start, are both caught |
 | `std::deque` / `list` / `forward_list` | Element count. front, back and pop_back require a non-empty container |
@@ -1605,6 +1605,7 @@ The examples are split into one directory per category. Their comments are writt
 |---------|---------|--------|
 | [`heap.cpp`](examples/07-resource/heap.cpp) | Storage | Detects forgotten releases, double frees and access after the release |
 | [`thread_and_file.cpp`](examples/07-resource/thread_and_file.cpp) | Threads and files | A missing join and a missing fclose, through the same mechanism as storage |
+| [`unique.cpp`](examples/07-resource/unique.cpp) | The value a `unique_ptr` holds | The value handed to `make_unique` is remembered; a move assignment takes over what the other held, so no stale value survives |
 
 ### 08-stdlib
 
@@ -1970,7 +1971,6 @@ Not impossible in principle, but outside this design, which symbolically execute
 ### What is merely unimplemented
 
 - `contract_assert` (Clang does not implement P2900 yet, so it never reaches ClangIR; the same thing is written with `proof_assert` in the body)
-- The **value held** by a `std::unique_ptr`. For `std::optional` it is now followed (below); the smart pointers are not there yet
 
 On encountering this the tool prints `[unsupported]` or `[not verified]` and does not report the function as proved.
 

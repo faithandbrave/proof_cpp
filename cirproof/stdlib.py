@@ -137,6 +137,10 @@ _CV = r"[KVRO]*"
 # 鍵が整数なら、どの鍵を持っているかを値として追える。
 _INT_KEY = r"[abcdhijlmnostwxy]"
 
+# 中身の値に付ける名前。`cirproof/symexec.py` の `HELD_VALUE` と揃える。
+_HELD = "held"
+HELD_CLAUSE = _HELD
+
 _LOCKABLE = r"(?:mutex|timed_mutex|shared_mutex|shared_timed_mutex|__shared_mutex_base)"
 _RECURSIVE = r"(?:recursive_mutex|recursive_timed_mutex)"
 
@@ -351,8 +355,21 @@ ENTRIES: list[StdEntry] = [
     _entry(
         rf"^_ZN{_CV}{_NS}\d*unique_ptrI(?!.*__(?:tree|hash|bucket|shared)_).*E(?:de|pt)",
         "std::unique_ptr::operator*",
-        [("requires", "engaged this")],
+        # 返すのは中身への参照なので、持っている値と一致する。
+        [("requires", "engaged this"), ("ensures", "*result ≡ held this")],
         "空のときの参照外しは未定義動作（[unique.ptr.single.observers]/3）",
+    ),
+    # ムーブ代入は、相手の状態をそのまま受け取る（相手は空になる）。等号で結ぶと
+    # 古い状態との間で矛盾が起きるので、代入として扱う。
+    _entry(
+        rf"^_ZN{_NS}\d*unique_ptrI(?!.*__(?:tree|hash|bucket|shared)_).*EaS{_TAG}EO",
+        "std::unique_ptr::operator= (ムーブ)",
+        [
+            ("invalidates", "this"),
+            ("copies", "engaged"),
+            ("copies", HELD_CLAUSE),
+        ],
+        "相手の持っていたものを受け取る",
     ),
     _entry(
         rf"^_ZN{_CV}{_NS}\d*unique_ptrI(?!.*__(?:tree|hash|bucket|shared)_).*Ecvb",
@@ -394,8 +411,11 @@ ENTRIES: list[StdEntry] = [
     _entry(
         rf"^_ZN{_NS}\d*11make_unique{_TAG}I(?!.*4typeELi1)",
         "std::make_unique",
-        [("sets_result", "engaged")],
-        "必ず値を持つ unique_ptr を返す（確保に失敗すれば例外）",
+        # 引数ひとつで作った場合は、その値で初期化される（[unique.ptr.create]）。
+        # unique_ptr は値で返るので、`this` ではなく戻り値に付ける。
+        [("sets_result", "engaged"), ("sets_result_value", "*arg0")],
+        "必ず値を持つ unique_ptr を返す。引数ひとつならその値で初期化される"
+        "（確保に失敗すれば例外）",
     ),
     _entry(
         rf"^_ZN{_NS}\d*11make_shared{_TAG}I",

@@ -206,6 +206,13 @@ CASES = [
     ("05-contract/contract_in_source.cpp", "c++17", {}, 0, ["ソース内の契約", "証明できた"]),
     # 左シフトは C++17 では未定義動作、C++20 以降は定義された動作。
     (
+        "07-resource/unique.cpp",
+        "c++23",
+        {},
+        0,
+        ["証明できた"],
+    ),
+    (
         "09-optional/optional.cpp",
         "c++23",
         {"only": ["kept", "kept_negative", "reassigned"]},

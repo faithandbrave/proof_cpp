@@ -1,0 +1,15 @@
+-- 渡した値を持っている。
+-- It holds the value handed to it.
+fn made () -> int {
+    ensures { result ≡ 3 }
+}
+
+fn made_negative () -> int {
+    ensures { result ≡ -5 }
+}
+
+-- ムーブ代入のあとは 7 である。3 のままにはならない。
+-- After the move assignment the value is 7, not still 3.
+fn moved () -> int {
+    ensures { result ≡ 7 }
+}

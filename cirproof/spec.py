@@ -472,6 +472,8 @@ _LIBRARY_ONLY_KINDS = (
     "sets_result_pred",
     # 戻り値の旗を、分からないものとして置く。
     "sets_result_unknown",
+    # 値で返ってきたオブジェクトが持っている値を置く。
+    "sets_result_value",
 )
 
 _CLAUSE_KINDS = (
