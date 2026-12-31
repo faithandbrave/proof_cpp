@@ -204,7 +204,7 @@ define noundef i32 @_Z3addii(i32 noundef %0, i32 noundef %1) #0 !proof_cpp.verif
 !2 = !{!"proof_cpp", !"_Z3addii", i64 2, !"a5efdfc2...(the hash of the manifest)"}
 ```
 
-Only functions whose every verification condition went through are marked, so that a later tool can tell which functions were verified and which artifact backs them.
+Only functions whose every verification condition went through are marked, so that a later tool can tell which functions were verified and which artifact backs them. Since a mark that leaves the output unreadable as LLVM IR would defeat the purpose, the example tests take it as far as assembling the result.
 
 What the artifact removes is one thing only: **having to believe the solver's answer**. Whether the symbolic execution models C++ faithfully is not something it can settle; if the query is wrong, all that can be confirmed is that the wrong query is unsatisfiable.
 

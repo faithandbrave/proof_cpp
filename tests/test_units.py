@@ -232,6 +232,26 @@ class AxiomTableTest(unittest.TestCase):
         idents = [axiom.ident for axiom in LANGUAGE_AXIOMS]
         self.assertEqual(len(idents), len(set(idents)))
 
+    def test_listing_the_kinds_shows_all_of_them(self) -> None:
+        """`--list-kinds` に、報告しうる種別がすべて出ること。
+
+        一覧は `--ignore-kind` に何を書けるかの案内でもある。漏れると、黙らせ
+        たい検査の名前が分からない。
+        """
+        import contextlib
+        import io
+
+        from cirproof.driver import KIND_LABEL
+        from cirproof.driver import main as driver_main
+
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = driver_main(["--list-kinds"])
+        self.assertEqual(code, 0)
+        text = buffer.getvalue()
+        missing = sorted(kind for kind in KIND_LABEL if kind not in text)
+        self.assertEqual(missing, [], "一覧に出ない種別がある: " + ", ".join(missing))
+
     def test_every_reported_kind_has_a_label(self) -> None:
         """報告する種別には、必ず読める名前があること。
 

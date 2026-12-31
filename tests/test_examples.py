@@ -1778,6 +1778,68 @@ def check_baseline() -> int:
         return 0
 
 
+def check_emit_llvm() -> int:
+    """検証を通ったときだけ LLVM IR を書き出し、印を付けても壊れないこと。
+
+    印は後段の道具が読むものなので、付けた結果が LLVM IR として読めなくなって
+    いれば本末転倒である。アセンブルできるところまで確かめる。
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "out.ll"
+        proof = Path(tmp) / "proof"
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = driver_main(
+                [
+                    str(EXAMPLES / "01-integer" / "add.cpp"),
+                    "--clang",
+                    CLANG,
+                    "--emit-proof",
+                    str(proof),
+                    "--emit-llvm",
+                    str(out),
+                ]
+            )
+        if code != 0 or not out.exists():
+            print("NG  LLVM IR: 検証を通ったのに書き出されなかった")
+            print(buffer.getvalue())
+            return 1
+        text = out.read_text(encoding="utf-8")
+        for marker in ("!proof_cpp.verified", "!proof_cpp.manifest", "_Z3addii"):
+            if marker not in text:
+                print(f"NG  LLVM IR: 印に {marker} が無い")
+                return 1
+        built = subprocess.run(
+            [CLANG, "-x", "ir", "-c", str(out), "-o", str(Path(tmp) / "out.o")],
+            capture_output=True,
+            text=True,
+        )
+        if built.returncode != 0:
+            print("NG  LLVM IR: 印を付けたものがアセンブルできない")
+            print(built.stdout + built.stderr)
+            return 1
+
+        # 検証を通らなければ書き出さない。未証明のコードが後段へ流れない。
+        missing = Path(tmp) / "never.ll"
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer), contextlib.redirect_stderr(io.StringIO()):
+            code = driver_main(
+                [
+                    str(EXAMPLES / "01-integer" / "undefined_behavior.cpp"),
+                    "--clang",
+                    CLANG,
+                    "--all",
+                    "--emit-llvm",
+                    str(missing),
+                ]
+            )
+        if code == 0 or missing.exists():
+            print("NG  LLVM IR: 検証を通らないのに書き出してしまった")
+            return 1
+        print("OK  検証を通った分だけ LLVM IR を書き出す")
+        return 0
+
+
 def check_dependent_repo() -> int:
     """値に依存する型のライブラリが、単体で配れる形に組み立つことを確かめる。
 
@@ -1859,6 +1921,7 @@ def main() -> int:
             print(f"OK  {label}")
     extra = check_certificate()
     extra += check_baseline()
+    extra += check_emit_llvm()
     extra += check_dependent_repo()
     print()
     print(f"{len(CASES) - failures}/{len(CASES)} 件が期待どおり")
