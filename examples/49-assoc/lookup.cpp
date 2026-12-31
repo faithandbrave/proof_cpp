@@ -89,3 +89,16 @@ int by_try_emplace(std::map<int, int>& m, int k) noexcept
     m.try_emplace(k, 1);
     return m.at(k);
 }
+
+// `count(k)` が 0 かどうかでも守れる。C++20 より前の定番で、`contains` と同じ
+// ように効く（multimap / multiset でも「1 つ以上持っているか」として読める）。
+// Guarding with whether `count(k)` is zero works too. That is the idiom from
+// before C++20 and reads the same as `contains` (and as "holds at least one" for
+// a multimap or multiset).
+int by_count(const std::map<int, int>& m, int k) noexcept
+{
+    if (m.count(k)) {
+        return m.at(k);
+    }
+    return 0;
+}

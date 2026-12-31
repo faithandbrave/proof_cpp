@@ -1182,6 +1182,41 @@ class KeyMembershipTest(unittest.TestCase):
         self.assertIsNotNone(spec)
         self.assertEqual(spec.of_kind("throws"), [])
 
+    def test_count_is_tied_to_membership(self) -> None:
+        """`count(k)` が 0 かどうかを、鍵の在否に結び付けること。
+
+        `if (m.count(k))` は C++20 より前の定番で、`contains` と同じように
+        効いてほしい。
+        """
+        spec = stdlib.lookup(
+            "_ZNKSt3__13mapIiiNS_4lessIiEENS_9allocatorINS_4pairIKiiEEEEE5count"
+            "B11n240000qe23ERKi"
+        )
+        self.assertIsNotNone(spec)
+        self.assertEqual(
+            [c.source for c in spec.of_kind("returns_pred")], ["contains this arg1"]
+        )
+
+    def test_the_multi_containers_get_the_same_reading(self) -> None:
+        """multimap / multiset にも同じ契約が当たること。
+
+        名前空間の正規表現が型名まで飲み込めるので、`map` と書いたパターンは
+        `multimap` にも当たる。鍵の在否としては「1 つ以上持っているか」と読める
+        ので、これで正しい。一意な鍵のときだけ正しい契約を足すなら、型名を
+        長さ付きで書き分ける必要がある（`stdlib.py` の `_NS` の注を参照）。
+        """
+        for symbol in (
+            "_ZNKSt3__18multimapIiiNS_4lessIiEENS_9allocatorINS_4pairIKiiEEEEE5count"
+            "B11n240000qe23ERS5_",
+            "_ZNKSt3__18multisetIiNS_4lessIiEENS_9allocatorIiEEE5countB11n240000qe23ERKi",
+        ):
+            spec = stdlib.lookup(symbol)
+            self.assertIsNotNone(spec, symbol)
+            self.assertEqual(
+                [c.source for c in spec.of_kind("returns_pred")],
+                ["contains this arg1"],
+            )
+
     def test_inserting_and_erasing_move_the_key(self) -> None:
         inserts = stdlib.lookup(
             "_ZNSt3__13mapIiiNS_4lessIiEENS_9allocatorINS_4pairIKiiEEEEEixB11n240000qe23ERKi"

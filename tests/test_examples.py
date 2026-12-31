@@ -261,7 +261,15 @@ CASES = [
     (
         "49-assoc/lookup.cpp",
         "c++23",
-        {"only": ["checked", "inserted", "in_set", "by_try_emplace"]},
+        {
+            "only": [
+                "checked",
+                "inserted",
+                "in_set",
+                "by_try_emplace",
+                "by_count",
+            ]
+        },
         0,
         ["証明できた"],
     ),

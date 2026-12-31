@@ -122,6 +122,13 @@ def _split_template_args(text: str) -> list[str]:
 # libc++ は多くのメンバ関数名に `B11n240000qe23` のような ABI タグを、関数名と
 # 引数列のあいだに入れる。末尾を `$` で固定するパターンは、これを飛ばさないと
 # 当たらない。
+# 名前空間の部分。libc++ は `St3__1`、libstdc++ は `St` か `St7__cxx11`。
+# 末尾の `[a-z0-9]+` は型名まで飲み込めるので（`St3__18multimap` の
+# `18multi` まで名前空間として読める）、`map` と書いたパターンは
+# `multimap` にも当たる。鍵の在否についての契約は multimap / multiset でも
+# 正しい（「その鍵を 1 つ以上持っているか」として読めるため）ので、いまは
+# そのままにしてある。一意な鍵のときだけ正しい契約を足すときは、型名を
+# 長さ付き（`3map` / `8multimap`）で書き分けること。
 _NS = r"St(?:\d+__[a-z0-9]+)?"
 _TAG = r"(?:B\d+[0-9a-z_]+)?"
 # const / volatile / 左辺値参照 / 右辺値参照の修飾。`&&` 修飾は O になる。
@@ -560,6 +567,15 @@ ENTRIES: list[StdEntry] = [
         "std::map::contains（整数の鍵）",
         [("returns_pred", "contains this arg1")],
         "その鍵を持っているかを返す",
+    ),
+    # `count(k)` は、multimap / multiset でなければ 0 か 1 を返す
+    # （[map.overview]/1 の「一意な鍵」）。`if (m.count(k))` と書く形が、
+    # `contains` と同じように効くようにする。
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*(?:map|set|unordered_map|unordered_set)I{_INT_KEY}.*E5count{_TAG}",
+        "std::map::count（整数の鍵）",
+        [("returns_pred", "contains this arg1")],
+        "その鍵を持っていれば 1、持っていなければ 0 を返す",
     ),
     _entry(
         rf"^_ZN{_NS}\d*(?:map|unordered_map)I{_INT_KEY}.*Eix",

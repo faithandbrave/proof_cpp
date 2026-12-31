@@ -37,3 +37,7 @@ fn in_set (s : set*, k : int) -> bool {
 fn by_try_emplace (m : map*, k : int) -> int {
     throws { false }
 }
+
+fn by_count (m : const map&, k : int) -> int {
+    throws { false }
+}
