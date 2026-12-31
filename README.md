@@ -195,7 +195,7 @@ Rechecking the proof artifact: proof
 
 This path touches neither ClangIR nor the symbolic execution. A file whose contents no longer match the hash in the manifest is reported as a disagreement, so a rewritten query cannot pass, and the hash of the source is kept as well, so a proof written before an edit cannot pass as a proof of the code after it. Refuted conditions are written out too, recorded as expecting `sat` -- a counterexample exists -- so that a counterexample quietly disappearing is also reported as a disagreement.
 
-Writing out and re-solving all 94 translation units of the examples across the 57 categories re-solved every one of the 46 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run, and the whole sweep is run with [`tools/roundtrip.py`](tools/roundtrip.py), which takes each example's standard version and extra arguments from the regression table so that nothing is missed.
+Writing out and re-solving all 93 translation units of the examples across the 57 categories re-solved every one of the 46 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run, and the whole sweep is run with [`tools/roundtrip.py`](tools/roundtrip.py), which takes each example's standard version and extra arguments from the regression table so that nothing is missed.
 
 Passing `--emit-proof` together with `--emit-llvm` marks the functions in the LLVM IR that was written out.
 
@@ -1395,7 +1395,9 @@ int third_element(proof::vec<int, 4> a)
 
 `vec<int, 4>::at` has not one precondition, and freedom from out-of-bounds access is still proved, because the parameter type `fin<4>` carries that the index is below 4. A class parameter passed by value is given the invariant of its type, so the callee may rely on it.
 
-A member of a by-value struct can be named **from a postcondition but not from a precondition**: a precondition is evaluated in the entry state, while the struct is copied into a local at the head of the body, where that copy does not exist yet. Taken by reference (`const View&`) it can appear in either. See [`16-struct/point.cpp`](examples/16-struct/point.cpp).
+Naming a member of a by-value struct **from a contract** is not possible yet. Taking `struct View { int* p; std::size_t n; };` by value and writing `v.p != nullptr` stops at "a value type the specification cannot handle" as a precondition, and at "`v.p` has no value yet" as a postcondition. There are two reasons. A precondition is evaluated in the entry state, while a by-value struct is copied into a local at the head of the body, where that copy does not exist yet; and after the copy, storing a whole struct leaves no symbol in the members. A type invariant -- the `proof::fin<4>` shape -- works because a separate path imposes it after the copy, and naming a member from a contract does not go through that path. Taking the parameter by reference (`const View&`) allows both.
+
+Giving such a pointer an unknown region to point at, so that it can be read, was tried and taken back out: handing it a target says that it is **not null**. `ensures { v.p != nullptr }` was then proved outright, and `v.p[5] = 1` went through. What a pointer parameter gets -- a split into the null path and the valid one -- is what a member would need too.
 
 A length fixed only at run time cannot sit in a type. There, the length and the region are paired instead -- Σ(n : nat).Vec n from dependent type theory, written as a C++ struct with an invariant.
 
@@ -1715,7 +1717,6 @@ The examples are split into one directory per category. Their comments are writt
 | Example | Subject | Result |
 |---------|---------|--------|
 | [`member.cpp`](examples/16-struct/member.cpp) / [`member.proof`](examples/16-struct/member.proof) | Member-by-member tracking | Catches a partly initialised struct, and returning a pointer to a member |
-| [`point.cpp`](examples/16-struct/point.cpp) / [`point.proof`](examples/16-struct/point.proof) | A member of a by-value struct | Naming a member from a contract. A postcondition can, while a precondition cannot, being evaluated in the entry state. Without it there is no way to say "not null and at least one element", so `v.p[0]` is refuted; taken by reference it can be said and the same body goes through |
 
 ### 15-exception
 

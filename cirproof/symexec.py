@@ -649,10 +649,6 @@ class Verifier:
         self.entry_ssa: dict[str, str] = {}
         # 値渡しのクラス引数。SSA 名 -> 解決したクラスの型表記。
         self._record_params: dict[str, str] = {}
-        # 構造体を丸ごと格納した記憶域。中身は分からないが、呼び出し側が
-        # 作ったものなので「読める未知」として扱ってよい。読めない扱いに
-        # すると、値渡しの構造体のメンバを契約から名指しできない。
-        self._opaque_stored: set[int] = set()
         # 仕様で `int&` のように宣言された引数の名前。式のなかでは対象の値として
         # 読む。クラスの参照（`const vector&` など）は場所のままにしておく。
         # `size v` のように場所を取る関数へ渡すからである。
@@ -2770,7 +2766,6 @@ class Verifier:
             # `a.data_[2]` と書いたとき、本体が触っているのと同じオブジェクトを
             # 見ていなければ、呼び出し先の事後条件と結びつかない。
             state.vals[op.operands[0]] = Value(value.ty, place)
-            self._opaque_stored.add(place.cell)
         return None
 
     def _note_union_write(self, state: State, place: Place) -> None:
@@ -7747,17 +7742,6 @@ class Verifier:
                 table = state.ptr_data.get(ident, {})
                 key = self._offset_key(spot.offset)
                 if key is not None and key in table:
-                    return Value(member.elem_ty, table[key])
-                if place.cell in self._opaque_stored and key is not None:
-                    # 構造体ごと写されたので、メンバの値は分からない。分からない
-                    # ものを分からないまま置く。指す先は大きさ不明の記憶域とし、
-                    # null かどうかも言わない。
-                    target = self.new_cell(
-                        f"*{member.name}", member.elem_ty.pointee, None, external=True
-                    )
-                    self.alloc_state_cell(state, target, initialized=True)
-                    table = state.ptr_data.setdefault(ident, {})
-                    table[key] = Place(target, _zero_offset())
                     return Value(member.elem_ty, table[key])
                 raise UnsupportedConstruct(f"`{node}` にはまだ値が入っていない")
             return self._value_to_bv(self.load_mem(state, spot, member.elem_ty))
