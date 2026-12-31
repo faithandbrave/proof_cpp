@@ -1214,6 +1214,24 @@ CASES = [
         1,
         ["活性でないメンバ `i` を読み出している"],
     ),
+    # 空でない列・null でないポインタ・0 でない除数。検査が型へ移る。
+    (
+        "41-nonempty/head.cpp",
+        "c++17",
+        {
+            "extra_args": ["-Iinclude"],
+            "only": ["first_and_last", "through", "divide"],
+        },
+        0,
+        ["proof::non_empty<int>", "proof::not_null<int>", "proof::nonzero<int>"],
+    ),
+    (
+        "41-nonempty/head.cpp",
+        "c++17",
+        {"extra_args": ["-Iinclude"], "only": ["unchecked_front"]},
+        1,
+        ["`proof::non_empty<int>::non_empty` の事前条件"],
+    ),
 ]
 
 

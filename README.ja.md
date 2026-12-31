@@ -1284,6 +1284,9 @@ int clamp_to_percent(int v)
 | `proof::fin<N>` | 添字が `N` 未満であること | 添字を受け取る側の境界検査 |
 | `proof::vec<T, N>` | 長さが `N` であること | `at` の事前条件（添字の型が範囲を持つため） |
 | `proof::sized<T>` | 長さと領域の組であること（依存対） | — 長さは実行時に持つので、添字の条件は事前条件として払う |
+| `proof::non_empty<T>` | 1 要素以上あること | `front` と `back` の事前条件。長さの下あふれ |
+| `proof::not_null<T>` | null でないこと | 参照を外すところでの null の検査 |
+| `proof::nonzero<T>` | 0 でないこと | 除数についての条件 |
 
 `proof::fin<N>` が、値への依存が実際に検査を消すところである。
 
@@ -1324,7 +1327,27 @@ int third_element()
 }
 ```
 
-全体は [`examples/38-dependent/`](examples/38-dependent/) にある。
+空でない列は、「空でないリスト」を連続した領域として持つ形である。
+先頭と末尾を取る操作に事前条件が要らなくなる。
+
+```cpp
+int first_and_last(int* p, unsigned long n)
+{
+    if (n == 0) { return 0; }
+    proof::non_empty<int> xs(p, n);
+    return xs.front() + xs.back();   // 事前条件なし。末尾の添字も下あふれしない
+}
+```
+
+末尾の要素は `n_ - 1` の位置にある。
+`n_` は符号なしなので、空だと下あふれして巨大な添字になるが、空でないことを型が持っていればそれも起きない。
+同じ形で、null でないポインタ（参照を外すところで確かめない）と 0 でない値（除数として渡すところで確かめない）も用意してある。
+
+本当の連結リスト（再帰的なデータ構造）は、この論理では量化できない。
+構造についての帰納法が要るからである。
+空でない列としてできるのは、連続した領域についてのここまでである。
+
+全体は [`examples/38-dependent/`](examples/38-dependent/) と [`examples/41-nonempty/`](examples/41-nonempty/) にある。
 
 ### 本体の途中に書く (proof_assert / proof_assume)
 
@@ -1697,6 +1720,12 @@ size_t の幅        : 64 bit
 | 例 | 内容 | 結果 |
 |----|------|------|
 | [`generic.cpp`](examples/36-template/generic.cpp) | 関数テンプレートとクラステンプレート | `twice` の契約が int と long の両方の実体に当たる。`Ring<int, 4>` は明示的実体化で API を一通り検証。確かめずに積む版は 5 つ目で範囲外 |
+
+### 41-nonempty — 空でない列・null でないポインタ・0 でない値
+
+| 例 | 内容 | 結果 |
+|----|------|------|
+| [`head.cpp`](examples/41-nonempty/head.cpp) | 検査を型へ移す | `front` と `back` を事前条件なしで呼び、要素の値まで受け取る。参照を外すところでも割るところでも検査しない。長さを確かめずに作る版は構築の事前条件で反例 |
 
 ### 40-union — 共用体
 

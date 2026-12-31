@@ -656,6 +656,23 @@ class DependentTypeTest(unittest.TestCase):
         self.assertIn("proof::fin<4>::fin", names)
         self.assertIn("proof::sized<int>::at", names)
 
+    def test_the_new_shapes_carry_their_own_facts(self) -> None:
+        text = dependent.knowledge(
+            [
+                '!cir.struct<class "proof::non_empty<int>" {x}>',
+                '!cir.struct<class "proof::not_null<int>" {x}>',
+                '!cir.struct<class "proof::nonzero<int>" {x}>',
+            ]
+        )
+        self.assertIn("invariant { 1 ≤ n_ }", text)
+        self.assertIn("invariant { p_ ≢ nullptr }", text)
+        self.assertIn("invariant { v_ ≢ 0 }", text)
+        names = {item.name for item in parse_spec_file(text)}
+        # 先頭と末尾は、空でないことが型にあるので事前条件を持たない。
+        self.assertIn("proof::non_empty<int>::front", names)
+        self.assertIn("proof::non_empty<int>::back", names)
+        self.assertIn("proof::not_null<int>::deref", names)
+
     def test_a_type_outside_the_library_is_left_alone(self) -> None:
         self.assertIsNone(dependent.parse_instance("std::vector<int>"))
         self.assertIsNone(dependent.parse_instance("proof::ranged<int>"))

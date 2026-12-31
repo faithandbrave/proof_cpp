@@ -79,12 +79,23 @@ def parse_instance(name: str) -> Instance | None:
     非型テンプレート引数の接尾辞（`4UL`）は落とす。CIR のクラス名と、関数名を
     デマングルした綴りとで、同じ型の書き方が食い違うためである。
     """
-    m = re.fullmatch(rf"{NAMESPACE}::(ranged|fin|vec|sized)<(.*)>", name.strip())
+    m = re.fullmatch(
+        rf"{NAMESPACE}::(ranged|fin|vec|sized|nonzero|not_null|non_empty)<(.*)>",
+        name.strip(),
+    )
     if m is None:
         return None
     kind = m.group(1)
     args = tuple(canonical_name(a) for a in _split_args(m.group(2)))
-    counts = {"ranged": 3, "fin": 1, "vec": 2, "sized": 1}
+    counts = {
+        "ranged": 3,
+        "fin": 1,
+        "vec": 2,
+        "sized": 1,
+        "nonzero": 1,
+        "not_null": 1,
+        "non_empty": 1,
+    }
     if len(args) != counts[kind]:
         return None
     # 実引数を正規の綴りに揃えてから名前を組み直す。契約の照合はこの綴りで行う。
@@ -184,6 +195,7 @@ def _sized(inst: Instance) -> list[str]:
         "",
         f"fn {name}::{inst.kind} (this : {name}*) (data : {element}*) (n : {INDEX_TYPE}) -> void {{",
         "    modifies { this }",
+        "    ensures  { this.data_ ≡ data }",
         "    ensures  { this.n_ ≡ n }",
         "}",
         "",
@@ -193,6 +205,7 @@ def _sized(inst: Instance) -> list[str]:
         "",
         f"fn {name}::at (this : {name}*) (i : {INDEX_TYPE}) const -> {element} {{",
         "    requires { i < this.n_ }",
+        "    ensures  { result ≡ this.data_[i] }",
         "}",
         "",
         f"fn {name}::put (this : {name}*) (i : {INDEX_TYPE}) (v : {element}) -> void {{",
@@ -201,7 +214,104 @@ def _sized(inst: Instance) -> list[str]:
     ]
 
 
-_WRITERS = {"ranged": _ranged, "fin": _fin, "vec": _vec, "sized": _sized}
+def _nonzero(inst: Instance) -> list[str]:
+    (ty,) = inst.args
+    name = inst.name
+    return [
+        f"-- 0 でないことを型に持つ {ty}。除数に渡すところで条件を書かずに済む。",
+        f"type {name} {{",
+        "    invariant { v_ ≢ 0 }",
+        "}",
+        "",
+        f"fn {name}::{inst.kind} (this : {name}*) (v : {ty}) -> void {{",
+        "    requires { v ≢ 0 }",
+        "    modifies { this }",
+        "    ensures  { this.v_ ≡ v }",
+        "}",
+        "",
+        f"fn {name}::get (this : {name}*) const -> {ty} {{",
+        "    ensures { result ≡ this.v_ × result ≢ 0 }",
+        "}",
+    ]
+
+
+def _not_null(inst: Instance) -> list[str]:
+    (ty,) = inst.args
+    name = inst.name
+    return [
+        f"-- null でないことを型に持つ {ty} へのポインタ。参照を外すところで確かめなくてよい。",
+        f"type {name} {{",
+        "    invariant { p_ ≢ nullptr }",
+        "}",
+        "",
+        f"fn {name}::{inst.kind} (this : {name}*) (p : {ty}*) -> void {{",
+        "    requires { p ≢ nullptr }",
+        "    modifies { this }",
+        "    ensures  { this.p_ ≡ p }",
+        "}",
+        "",
+        f"fn {name}::get (this : {name}*) const -> {ty}* {{",
+        "    ensures { result ≢ nullptr }",
+        "}",
+        "",
+        "-- 参照を外す。null でないことを型が持っているので事前条件が要らない。",
+        f"fn {name}::deref (this : {name}*) const -> {ty} {{",
+        "    ensures { result ≡ *(this.p_) }",
+        "}",
+    ]
+
+
+def _non_empty(inst: Instance) -> list[str]:
+    (element,) = inst.args
+    name = inst.name
+    # `front` と `back` に事前条件は要らない。空でないことを型が持っているので、
+    # 添字 0 も `n_ - 1` も、本体の中で範囲内だと証明できる。
+    return [
+        f"-- 空でないことを型に持つ {element} の列。`front` と `back` に事前条件が要らない。",
+        f"type {name} {{",
+        "    invariant { 1 ≤ n_ }",
+        "}",
+        "",
+        f"fn {name}::{inst.kind} (this : {name}*) (data : {element}*)"
+        f" (n : {INDEX_TYPE}) -> void {{",
+        "    requires { 1 ≤ n }",
+        "    modifies { this }",
+        # 指しているポインタと長さは、別々の節に分けて書く。ポインタは記憶域の
+        # 「場所」であって値ではないので、等式として積むのではなくメンバへ入れる
+        # 形で扱う。連言の中に埋めるとその扱いにならない。
+        "    ensures  { this.data_ ≡ data }",
+        "    ensures  { this.n_ ≡ n }",
+        "}",
+        "",
+        f"fn {name}::size (this : {name}*) const -> {INDEX_TYPE} {{",
+        "    ensures { result ≡ this.n_ × 1 ≤ result }",
+        "}",
+        "",
+        "-- 先頭と末尾。空でないことを型が持っているので事前条件が要らない。",
+        f"fn {name}::front (this : {name}*) const -> {element} {{",
+        "    ensures { result ≡ this.data_[0] }",
+        "}",
+        "",
+        f"fn {name}::back (this : {name}*) const -> {element} {{",
+        "    ensures { result ≡ this.data_[this.n_ - 1] }",
+        "}",
+        "",
+        f"fn {name}::at (this : {name}*) (i : {INDEX_TYPE}) const -> {element} {{",
+        "    requires { i < this.n_ }",
+        "    ensures  { result ≡ this.data_[i] }",
+        "}",
+    ]
+
+
+_WRITERS = {
+    "ranged": _ranged,
+    "fin": _fin,
+    "vec": _vec,
+    "sized": _sized,
+    "nonzero": _nonzero,
+    "not_null": _not_null,
+    "non_empty": _non_empty,
+}
 
 
 def specification(found: list[Instance]) -> str:
@@ -253,11 +363,38 @@ def describe(found: list[Instance]) -> list[str]:
             out.append(
                 f"    an array of {count} {element}; the index type carries that it is in range"
             )
-        else:
+        elif inst.kind == "sized":
             (element,) = inst.args
             out.append(f"  {inst.name}")
             out.append(f"    長さを実行時に持つ {element} の領域（依存対）")
-            out.append(f"    a region of {element} whose length is known at run time (a dependent pair)")
+            out.append(
+                f"    a region of {element} whose length is known at run time"
+                " (a dependent pair)"
+            )
+        elif inst.kind == "nonzero":
+            (ty,) = inst.args
+            out.append(f"  {inst.name}")
+            out.append(f"    中身は 0 でない {ty} である（構築のときに確かめる）")
+            out.append(
+                f"    the value inside is a {ty} that is not zero, checked where"
+                " it is constructed"
+            )
+        elif inst.kind == "not_null":
+            (ty,) = inst.args
+            out.append(f"  {inst.name}")
+            out.append(f"    {ty} への null でないポインタである（構築のときに確かめる）")
+            out.append(
+                f"    a pointer to {ty} that is not null, checked where it is"
+                " constructed"
+            )
+        else:
+            (element,) = inst.args
+            out.append(f"  {inst.name}")
+            out.append(f"    1 要素以上ある {element} の列。先頭と末尾は常に取れる")
+            out.append(
+                f"    a sequence of {element} with at least one element; the"
+                " first and the last are always there"
+            )
     return out
 
 
@@ -274,6 +411,16 @@ def describe_library() -> list[str]:
         "  proof::vec<T, N>",
         "    長さ N の配列。`at` は `fin<N>` を受け取るので事前条件が要らない",
         "    an array of length N; `at` takes a `fin<N>` and needs no precondition",
+        "  proof::nonzero<T>",
+        "    中身は 0 でない。除数として渡すところで条件が要らない",
+        "    the value is not zero, so a divisor needs no condition of its own",
+        "  proof::not_null<T>",
+        "    null でないポインタ。参照を外すところで確かめなくてよい",
+        "    a pointer that is not null, so dereferencing checks nothing",
+        "  proof::non_empty<T>",
+        "    1 要素以上ある列。`front` と `back` に事前条件が要らない",
+        "    a sequence with at least one element; `front` and `back` need no"
+        " precondition",
         "  proof::sized<T>",
         "    長さを実行時に持つ領域（依存対）。添字が長さ未満であることは事前条件",
         "    a region whose length is known at run time (a dependent pair); the"

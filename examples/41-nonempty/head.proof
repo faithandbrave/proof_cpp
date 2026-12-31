@@ -1,0 +1,32 @@
+-- ライブラリの型についての契約は、ここにも 1 行も無い。
+-- Again, not a line here is about the types of the library.
+
+-- 空でないことを確かめてから作っているので、`front` と `back` に事前条件が
+-- 立たない。和の桁あふれだけが残る。
+-- Non-emptiness is established before the sequence is built, so neither `front`
+-- nor `back` raises a precondition; only the overflow of the sum is left.
+fn first_and_last (p : int*) (n : unsigned long) -> int {
+    requires { p ≢ nullptr }
+    requires { -1073741824 ≤ p[0] × p[0] ≤ 1073741823 }
+    requires { -1073741824 ≤ p[n - 1] × p[n - 1] ≤ 1073741823 }
+}
+
+-- 長さを確かめていないので、構築の事前条件を満たせない。反例が出る。
+-- The length was never checked, so the precondition of construction cannot be
+-- met: a counterexample comes out.
+fn unchecked_front (p : int*) (n : unsigned long) -> int {
+    requires { p ≢ nullptr }
+}
+
+-- null でないときは、指している値がそのまま返る。`deref` の事後条件から出る。
+-- When it is not null, the value pointed at comes straight back, from the
+-- postcondition of `deref`.
+fn through (p : int*) -> int {
+    ensures { p ≢ nullptr → result ≡ *p }
+}
+
+-- 0 による除算も、INT_MIN / -1 の桁あふれも起きない。
+-- Neither division by zero nor the overflow of INT_MIN / -1 can happen.
+fn divide (a : int) (d : int) -> int {
+    requires { -2147483647 ≤ a }
+}

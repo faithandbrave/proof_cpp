@@ -142,4 +142,81 @@ public:
     std::size_t n_;
 };
 
+// --- 0 でないことを型に持つ値 ------------------------------------------
+//
+// 除数として渡すところで「0 でない」を書かずに済む。0 による除算は未定義動作
+// なので（[expr.mul]/4）、割るたびに確かめるか、型に持たせるかのどちらかになる。
+//
+// A value carrying that it is not zero, so a divisor needs no condition written
+// at the division. Division by zero is undefined ([expr.mul]/4), so the choice
+// is between checking at every division and carrying it in the type.
+template <class T>
+class nonzero {
+public:
+    explicit nonzero(T v) : v_(v) {}
+
+    T get() const { return v_; }
+
+    T v_;
+};
+
+// --- null でないことを型に持つポインタ ------------------------------------
+//
+// 受け取る側が null を確かめなくてよい。確かめる場所は、このポインタを作る
+// ところ 1 か所になる。
+//
+// A pointer carrying that it is not null: whoever takes one does not check,
+// and the one place that checks is where the pointer is built.
+template <class T>
+class not_null {
+public:
+    explicit not_null(T* p) : p_(p) {}
+
+    T* get() const { return p_; }
+
+    // 参照を外す。事前条件が要らないのは、null でないことを型が持つからである。
+    // Dereferencing needs no precondition: the type carries that it is not null.
+    T deref() const { return *p_; }
+
+    T* p_;
+};
+
+// --- 空でないことを型に持つ列 ----------------------------------------------
+//
+// 「空でないリスト」を、連続した領域として持つ形である。先頭と末尾を取る操作に
+// 事前条件が要らなくなる。末尾は `n_ - 1` で、`n_` が符号なしなので、空だと
+// 下あふれして巨大な添字になる。空でないことを型に持てば、それも起きない。
+//
+// 再帰的なデータ構造そのもの（本当の連結リスト）は、この論理では量化できない。
+// 構造についての帰納法が要るからである。空でない列としてできるのは、連続した
+// 領域についてのここまでである。
+//
+// A non-empty list, carried as a contiguous region: taking the first or the
+// last element needs no precondition. The last one is at `n_ - 1`, and `n_` is
+// unsigned, so an empty region would wrap round to a huge index - which
+// carrying non-emptiness in the type also rules out. A recursive data structure
+// as such - a real linked list - cannot be quantified over in this logic, since
+// that needs induction over structure; a contiguous region is as far as a
+// non-empty sequence goes here.
+template <class T>
+class non_empty {
+public:
+    non_empty(T* data, std::size_t n) : data_(data), n_(n) {}
+
+    std::size_t size() const { return n_; }
+
+    // 先頭と末尾。どちらも事前条件が要らない。
+    // The first and the last element, neither needing a precondition.
+    T front() const { return data_[0]; }
+    T back() const { return data_[n_ - 1]; }
+
+    // 任意の位置。長さは型に無いので、ここは事前条件で払う。
+    // Any position: the length is not in the type, so this is paid for as a
+    // precondition.
+    T at(std::size_t i) const { return data_[i]; }
+
+    T* data_;
+    std::size_t n_;
+};
+
 }  // namespace proof

@@ -1307,6 +1307,9 @@ There are four of them.
 | `proof::fin<N>` | The index is below `N` | The bound check in whoever takes one |
 | `proof::vec<T, N>` | The length is `N` | The precondition of `at`, since the index type carries the range |
 | `proof::sized<T>` | A length paired with a region (a dependent pair) | -- the length is known at run time, so the condition on the index is paid as a precondition |
+| `proof::non_empty<T>` | There is at least one element | The preconditions of `front` and `back`; the length wrapping round |
+| `proof::not_null<T>` | The pointer is not null | The null check where it is dereferenced |
+| `proof::nonzero<T>` | The value is not zero | The condition on a divisor |
 
 `proof::fin<N>` is where the dependence on a value actually removes a check.
 
@@ -1349,7 +1352,30 @@ int third_element()
 }
 ```
 
-The whole of it is in [`examples/38-dependent/`](examples/38-dependent/).
+A non-empty sequence is the non-empty list, carried as a contiguous region:
+taking the first or the last element needs no precondition.
+
+```cpp
+int first_and_last(int* p, unsigned long n)
+{
+    if (n == 0) { return 0; }
+    proof::non_empty<int> xs(p, n);
+    return xs.front() + xs.back();   // no precondition, and no index wrapping round
+}
+```
+
+The last element sits at `n_ - 1`, and `n_` is unsigned, so an empty region
+would wrap round to a huge index -- which carrying non-emptiness in the type
+also rules out. In the same shape there is a pointer that is not null (no check
+where it is dereferenced) and a value that is not zero (no check where it is
+divided by).
+
+A real linked list -- a recursive data structure -- cannot be quantified over
+in this logic, since that needs induction over structure. A contiguous region
+is as far as a non-empty sequence goes here.
+
+The whole of it is in [`examples/38-dependent/`](examples/38-dependent/) and
+[`examples/41-nonempty/`](examples/41-nonempty/).
 
 ### Inside the body (proof_assert / proof_assume)
 
@@ -1728,6 +1754,12 @@ Their comments are written in both Japanese and English.
 | Example | Subject | Result |
 |---------|---------|--------|
 | [`generic.cpp`](examples/36-template/generic.cpp) | A function template and a class template | One contract for `twice` covers the int and the long instantiation. An explicit instantiation verifies the whole API of `Ring<int, 4>`. Pushing without checking goes out of range on the fifth one |
+
+### 41-nonempty
+
+| Example | Subject | Result |
+|---------|---------|--------|
+| [`head.cpp`](examples/41-nonempty/head.cpp) | Moving a check into the type | `front` and `back` are called with no precondition and hand the element's value back; neither the dereference nor the division checks anything. Building the sequence without checking the length is refuted by the precondition of construction |
 
 ### 40-union
 

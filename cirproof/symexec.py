@@ -3506,6 +3506,44 @@ class Verifier:
 
     # ---- ロックの状態 ----------------------------------------------------
 
+    def _assume_pointer_member(
+        self, state: State, node, bindings: dict[str, Value], result: Value | None
+    ) -> bool:
+        """`ensures { this.p ≡ q }` の形で、ポインタのメンバに値を入れる。
+
+        ポインタは Z3 の値ではなく「場所」なので、等式として仮定に積めない。
+        構築子が受け取ったポインタを控えたことを呼び出し側が知るには、その場所を
+        メンバの記憶域へ入れるほかない。入れたら True を返す。
+
+        右辺が場所として読めないときや、メンバに既に値が入っているときは、この
+        扱いをせずに普通の等式として読ませる。
+        """
+        if not isinstance(node, spec_mod.Binary) or node.op != "≡":
+            return False
+        if not isinstance(node.lhs, spec_mod.Member):
+            return False
+        base = self._spec_place(node.lhs.base, state, bindings)
+        if base is None or base.is_null:
+            return False
+        ident = self.member_cell_for(state, base, node.lhs.name)
+        if ident is None or not isinstance(self.cells[ident].elem_ty, PtrType):
+            return False
+        key = self._offset_key(_zero_offset())
+        if key is None or key in state.ptr_data.get(ident, {}):
+            return False
+        try:
+            target = self.eval_spec(
+                node.rhs, state, result, bindings=bindings, local_scope=False
+            )
+        except UnsupportedConstruct:
+            return False
+        if not (isinstance(target, Value) and isinstance(target.expr, Place)):
+            return False
+        state.ptr_data.setdefault(ident, {})[key] = target.expr
+        state.init[ident] = z3.K(IDX, z3.BoolVal(True))
+        state.touched.add(ident)
+        return True
+
     def _spec_place(self, expr, state: State, bindings: dict[str, Value]) -> Place | None:
         """仕様の式が指している場所を求める。"""
         value = self.eval_spec(expr, state, None, bindings=bindings, local_scope=False)
@@ -4841,6 +4879,8 @@ class Verifier:
             self._result_names = names
             self._old_allowed = True
             try:
+                if self._assume_pointer_member(state, clause.expr, bindings, result):
+                    continue
                 state.pc.append(
                     self.eval_spec(clause.expr, state, result, bindings=bindings, local_scope=False)
                 )
