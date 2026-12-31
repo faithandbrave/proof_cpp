@@ -17,9 +17,13 @@ struct Box {
 
 void misspelt_clear(Box* b);
 void misspelt_swap(Box* a, Box* b);
+bool misspelt_returns(const Box* b);
+int misspelt_counts(const Box* b);
 
 void caller(Box* a, Box* b)
 {
     misspelt_clear(a);
     misspelt_swap(a, b);
+    (void)misspelt_returns(a);
+    (void)misspelt_counts(a);
 }

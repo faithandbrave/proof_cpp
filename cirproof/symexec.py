@@ -5704,9 +5704,17 @@ class Verifier:
         # 連想コンテナが鍵を持つようになる／持たなくなる。
         # 戻り値が、その状態そのものを表す（has_value など）。
         for clause in callee_spec.of_kind("returns"):
-            if not isinstance(clause.expr, spec_mod.Ref) or result is None:
+            if result is None:
+                continue
+            if not isinstance(clause.expr, spec_mod.Ref):
+                self._note_ignored_clause(
+                    clause, callee_spec.name, "状態の名前を 1 つ書くこと"
+                )
                 continue
             if not (args and isinstance(args[0].expr, Place)):
+                self._note_ignored_clause(
+                    clause, callee_spec.name, "第1引数がオブジェクトでない"
+                )
                 continue
             flag = self.object_flag(state, args[0].expr.cell, clause.expr.name)
             state.pc.append(self.as_bool(result) == flag)
@@ -5723,9 +5731,17 @@ class Verifier:
 
         # 戻り値が、その個数そのものを表す（size など）。
         for clause in callee_spec.of_kind("counts"):
-            if not isinstance(clause.expr, spec_mod.Ref) or result is None:
+            if result is None:
+                continue
+            if not isinstance(clause.expr, spec_mod.Ref):
+                self._note_ignored_clause(
+                    clause, callee_spec.name, "数える状態の名前を 1 つ書くこと"
+                )
                 continue
             if not (args and isinstance(args[0].expr, Place)):
+                self._note_ignored_clause(
+                    clause, callee_spec.name, "第1引数がオブジェクトでない"
+                )
                 continue
             counter = self.object_counter(state, args[0].expr.cell, clause.expr.name)
             state.pc.append(counter == self._value_to_bv(result))

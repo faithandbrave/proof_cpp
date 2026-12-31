@@ -13,6 +13,19 @@ fn misspelt_swap (a : Box*, b : Box*) {
     swaps    { a b }
 }
 
+-- `returns` と `counts` も、状態の名前を 1 つ書く。条件や引数つきの式ではない。
+-- `returns` and `counts` likewise take one name for a state, not an expression
+-- with a condition or an argument.
+fn misspelt_returns (b : const Box*) -> bool {
+    requires { b ≢ nullptr }
+    returns  { b.n ≡ 0 }
+}
+
+fn misspelt_counts (b : const Box*) -> int {
+    requires { b ≢ nullptr }
+    counts   { size b }
+}
+
 fn caller (a : Box*, b : Box*) {
     requires { a ≢ nullptr }
     requires { b ≢ nullptr }
