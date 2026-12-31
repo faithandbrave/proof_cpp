@@ -2408,7 +2408,7 @@ side can be pushed is the question this design asks.
 
 A proof assistant trusts its kernel. This verifier trusts the SMT solver,
 ClangIR, the description of the target environment, the table of standard
-library contracts, and itself -- some ten thousand lines of Python. That last
+library contracts, and itself -- some fourteen thousand lines of Python. That last
 one is demonstrably the weak point: eight holes that let a false proof through
 turned up while trying it out (a symbol recreated after being discarded, a
 precondition checked in the state after the call, `old` read at the wrong
