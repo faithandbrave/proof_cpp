@@ -654,6 +654,7 @@ KIND_LABEL = {
     # 置いた公理どうしが矛盾していないか。矛盾していると何でも証明できるので、
     # 成果物を書き出すときに確かめる（`--emit-proof` / `--recheck`）。
     "axiom-consistency": "公理の無矛盾性",
+
     "lemma-base": "補題の基底",
     "lemma-step": "補題の段階",
     "signed-overflow": "未定義動作: 符号付き整数のオーバーフロー",

@@ -261,14 +261,32 @@ class AxiomTableTest(unittest.TestCase):
         """
         from cirproof.driver import KIND_LABEL
 
-        source = Path(symexec.__file__).read_text(encoding="utf-8")
-        used = set(
-            re.findall(
-                r"self\.require\(\s*\n?\s*[^,]+,\s*\n?\s*[^,]+,\s*\n?\s*\"([a-z-]+)\"",
-                source,
+        # `symexec.py` だけでなく、検証条件を作るところを全部見る。
+        # `axiom-consistency` は `certificate.py` で作られていて、ここを
+        # 見ていなかったために一覧から漏れていた。
+        package = Path(symexec.__file__).parent
+        used: set[str] = set()
+        for path in sorted(package.glob("*.py")):
+            source = path.read_text(encoding="utf-8")
+            used |= set(
+                re.findall(
+                    r"self\.require\(\s*\n?\s*[^,]+,\s*\n?\s*[^,]+,\s*\n?\s*\"([a-z-]+)\"",
+                    source,
+                )
             )
-        )
-        self.assertTrue(used, "require の呼び出しが見つからない（検査の書き方が変わった）")
+            # `Obligation(kind="...")` の形で直に作っているもの。`kind=` は
+            # 節の種類にも使うので、`Obligation(` に続くものだけを拾う。
+            # 成果物の項目は `Entry(...)` で作る。こちらも見ないと、
+            # `axiom-consistency` のように一覧から漏れたまま気づけない。
+            for maker in ("Obligation", "Entry"):
+                used |= set(
+                    re.findall(
+                        maker + r'\((?:[^()]|\([^()]*\)){0,400}?kind="([a-z-]+)"',
+                        source,
+                        re.S,
+                    )
+                )
+        self.assertTrue(used, "検証条件を作る呼び出しが見つからない（書き方が変わった）")
         missing = sorted(used - set(KIND_LABEL))
         self.assertEqual(
             missing,
