@@ -2159,6 +2159,11 @@ def run_recheck(directory: Path, timeout_ms: int) -> int:
     print(f"  いまのソルバ: z3 {z3.get_version_string()}")
     current, note = cert_mod.source_is_current(directory)
     print(f"  {note}")
+    # 契約のほうも突き合わせる。契約を緩めれば同じコードでも通るので、ソース
+    # だけ見ても「何を証明したのか」は決まらない。
+    for spec_note in cert_mod.specs_are_current(directory):
+        print(f"  {spec_note}")
+        current = False
     # 検査を緩めたまま書き出した成果物なら、解き直す人に真っ先に伝える。
     # 緩めた分の問いはそもそも書き出されていないので、解き直しても出てこない。
     relaxed = manifest.get("relaxed") or []
@@ -2391,7 +2396,9 @@ def main(argv: list[str] | None = None) -> int:
 
     certificate = None
     if args.emit_proof is not None:
-        certificate = cert_mod.Certificate(args.emit_proof, source=args.source)
+        certificate = cert_mod.Certificate(
+            args.emit_proof, source=args.source, specs=spec_path
+        )
         certificate.relaxed = relaxed
 
     status = verify_file(

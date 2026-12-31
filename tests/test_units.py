@@ -578,6 +578,27 @@ class StdlibTest(unittest.TestCase):
         )
         self.assertIsNotNone(parsed)
 
+    def test_the_manifest_records_which_contract_was_proved(self) -> None:
+        """どの契約を証明したのかが、成果物から読めること。
+
+        証明したのは「このコードがこの契約を満たす」ことである。契約を空に
+        すれば何でも通るのだから、ソースだけ記録しても「検証済み」の意味が
+        決まらない。
+        """
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            spec = Path(tmp) / "x.proof"
+            spec.write_text("fn f () {\n}\n", encoding="utf-8")
+            cert = certificate.Certificate(Path(tmp), specs=[spec])
+            recorded = cert.manifest()["specs"]
+        self.assertEqual(len(recorded), 1)
+        self.assertEqual(recorded[0]["path"], str(spec))
+        self.assertEqual(len(recorded[0]["sha256"]), 64)
+        # 契約を渡さなければ空になる（ソース内の注釈だけで書いた場合）。
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(certificate.Certificate(Path(tmp)).manifest()["specs"], [])
+
     def test_the_manifest_records_which_tool_wrote_it(self) -> None:
         """どの版が出した証明かが、成果物から読めること。
 

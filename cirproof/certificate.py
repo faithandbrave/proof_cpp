@@ -97,12 +97,17 @@ class Certificate:
         directory: Path,
         *,
         source: Path | None = None,
+        specs: list[Path] | None = None,
         std: str = "",
         target: str = "",
         axioms: list[str] | None = None,
     ) -> None:
         self.directory = directory
         self.source = source
+        # 契約を書いたファイル。証明したのは「このコードがこの契約を満たす」
+        # ことなので、どの契約かが分からないと「検証済み」の意味が決まらない。
+        # 契約を空にすれば何でも通るのだから、ソースだけ記録しても足りない。
+        self.specs = list(specs or [])
         self.std = std
         self.target = target
         self.axiom_idents = list(axioms or [])
@@ -240,6 +245,13 @@ class Certificate:
             "source_sha256": (
                 sha256_file(self.source) if self.source and self.source.exists() else None
             ),
+            "specs": [
+                {
+                    "path": str(path),
+                    "sha256": sha256_file(path) if path.exists() else None,
+                }
+                for path in self.specs
+            ],
             "std": self.std,
             "target": self.target,
             "premises": self.axiom_idents,
@@ -403,6 +415,23 @@ def source_is_current(directory: Path) -> tuple[bool, str]:
     if sha256_file(path) == digest:
         return True, f"ソース {name} は証明を書いたときと同じ"
     return False, f"ソース {name} は証明を書いたあとに変わっている"
+
+
+def specs_are_current(directory: Path) -> list[str]:
+    """契約を書いたファイルが、証明を書いたときと同じかを見る。
+
+    証明したのは「このコードがこの契約を満たす」ことである。契約を緩めれば
+    同じコードでも通るので、ソースだけ突き合わせても足りない。
+    """
+    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    notes: list[str] = []
+    for item in manifest.get("specs") or []:
+        path = Path(item["path"])
+        if not path.exists():
+            notes.append(f"契約 {path} が見つからない")
+        elif item.get("sha256") and sha256_file(path) != item["sha256"]:
+            notes.append(f"契約 {path} は証明を書いたあとに変わっている")
+    return notes
 
 
 # --- LLVM IR への印 ---------------------------------------------------------
