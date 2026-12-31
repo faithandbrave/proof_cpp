@@ -1182,6 +1182,32 @@ class KeyMembershipTest(unittest.TestCase):
         self.assertIsNotNone(spec)
         self.assertEqual(spec.of_kind("throws"), [])
 
+    def test_every_flag_on_a_derived_result_moves_on_assignment(self) -> None:
+        """取り出したものに立てる旗が、代入でも移されるようにしてあること。
+
+        `it = v.begin()` のように取り直したとき、旗が古いままだと取り直した意味が
+        なくなる（実際に `13-invalidation/iterator.cpp` がそれで落ちた）。旗の種類を
+        増やしたら `symexec._ITERATOR_FLAGS` にも足す必要があるので、その対応を
+        ここで突き合わせる。
+        """
+        flags = set()
+        for entry in stdlib.ENTRIES:
+            kinds = {kind for kind, _ in entry.clauses}
+            if not kinds & {"derives", "rederives"}:
+                continue
+            for kind, source in entry.clauses:
+                if kind in ("sets_result", "sets_result_unknown"):
+                    flags.add(source.strip())
+                elif kind == "sets_result_pred":
+                    flags.add(source.split("≡")[0].strip())
+        self.assertTrue(flags, "取り出したものに旗を立てる項目が 1 つもない")
+        missing = flags - set(symexec._ITERATOR_FLAGS)
+        self.assertEqual(
+            missing,
+            set(),
+            f"代入で移していない旗がある: {sorted(missing)}",
+        )
+
     def test_a_search_leaves_it_unknown_whether_it_found_anything(self) -> None:
         """探す側のアルゴリズムが、終端かどうかを未知にすること。
 

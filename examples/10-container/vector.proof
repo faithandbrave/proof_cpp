@@ -1,0 +1,15 @@
+
+-- 空かもしれない列の先頭を参照外ししている。反例が出る。
+-- Dereferences the front of a sequence that may be empty. A counterexample is
+-- expected.
+fn first_unguarded (v : const vector&) -> int {
+    throws { false }
+}
+
+fn first_guarded (v : const vector&) -> int {
+    throws { false }
+}
+
+fn first_after_push (v : vector&) -> int {
+    throws { false }
+}

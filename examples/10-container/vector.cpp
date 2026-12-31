@@ -83,3 +83,29 @@ int past_resize(std::vector<int>& v)
     v.resize(4);
     return v[4];
 }
+
+// 空の列では `begin()` が終端と同じものを返すので、参照外しは未定義動作になる。
+// `empty()` で守れば通る。`push_back` のあとは空でないので、取り直したイテレータ
+// はそのまま参照外しできる。
+// On an empty sequence `begin()` returns the same thing as the end, so
+// dereferencing it is undefined; guarding with `empty()` proves it. After a
+// `push_back` the sequence is not empty, so an iterator taken again can be
+// dereferenced as it is.
+int first_unguarded(const std::vector<int>& v) noexcept
+{
+    return *v.begin();
+}
+
+int first_guarded(const std::vector<int>& v) noexcept
+{
+    if (v.empty()) {
+        return 0;
+    }
+    return *v.begin();
+}
+
+int first_after_push(std::vector<int>& v) noexcept
+{
+    v.push_back(1);
+    return *v.begin();
+}

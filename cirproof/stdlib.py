@@ -962,7 +962,15 @@ ENTRIES: list[StdEntry] = [
         rf"^_ZN{_NS}\d*(?:vector|basic_string|deque|list|forward_list)I.*E"
         r"(?:9push_back|12emplace_back|10push_front|13emplace_front)",
         "std::vector::push_back / emplace_back",
-        [("invalidates", "this"), ("resizes", "size this + 1")],
+        [
+            ("invalidates", "this"),
+            ("resizes", "size this + 1"),
+            # 増えたあとは空でない。`size this + 1` だけだと、要素数の型の上限で
+            # 一周して 0 に戻る経路が残り、「空かもしれない」と言われてしまう。
+            # 規格は要素数が `max_size()` を越えないことを定めている
+            # （[vector.capacity]）ので、一周は起こらない。
+            ("ensures", "0 < size this"),
+        ],
         "要素が1つ増える。取り出してあった参照やイテレータは無効になる",
     ),
     _entry(
@@ -992,11 +1000,22 @@ ENTRIES: list[StdEntry] = [
         [("derives", "this"), ("sets_result", "past_end")],
         "終端のイテレータは要素を指していない。参照外しは未定義動作",
     ),
+    # 空の列では `begin()` と `end()` が同じものになるので、返したイテレータは
+    # 終端である。`empty()` や `size()` で守れば参照外しが通る。
     _entry(
-        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|basic_string|basic_string_view|span|deque)I.*E(?:4data|5c_str|5begin|6cbegin|6rbegin|7crbegin)",
-        "std::vector::data / begin",
+        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|basic_string|basic_string_view"
+        r"|span|deque)I.*E(?:5begin|6cbegin|6rbegin|7crbegin)",
+        "std::vector::begin",
+        [("sets_result_pred", "past_end ≡ (size this ≡ 0)"), ("derives", "this")],
+        "空の列では終端と同じものを返す。返したイテレータは、列が変更されると"
+        "無効になる",
+    ),
+    _entry(
+        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|basic_string|basic_string_view"
+        r"|span|deque)I.*E(?:4data|5c_str)",
+        "std::vector::data / c_str",
         [("derives", "this")],
-        "返した参照やイテレータは、列が変更されると無効になる",
+        "返した参照は、列が変更されると無効になる",
     ),
     _entry(
         # イテレータの参照外し。libc++ は `__wrap_iter`、libstdc++ は

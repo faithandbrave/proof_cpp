@@ -751,8 +751,21 @@ CASES = [
     (
         "10-container/vector.cpp",
         "c++17",
+        {"only": ["first_unguarded"]},
+        1,
+        ["呼び出し先の事前条件"],
+    ),
+    (
+        "10-container/vector.cpp",
+        "c++17",
         {
-            "only": ["checked", "front_if_nonempty", "after_resize"],
+            "only": [
+                "checked",
+                "front_if_nonempty",
+                "after_resize",
+                "first_guarded",
+                "first_after_push",
+            ],
             "check_all": True,
         },
         0,

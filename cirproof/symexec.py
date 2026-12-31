@@ -454,6 +454,10 @@ class State:
 # --- 検証器 ----------------------------------------------------------------
 
 
+# イテレータが持つ旗。代入で入れ替わったときは、これらも一緒に移す。
+_ITERATOR_FLAGS = ("past_end",)
+
+
 class Verifier:
     def __init__(
         self,
@@ -5277,6 +5281,15 @@ class Verifier:
                 state.derived.pop(args[0].expr.cell, None)
             else:
                 state.derived[args[0].expr.cell] = inherited
+            # 旗も引き継ぐ。`it = v.begin()` のように取り直したとき、終端かどうか
+            # が古いままだと、取り直した意味がなくなる。
+            if not source.is_null:
+                for flag in _ITERATOR_FLAGS:
+                    carried = state.flags.get((source.cell, flag))
+                    if carried is None:
+                        state.flags.pop((args[0].expr.cell, flag), None)
+                    else:
+                        state.flags[(args[0].expr.cell, flag)] = carried
 
         # 列から参照やイテレータを取り出す。いまの世代を覚えておく。
         for clause in callee_spec.of_kind("derives"):
