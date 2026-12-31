@@ -1,0 +1,18 @@
+-- どれも反例が出るのが正しい。証明できた日があれば、そこが壊れている。
+-- A counterexample is the right answer to each. A proof means something broke.
+
+fn member_value (v : View) -> int {
+    ensures { result ≡ 7 }
+}
+
+fn same_buffer (a : View, b : View) -> bool {
+    ensures { result }
+}
+
+fn write_through (v : View) {
+    throws { false }
+}
+
+fn read_through (v : View) -> int {
+    ensures { result ≡ 0 }
+}
