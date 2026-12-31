@@ -135,3 +135,20 @@ int scaled_reading()
     s.value_ = 1;
     return read_twice(&s);
 }
+
+// 抽象基底の参照を通した呼び出しは、行き先を 1 つに決められない。派生クラスが
+// 何であれ正しくなければならないからである。関数ごと諦めるのではなく、契約の
+// 無い関数を呼んだのと同じ扱いにして先へ進み、確かめていないことを伝える。
+// A call through a reference to an abstract base cannot be resolved to one
+// target, since it has to hold for whatever the derived class is. Rather than
+// give up on the function, it is treated like a call with no contract and the
+// report says what was not checked.
+struct Abstract {
+    virtual ~Abstract() = default;
+    virtual int value() const noexcept = 0;
+};
+
+int through_abstract(const Abstract& a) noexcept
+{
+    return a.value();
+}

@@ -77,3 +77,9 @@ fn read_twice (r : Reading*) -> int {
 fn scaled_reading () -> int {
     ensures { 0 ≤ result × result ≤ 18 }
 }
+
+-- 行き先が引けないので「確かめていない」として報告される。
+-- The target cannot be resolved, so the report says it was not checked.
+fn through_abstract (a : const Abstract&) -> int {
+    throws { false }
+}

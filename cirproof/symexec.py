@@ -2858,6 +2858,14 @@ class Verifier:
                 return None
 
         ptr = self.value_of(state, op.operands[0])
+        if isinstance(ptr.expr, Opaque):
+            # どこを指しているか分からないポインタからの読み出し。行き先の引けない
+            # 仮想呼び出しがこの形になる。読めた値も分からないものとして置き、
+            # 呼び出しの側で「契約の無い関数」として扱わせる。
+            tail = re.search(r",\s*(\S+)\s*$", op.header.strip())
+            dst = self.ty(tail.group(1)) if tail else OpaqueType("!cir.void")
+            state.vals[op.results[0]] = Value(dst, Opaque())
+            return None
         assert isinstance(ptr.expr, Place), f"ポインタでない値から読み出している: {op.header}"
         place = ptr.expr
         if not self.check_access(state, place, op, "読み出し"):
@@ -6290,10 +6298,19 @@ class Verifier:
         entries = self.vtables.get(record or "", [])
         index = int(m.group(2))
         if record is None or index >= len(entries):
-            raise UnsupportedConstruct(
-                "仮想呼び出しの行き先が、仮想関数表から引けなかった"
-                f"（クラス {record or '不明'}、{index} 番目）"
+            # 行き先が引けない。抽象基底の参照を通した呼び出しや、この翻訳単位に
+            # 仮想関数表が無いクラスがこれにあたる。関数ごと諦めるのではなく、
+            # 契約の無い関数を呼んだのと同じ扱いにして先へ進む。呼び出しの側で
+            # 届く記憶域を捨てるので、知らないものを知っていることにはならない。
+            self.gaps.append(
+                "仮想呼び出しの行き先が引けないため、呼び出し先では何も確かめて"
+                f"いない（クラス {record or '不明'}、{index} 番目）"
             )
+            if op.results:
+                state.vals[op.results[0]] = Value(
+                    PtrType(OpaqueType("!cir.func")), Opaque()
+                )
+            return None
         symbol = entries[index]
         if op.results:
             ty = PtrType(OpaqueType("!cir.func"))
