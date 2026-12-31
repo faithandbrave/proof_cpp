@@ -251,7 +251,14 @@ MUTATING_CLAUSES = frozenset(
 NONNEGATIVE_COUNTERS = COUNTER_NAMES | {
     # 列が変更された回数。参照やイテレータが古くなったかを見るための世代番号。
     "version",
+    # 最初の 0 バイトの位置。C の文字列の終端で、索引なので 0 以上である。
+    # 書き込みのたびに捨てる（`store_mem`）。捨て忘れると、書き換えたあとも
+    # 古い終端の位置が残り、長さについて嘘を言うことになる。
+    "nul",
 }
+
+# 最初の 0 バイトの位置に付ける名前。
+NUL_INDEX = "nul"
 
 # 資源の種別から、報告に使う呼び名へ。`[単体]` と `[配列]` は new と delete の
 # 対応を見るための印なので、呼び名としてはどちらも記憶域である。
@@ -893,6 +900,9 @@ class Verifier:
         return self._check_nan
 
     def store_mem(self, state: State, place: Place, value: Value) -> None:
+        # 書き換えたら、終端の位置は分からなくなる。0 を書いたのか消したのかを
+        # 追うより、捨てて「分からない」に倒すほうが安全である。
+        state.counters.pop((place.cell, NUL_INDEX), None)
         if isinstance(value.expr, Opaque) or place.cell not in state.data:
             # 中身を追わない値。初期化されたことだけを覚えておく。
             state.init[place.cell] = z3.Store(
@@ -4328,6 +4338,15 @@ class Verifier:
                     z3.BitVecVal(number, self.bv_sort(cell.elem_ty).size()),
                 )
             state.data[target.expr.cell] = array
+            # 写した中身に 0 があれば、そこが C の文字列の終端である。`char
+            # buf[8] = "abc"` のように、局所の配列をリテラルで初期化する形で要る。
+            if isinstance(cell.elem_ty, IntType) and cell.elem_ty.width == 8:
+                if 0 in values:
+                    state.counters[(target.expr.cell, NUL_INDEX)] = z3.BitVecVal(
+                        values.index(0), self.spec_width
+                    )
+                else:
+                    state.counters.pop((target.expr.cell, NUL_INDEX), None)
         elif target.expr.cell in state.data:
             cell_info = self.cells[target.expr.cell]
             state.data[target.expr.cell] = z3.Array(
@@ -4455,6 +4474,12 @@ class Verifier:
                 Place(cell, z3.BitVecVal(index, 64)),
                 Value(info.elem_ty, z3.BitVecVal(value, width)),
             )
+        # 最初の 0 の位置を控える。書き込みで捨てられるので、書き終えたあとに
+        # 置く。C の文字列の長さは、この位置そのものである。
+        if width == 8 and 0 in values:
+            state.counters[(cell, NUL_INDEX)] = z3.BitVecVal(
+                values.index(0), self.spec_width
+            )
 
     @staticmethod
     def _constant_bytes(init_text: str) -> list[int]:
@@ -4476,7 +4501,12 @@ class Verifier:
         return [int(number) for number in re.findall(r"#cir\.int<(-?\d+)>", init_text)]
 
     def _constant_initialiser(self, source: Value) -> list[int] | None:
-        """コピー元がグローバル定数なら、その初期値を並べて返す。"""
+        """コピー元がグローバル定数なら、その初期値を並べて返す。
+
+        文字列リテラルは `#cir.const_array<"abc" : …, trailing_zeros>` の形で、
+        数の並びは `#cir.int<N>` が並ぶ形になる。どちらも同じ読み取りで扱う。
+        `trailing_zeros` のぶんは、コピー元の要素数まで 0 で埋める。
+        """
         if not isinstance(source.expr, Place):
             return None
         info = self.cell_of(source.expr)
@@ -4485,7 +4515,10 @@ class Verifier:
         declared = self.module.globals.get(info.name)
         if declared is None or "const_array" not in declared.init_text:
             return None
-        return [int(number) for number in re.findall(r"#cir\.int<(-?\d+)>", declared.init_text)]
+        values = self._constant_bytes(declared.init_text)
+        if "trailing_zeros" in declared.init_text and info.count is not None:
+            values = values + [0] * max(0, info.count - len(values))
+        return values
 
     def _copy_object(self, state: State, target: Place, source: Place) -> bool:
         """オブジェクトを丸ごと写す。写せたら True。
@@ -7729,6 +7762,9 @@ class Verifier:
                         return self.object_counter(
                             state, target.expr.cell, HELD_VALUE, nonneg=False
                         )
+                    if node.name == NUL_INDEX:
+                        # 最初の 0 バイトの位置。C の文字列の長さにあたる。
+                        return self.object_counter(state, target.expr.cell, NUL_INDEX)
                     return self.object_flag(state, target.expr.cell, node.name)
             raise UnsupportedConstruct(f"仕様で未対応の関数 `{node.name}`")
 

@@ -14,3 +14,16 @@ fn second_number () -> int {
     throws  { false }
     ensures { result ≡ 20 }
 }
+
+fn length_of_literal () -> size_t {
+    throws  { false }
+    ensures { result ≡ 3 }
+}
+
+-- 終端を書き換えたので、長さは分からない。3 だと言えば反例が出る。
+-- The terminator was written over, so the length is unknown; claiming 3 is
+-- refuted.
+fn length_after_write () -> size_t {
+    throws  { false }
+    ensures { result ≡ 3 }
+}

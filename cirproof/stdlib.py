@@ -808,10 +808,19 @@ ENTRIES: list[StdEntry] = [
         ],
         "書き込む範囲は長さで決まる。重なっていると未定義動作",
     ),
+    # strlen は、最初の 0 バイトの位置そのものを返す（ISO C 7.26.6.3）。その
+    # 位置は定数の初期値から分かることがあり、書き込みのたびに捨てられる。
+    # 分からないときは未知の値を返すだけなので、黙って通しても嘘にはならない。
+    _entry(
+        r"^_?strlen$|^_Z\d+strlen[A-Za-z0-9_]*",
+        "strlen",
+        [("requires", "arg0 ≢ nullptr"), ("counts", "nul")],
+        "最初の 0 バイトまでの長さを返す",
+    ),
     # 長さを渡さない形は、NUL 終端までの長さに結果が左右される。終端の位置を
     # 表せないので、黙って通さずに打ち切る。
     _entry(
-        r"^_?(?:strcpy|strcat|strlen)$|^__str(?:cpy|cat)_chk$",
+        r"^_?(?:strcpy|strcat)$|^__str(?:cpy|cat)_chk$",
         "strcpy など",
         [],
         "",

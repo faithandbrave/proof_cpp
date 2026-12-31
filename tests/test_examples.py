@@ -274,7 +274,21 @@ CASES = [
         1,
         ["呼び出し先の事前条件"],
     ),
-    ("57-literal/bytes.cpp", "c++23", {}, 0, ["証明できた"]),
+    (
+        "57-literal/bytes.cpp",
+        "c++23",
+        {"only": ["first_byte", "terminator", "second_number", "length_of_literal"]},
+        0,
+        ["証明できた"],
+    ),
+    # 終端を書き換えたら長さは分からなくなる。古い長さが残ると嘘になる。
+    (
+        "57-literal/bytes.cpp",
+        "c++23",
+        {"only": ["length_after_write"]},
+        1,
+        ["事後条件"],
+    ),
     ("56-ctor-spec/box.cpp", "c++23", {}, 0, ["証明できた"]),
     ("55-operator/user_defined.cpp", "c++23", {}, 0, ["証明できた"]),
     ("54-lambda/closure.cpp", "c++23", {}, 0, ["証明できた"]),

@@ -499,12 +499,12 @@ class StdlibTest(unittest.TestCase):
         文字列関数だけである。終端の位置を表す仕組みがないので、黙って通すと
         長さについて何でも言えてしまう。
         """
-        for name in ("strcpy", "strcat", "strlen"):
+        for name in ("strcpy", "strcat"):
             reason = stdlib.unsupported_reason(name)
             self.assertIsNotNone(reason, name)
             self.assertIn("NUL", reason)
-        # 長さを渡す形と、読むだけの形は扱える。
-        for name in ("strncpy", "strncat", "strcmp", "strncmp", "strdup"):
+        # 長さを渡す形、読むだけの形、長さを返す形は扱える。
+        for name in ("strncpy", "strncat", "strcmp", "strncmp", "strdup", "strlen"):
             self.assertIsNone(stdlib.unsupported_reason(name), name)
             self.assertIsNotNone(stdlib.lookup(name), name)
         # C++ 側の多重定義（`_Z6strchrB…`）にも当たること。当たらないと、その
@@ -1501,6 +1501,24 @@ class ObserverContractTest(unittest.TestCase):
         )
         self.assertIsNotNone(spec)
         self.assertEqual([c.source for c in spec.of_kind("resizes")], ["arg1"])
+
+    def test_the_terminator_is_dropped_on_any_write(self) -> None:
+        """書き込みのたびに、終端の位置を捨てること。
+
+        捨て忘れると、書き換えたあとも古い終端が残り、`strlen` が嘘の長さを
+        返す。中身を足したら捨てる側も同じだけ足す、という形をここで見張る。
+        """
+        source = Path(symexec.__file__).read_text(encoding="utf-8")
+        store = source[source.index("def store_mem") : source.index("def store_mem") + 600]
+        self.assertIn("NUL_INDEX", store, "store_mem で終端の位置を捨てていない")
+        # 索引なので 0 以上でよい。
+        self.assertIn(symexec.NUL_INDEX, symexec.NONNEGATIVE_COUNTERS)
+        # strlen はこの位置を返す。
+        spec = stdlib.lookup("strlen")
+        self.assertIsNotNone(spec)
+        self.assertEqual(
+            [c.source for c in spec.of_kind("counts")], [symexec.NUL_INDEX]
+        )
 
     def test_a_string_literal_is_read_as_bytes(self) -> None:
         """定数の初期値を、数の並びに直せること。

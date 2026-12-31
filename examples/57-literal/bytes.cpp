@@ -33,3 +33,24 @@ int second_number() noexcept
     static const int table[] = {10, 20, 30};
     return table[1];
 }
+
+// 終端の位置が分かるので、`strlen` の値も分かる。書き換えたあとは分からなく
+// なる（終端を消したかどうかを追うより、捨てて「分からない」に倒す）。
+// Since where the terminator sits is known, so is the value of `strlen`. After a
+// write it is not: rather than track whether the terminator was overwritten, it
+// is dropped and left unknown.
+#include <cstring>
+#include <cstddef>
+
+std::size_t length_of_literal() noexcept
+{
+    char buf[8] = "abc";
+    return std::strlen(buf);
+}
+
+std::size_t length_after_write() noexcept
+{
+    char buf[8] = "abc";
+    buf[3] = 'd';
+    return std::strlen(buf);
+}
