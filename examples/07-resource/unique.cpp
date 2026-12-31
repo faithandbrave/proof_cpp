@@ -30,3 +30,22 @@ int moved() noexcept
     p = std::make_unique<int>(7);
     return *p;
 }
+
+// reset() のあとは空になる。`reset()` と `reset(q)` はマングル名が同じ（既定の
+// 引数つきの関数ひとつ）なので、渡したポインタが null かどうかで見分けている。
+// After `reset()` it is empty. `reset()` and `reset(q)` share one mangled name
+// -- a single function with a default argument -- so they are told apart by
+// whether the pointer handed in is null.
+int after_reset() noexcept
+{
+    auto p = std::make_unique<int>(3);
+    p.reset();
+    return *p;                  // 空。参照外しは未定義動作
+}
+
+int after_reset_with(int* q) noexcept
+{
+    auto p = std::make_unique<int>(3);
+    p.reset(q);
+    return *p;
+}

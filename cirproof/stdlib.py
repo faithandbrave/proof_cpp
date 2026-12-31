@@ -394,12 +394,15 @@ ENTRIES: list[StdEntry] = [
     _entry(
         rf"^_ZN{_NS}\d*unique_ptrI(?!.*__(?:tree|hash|bucket|shared)_).*E5reset{_TAG}E",
         "std::unique_ptr::reset",
-        [],
-        "",
-        "",
-        "",
-        "reset() のあとに値を持つかどうかは、渡したポインタが null かどうかで"
-        "決まる。マングル名では引数の有無も見分けられないため、まだ扱えない",
+        # `reset()` と `reset(q)` はマングル名が同じである（既定の引数つきの
+        # 関数ひとつだから）。見分けられるのは渡したポインタの値だけなので、
+        # それをそのまま条件として置く（[unique.ptr.single.modifiers]）。
+        [
+            ("invalidates", "this"),
+            ("sets_pred", "engaged ≡ (arg1 ≢ nullptr)"),
+        ],
+        "渡したポインタが null でなければ値を持つ状態になる。元の持ち物は解放"
+        "される",
     ),
     # make_unique / make_shared は、必ず値を持つスマートポインタを返す。戻り値は
     # 隠れた第1引数（sret）に構築されるので、そこに旗を立てる。これがないと、

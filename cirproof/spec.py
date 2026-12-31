@@ -474,6 +474,8 @@ _LIBRARY_ONLY_KINDS = (
     "sets_result_unknown",
     # 値で返ってきたオブジェクトが持っている値を置く。
     "sets_result_value",
+    # 旗を、条件そのものとして置く（代入であって等号ではない）。
+    "sets_pred",
 )
 
 _CLAUSE_KINDS = (

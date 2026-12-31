@@ -13,3 +13,14 @@ fn made_negative () -> int {
 fn moved () -> int {
     ensures { result ≡ 7 }
 }
+
+-- 空にしたあとの参照外し。反例が出る。
+-- Dereferenced after being emptied. A counterexample is expected.
+fn after_reset () -> int {
+}
+
+-- null でないポインタを渡したので、値を持つ状態になる。
+-- A pointer that is not null went in, so a value is held.
+fn after_reset_with (q : int*) -> int {
+    requires { q ≢ nullptr }
+}

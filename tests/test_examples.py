@@ -208,9 +208,17 @@ CASES = [
     (
         "07-resource/unique.cpp",
         "c++23",
-        {},
+        {"only": ["made", "made_negative", "moved", "after_reset_with"]},
         0,
         ["証明できた"],
+    ),
+    # 空にしたあとの参照外し。旗を推測していると見逃す。
+    (
+        "07-resource/unique.cpp",
+        "c++23",
+        {"only": ["after_reset"]},
+        1,
+        ["呼び出し先の事前条件"],
     ),
     (
         "09-optional/optional.cpp",

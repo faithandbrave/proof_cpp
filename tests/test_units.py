@@ -1464,14 +1464,25 @@ class ObserverContractTest(unittest.TestCase):
         self.assertIsNotNone(spec)
         self.assertEqual([c.source for c in spec.of_kind("resizes")], ["arg1"])
 
-    def test_reset_is_left_unsupported(self) -> None:
-        # 引数の有無で結果が変わるのに、マングル名では見分けられない。
-        # 推測して旗を立てると、空のポインタを参照外ししても通ってしまう。
-        reason = stdlib.unsupported_reason(
-            "_ZNSt3__110unique_ptrIiNS_14default_deleteIiEEE5resetB11n240000qe23EPi"
+    def test_reset_is_decided_by_the_pointer_it_was_given(self) -> None:
+        """`reset()` と `reset(q)` を、渡したポインタの値で見分けること。
+
+        既定の引数つきの関数ひとつなので、マングル名は同じである。推測して旗を
+        立てると、空にしたあとの参照外しを見逃す。ClangIR には `reset()` の
+        既定の引数が `cir.const #cir.ptr<null>` として現れるので、その値を
+        そのまま条件にしている。
+        """
+        symbol = "_ZNSt3__110unique_ptrIiNS_14default_deleteIiEEE5resetB11n240000qe23EPi"
+        self.assertIsNone(stdlib.unsupported_reason(symbol), "打ち切らずに扱う")
+        spec = stdlib.lookup(symbol)
+        self.assertIsNotNone(spec)
+        self.assertEqual(
+            [c.source for c in spec.of_kind("sets_pred")],
+            ["engaged ≡ (arg1 ≢ nullptr)"],
         )
-        self.assertIsNotNone(reason)
-        self.assertIn("null", reason)
+        # 中身の値を捨てるために、変える節も要る。
+        kinds = {c.kind for c in spec.clauses}
+        self.assertTrue(kinds & symexec.MUTATING_CLAUSES)
 
 
 class SliceContractTest(unittest.TestCase):

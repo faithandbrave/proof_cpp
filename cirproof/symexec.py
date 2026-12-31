@@ -5513,6 +5513,28 @@ class Verifier:
                 (expr.lhs.name, self._to_bool(condition))
             )
 
+        # 旗を、条件そのものとして置く。等号で結ぶのではなく代入として扱うので、
+        # 前の状態との間で矛盾が起きない。`reset()` と `reset(q)` はマングル名が
+        # 同じで、渡したポインタが null かどうかでしか見分けられない。
+        for clause in callee_spec.of_kind("sets_pred"):
+            expr = clause.expr
+            if not (
+                isinstance(expr, spec_mod.Binary)
+                and expr.op == "≡"
+                and isinstance(expr.lhs, spec_mod.Ref)
+                and args
+                and isinstance(args[0].expr, Place)
+                and not args[0].expr.is_null
+            ):
+                continue
+            try:
+                condition = self.eval_spec(
+                    expr.rhs, state, result, bindings=bindings, local_scope=False
+                )
+            except UnsupportedConstruct:
+                continue
+            state.flags[(args[0].expr.cell, expr.lhs.name)] = self._to_bool(condition)
+
         # 値で返ってきたオブジェクトが持っている値を置く。`make_unique` は
         # unique_ptr を値で返すので、`this` ではなく戻り値に付ける。
         for clause in callee_spec.of_kind("sets_result_value"):
