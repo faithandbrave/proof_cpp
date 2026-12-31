@@ -232,6 +232,51 @@ class AxiomTableTest(unittest.TestCase):
         idents = [axiom.ident for axiom in LANGUAGE_AXIOMS]
         self.assertEqual(len(idents), len(set(idents)))
 
+    def test_every_reported_kind_has_a_label(self) -> None:
+        """報告する種別には、必ず読める名前があること。
+
+        名前を書き忘れると、報告に種別の綴りがそのまま出る（`indeterminate-value`
+        のように）。実際にそうなったので、ここで突き合わせる。
+        """
+        from cirproof.driver import KIND_LABEL
+
+        source = Path(symexec.__file__).read_text(encoding="utf-8")
+        used = set(
+            re.findall(
+                r"self\.require\(\s*\n?\s*[^,]+,\s*\n?\s*[^,]+,\s*\n?\s*\"([a-z-]+)\"",
+                source,
+            )
+        )
+        self.assertTrue(used, "require の呼び出しが見つからない（検査の書き方が変わった）")
+        missing = sorted(used - set(KIND_LABEL))
+        self.assertEqual(
+            missing,
+            [],
+            "この種別に読める名前が無い（driver.py の KIND_LABEL に足すこと）: "
+            + ", ".join(missing),
+        )
+
+    def test_every_clause_kind_the_library_uses_is_consumed(self) -> None:
+        """標準ライブラリの契約が使う節の種別は、どこかで読まれていること。
+
+        綴りを間違えても誰も文句を言わない。その節は黙って無視され、契約を
+        書いたつもりで何も効いていない、といういちばん気づきにくい形になる。
+        `.proof` に書ける種別（`_CLAUSE_KINDS`）とは別で、ここでは「検証器が
+        その節を見ているか」を問う。
+        """
+        source = Path(symexec.__file__).read_text(encoding="utf-8")
+        # `of_kind("x")` で読むものと、`(("sets", True), ("clears", False))` の
+        # ように組で回して読むものがある。綴りが現れているかだけを見る。
+        consumed = set(re.findall(r'"([a-z_]+)"', source))
+        used = {kind for entry in stdlib.ENTRIES for kind, _ in entry.clauses}
+        missing = sorted(used - consumed)
+        self.assertEqual(
+            missing,
+            [],
+            "この節を読んでいるところが無い（綴り違いか、実装し忘れ）: "
+            + ", ".join(missing),
+        )
+
 
 class TemplateNameTest(unittest.TestCase):
     """契約に書いた名前と、実体化した名前の突き合わせ。"""
