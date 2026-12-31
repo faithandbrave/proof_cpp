@@ -547,7 +547,9 @@ ENTRIES: list[StdEntry] = [
     _entry(
         r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*6threadC[12]",
         "std::thread の構築",
-        [("acquires", "this")],
+        [("acquires", "this"),
+            ("starts_thread", "true"),
+        ],
         "join か detach をしないまま破棄すると std::terminate が呼ばれる",
         "",
         "[スレッド]",
@@ -1100,7 +1102,7 @@ ENTRIES: list[StdEntry] = [
         rf"^_ZN{_NS}\d*(?:4sort|7reverse|4fill|6copy_n|11stable_sort"
         rf"|6unique|6rotate|7shuffle|7replace){_TAG}I",
         "std::sort など（列を書き換える）",
-        [("same_range", "true")],
+        [("same_range", "true"), ("writes_elements", "true")],
         "`[first, last)` が同じ列の正しい並びでなければ未定義動作",
     ),
     _entry(

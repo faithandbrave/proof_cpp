@@ -261,19 +261,6 @@ HELD_VALUE = "held"
 # 既にある要素は添字も値もそのままである。ここに無い操作は、要素の値を捨てる
 # 側に倒す。入れ間違えると偽の証明になるので、増やすときは逆向きの例で確かめる。
 # 列を書き換えるアルゴリズム。イテレータで受け取るので、第1引数のオブジェクト
-# ではなく、イテレータの由来（`Place.origin`）にある列の要素を捨てる。
-_WRITES_ELEMENT_VALUES = frozenset({"std::sort など（列を書き換える）"})
-
-_KEEPS_ELEMENT_VALUES = frozenset(
-    {
-        "std::vector::push_back",
-        "std::vector::emplace_back",
-        "std::vector::pop_back",
-        "std::vector::reserve",
-        "std::vector::shrink_to_fit",
-    }
-)
-
 MUTATING_CLAUSES = frozenset(
     {
         "sets",
@@ -3383,7 +3370,9 @@ class Verifier:
         if entry is None or not args or not isinstance(args[0].expr, Place):
             return
         owner = args[0].expr.cell
-        if entry.name == "std::thread の構築":
+        # 項目の名前ではなく、契約表に付けた目印で見る。名前を両側に書くと、
+        # 綴りがずれたときに無言で効かなくなる（要素の値の扱いで実際に踏んだ）。
+        if entry.clauses and any(k == "starts_thread" for k, _ in entry.clauses):
             # 第2引数以降が、スレッドの本体へ渡される。
             passed = [a.expr for a in args[1:] if isinstance(a.expr, Place) and not a.expr.is_null]
             if passed:
@@ -7058,18 +7047,20 @@ class Verifier:
             )
             if not args[0].expr.is_null and not same:
                 state.counters.pop((args[0].expr.cell, HELD_VALUE), None)
-                # 要素の値も、要素を増やすだけの操作でなければ捨てる。どの添字が
-                # どう変わるかまでは追えないので、安全側に倒す。捨てないと
+                # 要素の値も捨てる。どの添字がどう変わるかまでは追えないので、
+                # 中身を変えうる操作ではまとめて捨てる。捨てないと
                 # `assign(3, 999999)` のあとも要素が元の範囲にある、という嘘を
-                # 証明できてしまう（実際に作り込んだ）。並べ替えも、値の集まりは
-                # 同じでも添字ごとの値は変わるので捨てる側に入れる。
-                if callee_spec.name not in _KEEPS_ELEMENT_VALUES:
-                    state.elements.pop(args[0].expr.cell, None)
+                # 証明できてしまう（実際に作り込んだ）。
+                #
+                # 「末尾に足すだけなら覚えていてよい」と例外を作りかけたが、
+                # 契約表の項目名を symexec の側にも書くことになり、綴りがずれて
+                # 無言で効かなくなった。同じものを 2 か所に置かない。
+                state.elements.pop(args[0].expr.cell, None)
 
         # 列を書き換えるアルゴリズム。イテレータの由来にある列の要素を捨てる。
         # 捨てないと「並べ替えたあとも 0 番目は 3 のまま」という嘘を証明できて
         # しまう（実際に作り込んだ）。
-        if callee_spec.name in _WRITES_ELEMENT_VALUES:
+        if callee_spec.of_kind("writes_elements"):
             for arg in args:
                 place = arg.expr
                 if not isinstance(place, Place):

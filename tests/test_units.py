@@ -578,6 +578,26 @@ class StdlibTest(unittest.TestCase):
         )
         self.assertIsNotNone(parsed)
 
+    def test_symexec_does_not_name_library_entries(self) -> None:
+        """契約表の項目名を、検証器の側に書いていないこと。
+
+        両側に名前を書くと、片方を直したときに綴りがずれ、無言で効かなくなる。
+        要素の値の扱いで実際に踏んだ（`std::vector::push_back` と書いたが、
+        表の名前は `std::vector::push_back / emplace_back` だった）。目印は
+        契約表の節として置き、検証器はそれを見る。
+        """
+        names = {entry.name for entry in stdlib.ENTRIES}
+        source = Path(symexec.__file__).read_text(encoding="utf-8")
+        written = sorted(name for name in names if f'"{name}"' in source)
+        # `memcpy` / `memmove` は C の関数名そのもので、報告の文面に使う。
+        allowed = {"memcpy", "memmove"}
+        self.assertEqual(
+            [name for name in written if name not in allowed],
+            [],
+            "契約表の項目名を検証器に書いている（節として目印を置くこと）: "
+            + ", ".join(written),
+        )
+
     def test_a_return_type_with_a_hyphen_is_read(self) -> None:
         """型の名前に `-` が入っていても、戻り値の型を読めること。
 
