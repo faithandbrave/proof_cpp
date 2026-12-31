@@ -1,0 +1,30 @@
+-- 後ろ向きの goto は、ラベルの名前で指して不変条件と測度を書く。番号で指す
+-- for 文のループ（`invariant 0: { ... }`）と同じ扱いになる。
+-- A backward goto is pointed at by the name of its label. It is then treated
+-- exactly as a for loop pointed at by its number (`invariant 0: { ... }`).
+fn find_first (a : const int*, n : int, key : int) -> int {
+    requires { a ≢ nullptr × 0 ≤ n × size a ≡ n }
+    invariant loop: { 0 ≤ i × i ≤ n }
+    decreases loop: { n - i }
+    ensures { 0 ≤ result × result ≤ n }
+}
+
+-- 後始末へ跳ぶ経路をすべて辿っても、確保したものが残らない。契約は 1 行も
+-- 要らない（確保と解放の対応は検証器が見ている）。
+-- Every path to the cleanup is followed, and nothing acquired is left over.
+-- Not a line of contract is needed: the verifier watches acquisition against
+-- release.
+fn two_buffers (n : unsigned long) -> int {
+    requires { 1 ≤ n × n ≤ 1000 }
+}
+
+-- 二重解放。
+-- A double release.
+fn double_release (n : unsigned long) -> int {
+    requires { 1 ≤ n × n ≤ 1000 }
+}
+
+-- 不定値の読み出し。
+-- An indeterminate value is read.
+fn skips_init (x : int) -> int {
+}

@@ -40,6 +40,42 @@ from .parse import (
 )
 from .target import Environment
 
+_GOTO_RE = re.compile(r'cir\.goto\s+"([^"]*)"')
+_BR_RE = re.compile(r"cir\.br\s+(\^[\w.]+)\s*(\(?)")
+
+
+def _is_terminator(op: Op) -> bool:
+    return op.name in ("cir.br", "cir.goto", "cir.return")
+
+
+def _jump_targets(ops: list[Op]) -> set[str]:
+    """演算列（入れ子のリージョンも含む）に現れる跳び先の名前。"""
+    found: set[str] = set()
+
+    def walk(op_list: list[Op]) -> None:
+        for op in op_list:
+            if op.name == "cir.goto":
+                m = _GOTO_RE.search(op.header)
+                if m is not None:
+                    found.add(m.group(1))
+            elif op.name == "cir.br":
+                target = _br_target(op.header)
+                if target is not None:
+                    found.add(target)
+            for region in op.regions:
+                walk(region.ops)
+
+    walk(ops)
+    return found
+
+
+def _br_target(header: str) -> str | None:
+    """`cir.br ^bb1` の跳び先を読む。引数つきの分岐には対応していない。"""
+    found = _BR_RE.search(header)
+    if found is None or found.group(2):
+        return None
+    return found.group(1)
+
 
 class UnsupportedConstruct(Exception):
     """検証器がまだ意味を与えていない構文に出会った。"""
@@ -303,8 +339,18 @@ class State:
     union_active: dict[int, int] = field(default_factory=dict)
     # try の中にいる深さ。0 なら、ここで飛んだ例外は関数の外へ出ていく。
     in_try: int = 0
-    status: str = "run"  # run / return / break / continue
+    status: str = "run"  # run / return / break / continue / goto
     retval: Value | None = None
+    # `goto` で跳ぶ先のラベル。status が "goto" のときだけ意味を持つ。
+    goto_label: str | None = None
+    # 本体に入った時点のパス条件。切れ目（ラベル）で任意の状態を作るときに、
+    # 事前条件や null の場合分けを引き継ぐために使う。
+    entry_pc: list = field(default_factory=list)
+    # どの切れ目の「任意の状態」から来た経路か。ここに入っているラベルへ
+    # 戻ってきたら、それは後ろ向きの跳躍（ループの一周）である。
+    cut_origin: set[str] = field(default_factory=set)
+    # 不変条件の無いラベルを、この経路が何回通ったか。展開を打ち切るために使う。
+    visits: dict[int, int] = field(default_factory=dict)
 
     def fork(self) -> State:
         return State(
@@ -332,6 +378,10 @@ class State:
             in_try=self.in_try,
             status=self.status,
             retval=self.retval,
+            goto_label=self.goto_label,
+            entry_pc=list(self.entry_pc),
+            cut_origin=set(self.cut_origin),
+            visits=dict(self.visits),
         )
 
     @property
@@ -1508,7 +1558,9 @@ class Verifier:
                     continue
                 self.entry_measures.append((clause, value))
 
-        finals = self.exec_ops(func.body, states)
+        for st in states:
+            st.entry_pc = list(st.pc)
+        finals = self.exec_body(func.body, states)
 
         # `modifies` に挙げていない記憶域が変わっていないかを確かめる。契約を
         # 持つ関数の本体は、宣言した範囲の外を書き換えてはならない。
@@ -1779,6 +1831,230 @@ class Verifier:
                 next_states.extend(self.exec_op(op, st))
             states = next_states
         return states
+
+    def exec_body(self, ops: list[Op], states: list[State]) -> list[State]:
+        """関数の本体を実行する。
+
+        `goto` のある関数では、本体が複数の基本ブロックに分かれ、跳び先が
+        前にも後ろにもなりうる。演算を順に流すだけでは足りないので、ラベルで
+        段に切り、跳躍を追って回す。ラベルが一つも無ければ、これまでどおり
+        上から順に流す。
+        """
+        if not any(op.name in ("cir.label", "cir.block.label") for op in ops):
+            return self.exec_ops(ops, states)
+        return self._exec_segments(ops, states)
+
+    def _split_segments(self, ops: list[Op]) -> list[tuple[set[str], list[Op]]]:
+        """本体の演算列を、ラベルの位置で段に切る。
+
+        `^bb1:` と `cir.label "loop"` は続けて現れる。同じ位置を指す名前は
+        一つの段にまとめ、どちらの名前で跳んできても同じ段に入るようにする。
+        """
+        segments: list[tuple[set[str], list[Op]]] = [(set(), [])]
+        for op in ops:
+            name: str | None = None
+            if op.name == "cir.block.label":
+                name = op.header.strip()
+            elif op.name == "cir.label":
+                found = re.search(r'cir\.label\s+"([^"]*)"', op.header)
+                name = found.group(1) if found else None
+            if name is None:
+                segments[-1][1].append(op)
+                continue
+            if segments[-1][1]:
+                segments.append((set(), []))
+            segments[-1][0].add(name)
+        return segments
+
+    def _exec_segments(self, ops: list[Op], states: list[State]) -> list[State]:
+        segments = self._split_segments(ops)
+        index_of: dict[str, int] = {}
+        for i, (names, _) in enumerate(segments):
+            for name in names:
+                index_of[name] = i
+
+        # 不変条件を書いたラベルは証明の切れ目になる。そこへ戻ってきた経路は
+        # 不変条件を示して閉じ、代わりに「任意の周回」を表す状態から先を見る。
+        cuts: dict[str, tuple[list, list]] = {}
+        if self.fspec:
+            for name in index_of:
+                inv = self.fspec.invariants_for_label(name)
+                meas = self.fspec.decreases_for_label(name)
+                if inv or meas:
+                    cuts[name] = (inv, meas)
+
+        limit = (
+            self.fspec.unroll
+            if self.fspec and self.fspec.unroll is not None
+            else self.default_unroll
+        )
+        seeded: set[str] = set()
+        before_measures: dict[str, list] = {}
+        finals: list[State] = []
+        work: list[tuple[int, State]] = []
+
+        def arrive(i: int, st: State) -> None:
+            if i >= len(segments):
+                finals.append(st)
+                return
+            names = segments[i][0]
+            cut = next((n for n in sorted(names) if n in cuts), None)
+            if cut is None:
+                count = st.visits.get(i, 0) + 1
+                if count > limit:
+                    label = next(iter(sorted(names)), str(i))
+                    self.gaps.append(
+                        f"ラベル `{label}` へ {limit} 回戻っても終わらない経路がある。"
+                        "`invariant` と `decreases` を与えるか、`unroll` を増やすこと"
+                    )
+                    return
+                st.visits = dict(st.visits)
+                st.visits[i] = count
+                work.append((i, st))
+                return
+
+            invariants, measures = cuts[cut]
+            back = cut in st.cut_origin
+            for clause in invariants:
+                self.obligations.append(
+                    Obligation(
+                        kind="invariant-preserved" if back else "invariant-entry",
+                        message=f"ラベル `{cut}` の不変条件 `{clause.source}` が"
+                        + ("一周して戻ったときに保たれる" if back else "初回到達時に成立する"),
+                        condition=self.eval_spec(clause.expr, st, None),
+                        path=st.path,
+                        detail=f"{clause.line} 行目",
+                    )
+                )
+            if back:
+                for clause, value in before_measures.get(cut, []):
+                    after = self.eval_spec(clause.expr, st, None)
+                    self.obligations.append(
+                        Obligation(
+                            kind="decreases",
+                            message=f"ラベル `{cut}` の測度 `{clause.source}` が一周で減る",
+                            condition=self._to_bv(after) < self._to_bv(value),
+                            path=st.path,
+                            detail=f"{clause.line} 行目",
+                        )
+                    )
+                return
+            if cut in seeded:
+                return
+            seeded.add(cut)
+            reachable = self._ops_reachable_from(segments, index_of, i)
+            arbitrary = self._arbitrary_at_cut(st, reachable, cut, invariants)
+            before_measures[cut] = []
+            for clause in measures:
+                value = self.eval_spec(clause.expr, arbitrary, None)
+                self.obligations.append(
+                    Obligation(
+                        kind="decreases-bound",
+                        message=f"ラベル `{cut}` の測度 `{clause.source}` が 0 以上である",
+                        condition=self._to_bv(value) >= 0,
+                        path=arbitrary.path,
+                        detail=f"{clause.line} 行目",
+                    )
+                )
+                before_measures[cut].append((clause, value))
+            work.append((i, arbitrary))
+
+        for st in states:
+            arrive(0, st)
+
+        while work:
+            i, st = work.pop(0)
+            for result in self.exec_ops(segments[i][1], [st]):
+                if result.status == "goto":
+                    target = result.goto_label
+                    result.status = "run"
+                    result.goto_label = None
+                    if target not in index_of:
+                        raise UnsupportedConstruct(f"跳び先 `{target}` が見つからない")
+                    arrive(index_of[target], result)
+                elif result.status == "run":
+                    arrive(i + 1, result)
+                else:
+                    finals.append(result)
+        return finals
+
+    def _ops_reachable_from(
+        self,
+        segments: list[tuple[set[str], list[Op]]],
+        index_of: dict[str, int],
+        start: int,
+    ) -> list[Op]:
+        """その段から先に実行されうる演算を集める。
+
+        切れ目で未知に戻す記憶域を決めるために使う。本体をまるごと見ると、
+        入口で引数を控える書き込みまで含まれてしまい、引数の指す先が分から
+        なくなる。段のつながりを辿って、戻ってきうる範囲だけを見る。
+        """
+        seen: set[int] = set()
+        stack = [start]
+        while stack:
+            i = stack.pop()
+            if i in seen or i >= len(segments):
+                continue
+            seen.add(i)
+            ops = segments[i][1]
+            for target in _jump_targets(ops):
+                if target in index_of:
+                    stack.append(index_of[target])
+            if not ops or not _is_terminator(ops[-1]):
+                stack.append(i + 1)
+        out: list[Op] = []
+        for i in sorted(seen):
+            out.extend(segments[i][1])
+        return out
+
+    def _arbitrary_at_cut(
+        self, state: State, ops: list[Op], label: str, invariants: list
+    ) -> State:
+        """ラベルの位置で「任意の周回」を表す状態を作る。
+
+        本体のどこかで書き換わる記憶域を未知の値に置き、不変条件だけを仮定
+        する。跳び先がどこからでも来るので、書き換えの範囲はループ本体に
+        絞らず本体全体で見る。パス条件は、そこまでの枝ではなく関数の入口の
+        ものに戻す。
+        """
+        stored, called = self._collect_assigned_cells(ops, state)
+        assigned = self.with_members(stored | called)
+        called = self.with_members(called)
+        arbitrary = state.fork()
+        arbitrary.pc = list(state.entry_pc)
+        arbitrary.cut_origin = set(state.cut_origin) | {label}
+        for cell in assigned:
+            info = self.cells.get(cell)
+            if info is None:
+                continue
+            try:
+                sort = self.bv_sort(info.elem_ty)
+            except UnsupportedConstruct:
+                sort = None
+            if sort is not None:
+                arbitrary.data[cell] = z3.Array(
+                    self.fresh(f"goto.{label}.{info.name}"), IDX, sort
+                )
+            arbitrary.init[cell] = z3.K(IDX, z3.BoolVal(True))
+            if cell in arbitrary.ptr_data:
+                arbitrary.ptr_data[cell] = {}
+            if cell not in called:
+                continue
+            arbitrary.counters = {
+                k: v for k, v in arbitrary.counters.items() if k[0] != cell
+            }
+            arbitrary.flags = {k: v for k, v in arbitrary.flags.items() if k[0] != cell}
+        if self._calls_without_contract(ops):
+            self.forget_reachable(arbitrary, [])
+        saved_old = self._old_allowed
+        self._old_allowed = True
+        try:
+            for clause in invariants:
+                arbitrary.pc.append(self.eval_spec(clause.expr, arbitrary, None))
+        finally:
+            self._old_allowed = saved_old
+        return arbitrary
 
     def exec_op(self, op: Op, state: State) -> list[State]:
         # いま実行している演算を控えておく。`require` が反例にソースの位置を
@@ -4269,7 +4545,7 @@ class Verifier:
                         if result.status == "break":
                             result.status = "run"
                             out.append(result)
-                        elif result.status == "return":
+                        elif result.status in ("return", "goto"):
                             out.append(result)
                         else:
                             next_actives.append(result)
@@ -4379,6 +4655,32 @@ class Verifier:
 
     def op_cir_continue(self, op: Op, state: State):
         state.status = "continue"
+        return None
+
+    # -- 構造化されていない制御フロー（goto） ------------------------------
+
+    def op_cir_block_label(self, op: Op, state: State):
+        # 基本ブロックの見出し。段に切るのは `exec_body` の役目で、実行の
+        # 時点では何も起きない。
+        return None
+
+    def op_cir_label(self, op: Op, state: State):
+        return None
+
+    def op_cir_br(self, op: Op, state: State):
+        target = _br_target(op.header)
+        if target is None:
+            raise UnsupportedConstruct(f"読み取れない分岐: {op.header.strip()}")
+        state.status = "goto"
+        state.goto_label = target
+        return None
+
+    def op_cir_goto(self, op: Op, state: State):
+        found = _GOTO_RE.search(op.header)
+        if found is None:
+            raise UnsupportedConstruct(f"読み取れない goto: {op.header.strip()}")
+        state.status = "goto"
+        state.goto_label = found.group(1)
         return None
 
     def op_cir_return(self, op: Op, state: State):
@@ -5172,7 +5474,7 @@ class Verifier:
                     if not self._satisfiable(enter.pc):
                         continue
                     for bst in self.exec_ops(body_ops, [enter]):
-                        if bst.status == "return":
+                        if bst.status in ("return", "goto"):
                             exits.append(bst)
                             continue
                         if bst.status == "break":
@@ -5181,7 +5483,7 @@ class Verifier:
                             continue
                         bst.status = "run"
                         for sst in self.exec_ops(step_ops, [bst]) if step_ops else [bst]:
-                            if sst.status == "return":
+                            if sst.status in ("return", "goto"):
                                 exits.append(sst)
                             else:
                                 sst.status = "run"
@@ -5432,7 +5734,7 @@ class Verifier:
                 )
 
             for bst in self.exec_ops(body_ops, [enter]):
-                if bst.status == "return":
+                if bst.status in ("return", "goto"):
                     exits.append(bst)
                     continue
                 if bst.status == "break":
@@ -5441,7 +5743,7 @@ class Verifier:
                     continue
                 bst.status = "run"
                 for sst in self.exec_ops(step_ops, [bst]) if step_ops else [bst]:
-                    if sst.status == "return":
+                    if sst.status in ("return", "goto"):
                         exits.append(sst)
                         continue
                     sst.status = "run"

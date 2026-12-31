@@ -262,6 +262,18 @@ class FunctionSpec:
                 out.append(c)
         return out
 
+    def invariants_for_label(self, label: str) -> list[Clause]:
+        """`goto` のラベルに書かれた不変条件。
+
+        番号で指すループと違い、ラベルは名前で指す。名前を書いていない節まで
+        拾うと、同じ関数の `for` 文に向けて書いた不変条件がラベルにも課され
+        てしまうので、名前が一致するものだけを返す。
+        """
+        return [c for c in self.clauses if c.kind == "invariant" and c.label == label]
+
+    def decreases_for_label(self, label: str) -> list[Clause]:
+        return [c for c in self.clauses if c.kind == "decreases" and c.label == label]
+
     @property
     def param_names(self) -> list[str]:
         return [name for _, name in self.params]
@@ -835,9 +847,11 @@ class Parser:
                     "（" + " / ".join(_CLAUSE_KINDS) + " / unroll のいずれか）"
                 )
 
-            # `invariant 1 { ... }` のようにループ番号を指定できる。
+            # `invariant 1 { ... }` のようにループ番号を指定できる。`goto` の
+            # ラベルは名前で指す（`invariant loop { ... }`）。節の本体は必ず
+            # `{` で始まるので、ここに識別子があればラベルである。
             label = None
-            if kind in ("invariant", "decreases") and self.current.kind == "number":
+            if kind in ("invariant", "decreases") and self.current.kind in ("number", "ident"):
                 label = self.current.text
                 self.pos += 1
                 self.accept(":")

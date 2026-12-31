@@ -306,6 +306,7 @@ Most of the information needed to reason about undefined behaviour is lost on th
 
 At the same time, CIR sits below the AST, so overload resolution and template instantiation are already done and the semantics are unambiguous.
 Keeping structured control flow also pays off: verification conditions can be generated directly in the style of Hoare logic, instead of computing a fixed point over a set of basic blocks.
+Only a function with a `goto` in it is split into basic blocks, and there the labels are treated as cuts in the proof (see [Control flow written with goto](#control-flow-written-with-goto)).
 
 ## What is actually proved
 
@@ -703,6 +704,65 @@ Phrasing it as "the digit sum never exceeds the number itself" is what lets the 
 ```
 
 `no_progress`, which forgets to reduce its argument, fails the decrease; `even_only`, which reduces by two, steps over zero and fails the lower bound.
+
+## Control flow written with goto
+
+A function with a `goto` has a body split into basic blocks, and a jump can go
+forwards or backwards. The verifier cuts the body at the labels and follows the
+jumps.
+
+A forward jump — to the cleanup, or out of nested loops at once — is followed as
+an ordinary path. A backward jump is a loop, so it is pointed at by the name of
+its label and given `invariant` and `decreases`. It is then treated exactly as a
+`for` loop pointed at by its number (`invariant 0: { ... }`).
+
+```cpp
+int find_first(const int* a, int n, int key)
+{
+    int i = 0;
+loop:
+    if (i >= n) goto done;
+    if (a[i] == key) goto done;
+    i = i + 1;
+    goto loop;
+done:
+    return i;
+}
+```
+
+```
+fn find_first (a : const int*, n : int, key : int) -> int {
+    requires { a ≢ nullptr × 0 ≤ n × size a ≡ n }
+
+    invariant loop: { 0 ≤ i × i ≤ n }
+    decreases loop: { n - i }
+
+    ensures   { 0 ≤ result × result ≤ n }
+}
+```
+
+```
+  verification conditions: 11 (proved 11 / refuted 0 / unknown 0)
+  → proved: no undefined behaviour, and the postcondition holds (partial correctness)
+```
+
+A label carrying an invariant is a cut in the proof. A path that comes back to
+it closes by establishing the invariant, and what follows is read instead from a
+state standing for an arbitrary turn round the loop. Which storage is returned
+to an unknown value is decided from the segments reachable from that label
+alone: were the stores that keep the parameters at entry included, what the
+parameters point at would no longer be known.
+
+Without an invariant the jump is unrolled. If a path still has not finished
+after `unroll` turns, the same note comes out as for a loop.
+
+The cleanup idiom inherited from C is confirmed without a line of contract.
+Even where the releases a path owes depend on which acquisition failed, nothing
+leaks on any path and nothing is released twice. `two_buffers` in
+[`examples/43-goto/jump.cpp`](examples/43-goto/jump.cpp) has that shape;
+`double_release` mistakes its target and passes a release twice, and
+`skips_init`, which jumps over an assignment, is caught as a read of an
+indeterminate value.
 
 ## Pointer validity and lifetime
 
@@ -1834,6 +1894,12 @@ Their comments are written in both Japanese and English.
 |---------|---------|--------|
 | [`generic.cpp`](examples/36-template/generic.cpp) | A function template and a class template | One contract for `twice` covers the int and the long instantiation. An explicit instantiation verifies the whole API of `Ring<int, 4>`. Pushing without checking goes out of range on the fifth one |
 
+### 43-goto
+
+| Example | What it covers | What happens |
+|---|---|---|
+| [`jump.cpp`](examples/43-goto/jump.cpp) | `goto` and labels | A loop written with a backward `goto` is proved from the invariant and the measure put on its label. The cleanup idiom is shown free of leaks and double releases with no contract at all; the version that mistakes its target and the one that jumps over an assignment are each refuted |
+
 ### 42-virtual
 
 | Example | Subject | Result |
@@ -1963,7 +2029,6 @@ Not impossible in principle, but outside this design, which symbolically execute
 
 ### What is merely unimplemented
 
-- `goto` and unstructured control flow (`cir.br`)
 - A function pointer stored in a variable, and a pointer to member function
 - A write through a type read as another (`reinterpret_cast` and then a store)
 - What happens after a throw (the path is read up to the `throw` and stops there)
@@ -2069,8 +2134,8 @@ sets these out in three groups.
 - **Needs a different model** (memory ordering, thread interleaving, priority
   inversion, a template as opposed to an instantiation). Outside this design,
   but a different design reaches them
-- **Merely unimplemented** (`goto`, pointers to member functions, a virtual
-  call under multiple inheritance). Work puts them in
+- **Merely unimplemented** (pointers to member functions, a virtual call under
+  multiple inheritance). Work puts them in
 
 The limit of expressive power belongs to the second group. Widening what can be
 quantified over means leaving this decidable fragment, and at that moment the

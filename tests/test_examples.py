@@ -1278,6 +1278,27 @@ CASES = [
         1,
         ["`proof::non_empty<int>::non_empty` の事前条件"],
     ),
+    (
+        "43-goto/jump.cpp",
+        "c++17",
+        {"only": ["find_first", "two_buffers"]},
+        0,
+        ["ループ不変条件（保存）", "停止性（測度の減少）"],
+    ),
+    (
+        "43-goto/jump.cpp",
+        "c++17",
+        {"only": ["double_release"]},
+        1,
+        ["二重解放"],
+    ),
+    (
+        "43-goto/jump.cpp",
+        "c++17",
+        {"only": ["skips_init"]},
+        1,
+        ["不定値の読み出し"],
+    ),
 ]
 
 

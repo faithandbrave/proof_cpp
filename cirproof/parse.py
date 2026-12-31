@@ -107,6 +107,7 @@ _ATTR_ALIAS_RE = re.compile(r"^(#[A-Za-z_][\w.$-]*)\s*=\s*(.+)$")
 _SSA_RE = re.compile(r"%[\w.]+")
 _RESULT_RE = re.compile(r"^((?:%[\w.]+\s*,\s*)*%[\w.]+)\s*=\s*(.*)$")
 _OPNAME_RE = re.compile(r"^([a-z_][\w.]*)")
+_BLOCK_LABEL_RE = re.compile(r"^\^([\w.]+)\s*:")
 _REGION_LABELS = {
     "cond", "body", "step", "else", "true", "false", "then", "do", "while",
     # cir.cleanup.scope の後始末リージョン。all と normal は常に走り、eh は
@@ -971,6 +972,19 @@ def _parse_op(block: list[str]) -> Op | None:
     header = _LOC_MARK_RE.sub("", block[0]).strip()
     if not header or header.startswith("//"):
         return None
+
+    # `^bb1:  // pred: ^bb0` のような基本ブロックの見出し。goto のある関数では
+    # 本体が複数のブロックに分かれ、`cir.br ^bb1` がその名前で跳ぶ。見出しを
+    # 落とすと跳び先が分からなくなるので、演算として残す。
+    bm = _BLOCK_LABEL_RE.match(header)
+    if bm is not None:
+        return Op(
+            name="cir.block.label",
+            results=[],
+            header="^" + bm.group(1),
+            lines=[_LOC_MARK_RE.sub("", line) for line in block],
+            loc=loc,
+        )
 
     results: list[str] = []
     rm = _RESULT_RE.match(header)

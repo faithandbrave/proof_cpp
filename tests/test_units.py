@@ -17,7 +17,7 @@ from pathlib import Path
 
 import z3
 
-from cirproof import certificate, dependent, stdlib
+from cirproof import certificate, dependent, stdlib, symexec
 from cirproof.cirtypes import ArrayType, BoolType, IntType, PtrType, parse_type
 from cirproof.driver import _unknown_hint, format_model
 from cirproof.parse import (
@@ -30,6 +30,7 @@ from cirproof.parse import (
     extract_return_type,
     overrides,
     parse_module,
+    parse_region,
     strip_template_args,
 )
 from cirproof.spec import SpecError, parse_spec_file
@@ -711,6 +712,60 @@ class DependentTypeTest(unittest.TestCase):
         self.assertIsNone(dependent.parse_instance("std::vector<int>"))
         self.assertIsNone(dependent.parse_instance("proof::ranged<int>"))
         self.assertEqual(dependent.knowledge([self.OTHER]), "")
+
+
+class GotoTest(unittest.TestCase):
+    """構造化されていない制御フローの読み取り。"""
+
+    BODY = [
+        '    cir.br ^bb1',
+        '  ^bb1:  // pred: ^bb0',
+        '    cir.label "loop"',
+        '    cir.goto "done"',
+        '  ^bb2:  // no predecessors',
+        '    cir.label "done"',
+        '    cir.return',
+    ]
+
+    def test_a_block_heading_is_kept_as_an_operation(self) -> None:
+        ops = parse_region(self.BODY)
+        self.assertEqual(
+            [op.name for op in ops],
+            [
+                "cir.br",
+                "cir.block.label",
+                "cir.label",
+                "cir.goto",
+                "cir.block.label",
+                "cir.label",
+                "cir.return",
+            ],
+        )
+
+    def test_the_jump_targets_are_read(self) -> None:
+        ops = parse_region(self.BODY)
+        self.assertEqual(symexec._br_target(ops[0].header), "^bb1")
+        self.assertEqual(symexec._jump_targets(ops), {"^bb1", "done"})
+        # 引数つきの分岐は読めない。黙って跳び先を取り違えないようにする。
+        self.assertIsNone(symexec._br_target("cir.br ^bb1(%0 : !s32i)"))
+
+    def test_names_pointing_at_the_same_place_make_one_segment(self) -> None:
+        verifier = object.__new__(symexec.Verifier)
+        segments = symexec.Verifier._split_segments(verifier, parse_region(self.BODY))
+        self.assertEqual([names for names, _ in segments], [set(), {"^bb1", "loop"}, {"^bb2", "done"}])
+
+    def test_an_invariant_can_point_at_a_label_by_name(self) -> None:
+        spec = parse_spec_file(
+            "fn f (n : int) -> int {\n"
+            "    invariant loop: { 0 ≤ i }\n"
+            "    decreases loop: { n - i }\n"
+            "    invariant 0: { 0 ≤ j }\n"
+            "}\n"
+        )[0]
+        self.assertEqual([c.source for c in spec.invariants_for_label("loop")], ["0 ≤ i"])
+        self.assertEqual([c.source for c in spec.decreases_for_label("loop")], ["n - i"])
+        # 番号で指したループ用の節は、ラベルには掛からない。
+        self.assertEqual(spec.invariants_for_label("done"), [])
 
 
 if __name__ == "__main__":
