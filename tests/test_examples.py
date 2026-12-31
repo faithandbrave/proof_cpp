@@ -340,6 +340,7 @@ CASES = [
                 "assigned",
                 "string_end",
                 "string_chars",
+                "prepend_front",
             ]
         },
         0,
@@ -356,6 +357,7 @@ CASES = [
                 "after_sort",
                 "ends_differ",
                 "push_then_front",
+                "prepend_back",
             ]
         },
         1,

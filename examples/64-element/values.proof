@@ -89,3 +89,17 @@ fn string_chars (s : const string&) -> int {
     requires { ∀ j. 0 ≤ j × j < size s → 0 ≤ elem s j × elem s j ≤ 127 }
     throws   { false }
 }
+
+-- 先頭に足したのだから、先頭で読み直せる。
+-- Prepended, so it reads back at the front.
+fn prepend_front (d : deque&, x : int) -> int {
+    requires { size d ≤ 100 }
+    ensures  { result ≡ x }
+}
+
+-- 末尾は元の末尾のままなので、言えない。反例が出る。
+-- The back is whatever it was, so nothing can be said.
+fn prepend_back (d : deque&, x : int) -> int {
+    requires { size d ≤ 100 }
+    ensures  { result ≡ x }
+}

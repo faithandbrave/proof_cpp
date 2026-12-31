@@ -19,6 +19,7 @@
 //
 //   .venv/bin/python -m cirproof examples/64-element/values.cpp --std c++23
 #include <algorithm>
+#include <deque>
 #include <string>
 #include <vector>
 
@@ -129,4 +130,21 @@ char string_end(const std::string& s)
 int string_chars(const std::string& s)
 {
     return s[0] + s[1];
+}
+
+// 先頭に足す操作では、入るのは 0 番目である。末尾に足す操作とまとめて「末尾が
+// 渡した値」と書くと、`push_front` のあとに `back()` を読む形で嘘になる。
+// An operation that prepends puts the value at index 0. One contract covering
+// both, saying the last element holds the value given, would lie about reading
+// `back()` after a `push_front`.
+int prepend_front(std::deque<int>& d, int x)
+{
+    d.push_front(x);
+    return d.front();
+}
+
+int prepend_back(std::deque<int>& d, int x)
+{
+    d.push_front(x);
+    return d.back();
 }

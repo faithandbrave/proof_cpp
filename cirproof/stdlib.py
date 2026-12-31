@@ -1267,9 +1267,11 @@ ENTRIES: list[StdEntry] = [
     # --- 要素数の増減が分かっている操作 ------------------------------------
     # 要素数を忘れてしまうと、`push_back` のあとに `v[0]` を読む形が証明でき
     # なくなる。規格が増減を定めているものは、その増減を契約として持つ。
+    # 末尾に足すものと先頭に足すものを分ける。まとめたまま「末尾が渡した値」と
+    # 書くと、`push_front` で嘘になる（実際に作り込んだ）。
     _entry(
         rf"^_ZN{_NS}\d*(?:vector|basic_string|deque|list|forward_list)I.*E"
-        r"(?:9push_back|12emplace_back|10push_front|13emplace_front)",
+        r"(?:9push_back|12emplace_back)",
         "std::vector::push_back / emplace_back",
         [
             ("invalidates", "this"),
@@ -1285,6 +1287,20 @@ ENTRIES: list[StdEntry] = [
             ("ensures", "elem this (size this - 1) ≡ *arg1"),
         ],
         "要素が1つ増える。取り出してあった参照やイテレータは無効になる",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*(?:deque|list|forward_list)I.*E"
+        r"(?:10push_front|13emplace_front)",
+        "std::deque::push_front / emplace_front",
+        [
+            ("invalidates", "this"),
+            ("resizes", "size this + 1"),
+            ("ensures", "0 < size this"),
+            # 先頭に足すので、入るのは 0 番目である。ほかの要素は添字が 1 つ
+            # ずつずれるが、要素の値はいったん捨てるので矛盾しない。
+            ("ensures", "elem this 0 ≡ *arg1"),
+        ],
+        "先頭に要素が1つ増える。取り出してあった参照やイテレータは無効になる",
     ),
     _entry(
         rf"^_ZN{_NS}\d*(?:vector|basic_string|deque|list|forward_list"
