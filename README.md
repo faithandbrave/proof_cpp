@@ -1943,6 +1943,10 @@ Not impossible in principle, but outside this design, which symbolically execute
 - Priority inversion, which needs a model of the scheduler and of priorities
 - A template itself, as opposed to an instantiation of it. ClangIR holds only instantiations, so only instantiations can be proved; parameter types written `auto` let one contract attach to all of them (see [A contract on a template](#a-contract-on-a-template))
 
+### What the input does not carry
+
+- Putting a value outside its range into an unscoped enum with no fixed underlying type ([expr.static.cast]/10). ClangIR has already lowered the enum to its underlying type, so the enumerators are gone and the range cannot be checked. Going the other way, out of the enum, is not undefined and does verify
+
 ### What is merely unimplemented
 
 - `contract_assert` (Clang does not implement P2900 yet, so it never reaches ClangIR; the same thing is written with `proof_assert` in the body)
