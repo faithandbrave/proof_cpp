@@ -1,0 +1,4 @@
+-- 何を証明するかは問わない。止まらずに通ることだけを見る。
+-- Whatever it proves: only that it goes through.
+fn touch_all (v : vector&, d : deque&, l : list&, f : forward_list&, s : string&, m : map&, t : set&, um : unordered_map&, us : unordered_set&, a : const array&, sp : span, sv : string_view) -> size_t {
+}
