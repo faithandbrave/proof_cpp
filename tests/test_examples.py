@@ -307,6 +307,14 @@ CASES = [
     # 長さ接頭つきのバイト列。残りを確かめる版は全正当性で証明でき、
     # 確かめない版は範囲外として捕まる。実務で境界の誤りがいちばん出る形。
     ("58-parser/record.cpp", "c++17", {"only": ["read_field"]}, 0, ["全正当性"]),
+    ("58-parser/record.cpp", "c++17", {"only": ["parse_decimal"]}, 0, ["全正当性"]),
+    (
+        "58-parser/record.cpp",
+        "c++17",
+        {"only": ["parse_decimal_unchecked"]},
+        1,
+        ["符号付き整数のオーバーフロー"],
+    ),
     (
         "58-parser/record.cpp",
         "c++17",

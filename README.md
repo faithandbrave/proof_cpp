@@ -1831,7 +1831,7 @@ The examples are split into one directory per category. Their comments are writt
 
 | Example | What it covers | What happens |
 |---|---|---|
-| [`record.cpp`](examples/58-parser/record.cpp) | Checking the bounds | The "read a length, then advance that far" shape. The version that checks what is left is proved totally correct, termination included; the one that does not is refuted three ways -- a pointer past the array, an out-of-range access and a signed overflow |
+| [`record.cpp`](examples/58-parser/record.cpp) | Checking the bounds, and overflow | The "read a length, then advance that far" shape. The version that checks what is left is proved totally correct, termination included; the one that does not is refuted three ways -- a pointer past the array, an out-of-range access and a signed overflow. Reading a decimal number is the same: only the version that compares against the limit before writing `total * 10 + d` goes through |
 
 ### 57-literal
 

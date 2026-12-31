@@ -23,3 +23,27 @@ fn read_field_unchecked (buf : const unsigned char*, size : size_t, at : size_t)
     decreases { len - i }
     throws    { false }
 }
+
+-- 桁あふれを確かめてから足す。合計はつねに 0 以上で、上限を越えない。
+-- The overflow is checked before accumulating; the total stays at or above zero
+-- and never passes the limit.
+fn parse_decimal (buf : const unsigned char*, size : size_t) -> int {
+    requires  { buf ≢ nullptr }
+    requires  { size ≡ size buf }
+    requires  { size ≤ 1000 }
+    invariant { 0 ≤ i × i ≤ size }
+    invariant { 0 ≤ total × total ≤ 2147483647 }
+    decreases { size - i }
+    throws    { false }
+}
+
+-- 確かめていない。桁あふれの反例が出る。
+-- Unchecked. A counterexample for the overflow is expected.
+fn parse_decimal_unchecked (buf : const unsigned char*, size : size_t) -> int {
+    requires  { buf ≢ nullptr }
+    requires  { size ≡ size buf }
+    requires  { size ≤ 1000 }
+    invariant { 0 ≤ i × i ≤ size }
+    decreases { size - i }
+    throws    { false }
+}

@@ -44,3 +44,43 @@ int read_field_unchecked(const unsigned char* buf, std::size_t size,
     }
     return total;
 }
+
+// 十進数を読む。桁を足していく形は、確かめないと必ず桁あふれする。
+// Reading a decimal number. Accumulating digits overflows unless it is checked.
+//
+// `total * 10 + d` を書く前に「その計算が int に収まるか」を確かめる。上限と
+// 比べる形にしておけば、計算そのものは桁あふれしない。
+// Before writing `total * 10 + d`, check that the result fits in an int.
+// Comparing against the limit first keeps the computation itself from
+// overflowing.
+int parse_decimal(const unsigned char* buf, std::size_t size) noexcept
+{
+    int total = 0;
+    for (std::size_t i = 0; i < size; ++i) {
+        unsigned char c = buf[i];
+        if (c < '0' || c > '9') {
+            return -1;
+        }
+        int d = static_cast<int>(c) - '0';
+        if (total > (2147483647 - d) / 10) {
+            return -1;          // 掛けると越える
+        }
+        total = total * 10 + d;
+    }
+    return total;
+}
+
+// 確かめていない。桁あふれする。
+// Unchecked: it overflows.
+int parse_decimal_unchecked(const unsigned char* buf, std::size_t size) noexcept
+{
+    int total = 0;
+    for (std::size_t i = 0; i < size; ++i) {
+        unsigned char c = buf[i];
+        if (c < '0' || c > '9') {
+            return -1;
+        }
+        total = total * 10 + (static_cast<int>(c) - '0');
+    }
+    return total;
+}
