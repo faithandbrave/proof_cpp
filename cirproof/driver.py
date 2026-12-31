@@ -1220,6 +1220,9 @@ def verify_file(
                 {
                     "source": str(source),
                     "std": std,
+                    # 検査を緩めたなら、その内容。CI が読むのはこの出力なので、
+                    # 残さないと「失敗なし」としか見えない。
+                    "relaxed": _relaxed_note(ignore_kinds, baseline, fail_on),
                     "functions": report,
                 },
                 ensure_ascii=False,
@@ -2090,6 +2093,22 @@ def verify_function(
     return (1 if (counted or gaps) else 0), facts
 
 
+def _relaxed_note(
+    ignore_kinds: frozenset[str], baseline: Path | None, fail_on: str
+) -> list[str]:
+    """検査を緩めた内容。報告・印・成果物・JSON で同じものを使う。
+
+    種別を外す `--ignore-kind`、既知として見逃す `--baseline`、何を失敗と
+    数えるかを緩める `--fail-on` の 3 つが、同じ効き方をする。
+    """
+    note = sorted(ignore_kinds or [])
+    if baseline is not None:
+        note.append(f"基準線 {baseline}")
+    if fail_on != "any":
+        note.append(f"--fail-on {fail_on}")
+    return note
+
+
 def baseline_lines(report: list[dict]) -> list[str]:
     """基準線のファイルに書く行。既知の未証明をそのまま残すために使う。"""
     lines = []
@@ -2354,11 +2373,9 @@ def main(argv: list[str] | None = None) -> int:
     # 検査を緩める旗。種別を外す `--ignore-kind`、既知として見逃す
     # `--baseline`、何を失敗と数えるかを緩める `--fail-on` の 3 つが、
     # 同じ効き方をする。書き出すものすべてに、緩めた内容を残す。
-    relaxed: list[str] = sorted(args.ignore_kind or [])
-    if args.baseline is not None:
-        relaxed.append(f"基準線 {args.baseline}")
-    if args.fail_on != "any":
-        relaxed.append(f"--fail-on {args.fail_on}")
+    relaxed = _relaxed_note(
+        frozenset(args.ignore_kind or []), args.baseline, args.fail_on
+    )
 
     certificate = None
     if args.emit_proof is not None:

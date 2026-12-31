@@ -578,6 +578,25 @@ class StdlibTest(unittest.TestCase):
         )
         self.assertIsNotNone(parsed)
 
+    def test_every_output_carries_the_same_relaxation_note(self) -> None:
+        """緩めた内容が、どの出口でも同じ形で出ること。
+
+        出口は 4 つある。画面の報告、LLVM IR の印、証明の成果物、JSON である。
+        `--ignore-kind` だけ断り書きを入れて、`--baseline` と `--fail-on` を
+        忘れていた。同じ関数から取れば、出口ごとにずれない。
+        """
+        from cirproof.driver import _relaxed_note
+
+        self.assertEqual(_relaxed_note(frozenset(), None, "any"), [])
+        self.assertEqual(
+            _relaxed_note(frozenset({"out-of-bounds", "signed-overflow"}), None, "any"),
+            ["out-of-bounds", "signed-overflow"],
+        )
+        self.assertEqual(
+            _relaxed_note(frozenset(), Path("b.json"), "refuted"),
+            ["基準線 b.json", "--fail-on refuted"],
+        )
+
     def test_a_relaxed_certificate_says_so(self) -> None:
         """緩めて書き出した成果物が、そのことを目録に残すこと。
 
