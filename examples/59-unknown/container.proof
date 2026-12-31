@@ -1,0 +1,18 @@
+-- どれも反例が出るのが正しい。証明できた日があれば、結びすぎている。
+-- A counterexample is the right answer to each. A proof means too much was tied.
+
+fn grown (src : const vector&) -> size_t {
+    ensures { result ≡ size src }
+}
+
+fn unrelated (a : const vector&, b : const vector&) -> size_t {
+    ensures { size a ≡ size b }
+}
+
+fn cleared (v : vector&) -> size_t {
+    ensures { result ≡ old (size v) }
+}
+
+fn assigned_then_grown (d : vector&, s : const vector&) -> size_t {
+    ensures { result ≡ size s }
+}
