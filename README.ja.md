@@ -1382,7 +1382,7 @@ void free_int(int* p) frees(p);
 | `std::weak_ptr::lock` | 元が消えていれば空の `shared_ptr` を返す。確かめずに使えば報告する |
 | `std::optional` / `std::expected` | 値を持つかどうか。`operator*` は値があることが事前条件。`expected::error` は値を持っていないことが事前条件（`value()` が投げるのとは扱いが違う） |
 | `std::variant` | 活性な選択肢の番号。`holds_alternative` はその番号と等しいかを返し、`get` は番号が違えば `std::bad_variant_access` を投げる。確かめてから取り出す形は、投げないことが証明できる |
-| `std::vector` / `array` / `span` / `string` | 要素数。`operator[]` は添字が範囲内、`front` / `back` / `pop_back` は空でないことが事前条件 |
+| `std::vector` / `array` / `span` / `string` | 要素数。`operator[]` は添字が範囲内、`front` / `back` / `pop_back` は空でないことが事前条件。追うのは要素数までで、**要素の値は追わない**。`for (int x : v) { s += x; }` のように要素を足していく形は、`s` の桁あふれを排除できない（値を縛るには全要素についての量化子が要り、生の配列なら `∀ j. …` と書けるがコンテナでは書けない） |
 | `resize` | 要素数を引数のとおりにする。そのあとの添字が範囲内であることは、この要素数から証明できる |
 | `substr` / `subspan` / `first` / `last` | 列の一部を切り出す操作。`substr` は pos が size() を越えると `std::out_of_range` を投げ、`span` の切り出しは投げずに未定義動作になる。切り出した結果は元の列と同じ中身を指す別の view なので、取り出した参照とは違って元が変わっても無効にならない |
 | `std::map` / `unordered_map` の `at` / `operator[]` / `find` | `at` は要素が無ければ `out_of_range` を投げる（未定義動作ではない）。`operator[]` は挿入する。`find` は見つからなければ `end()` を返す |
