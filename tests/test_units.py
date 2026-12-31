@@ -1481,6 +1481,34 @@ class ObserverContractTest(unittest.TestCase):
         self.assertIsNotNone(spec)
         self.assertEqual([c.source for c in spec.of_kind("resizes")], ["arg1"])
 
+    def test_an_operator_name_can_be_written_in_a_spec(self) -> None:
+        """利用者が定義した演算子に、契約を書けること。
+
+        字句解析は `==` を `≡` のように正規化するので、`operator==` と書いても
+        その形で突き合わせる必要がある。書けないと、演算子を呼んだ先について
+        何も言えない。
+        """
+        for spelling in (
+            "operator+",
+            "operator==",
+            "operator!=",
+            "operator<=",
+            "operator[]",
+            "operator()",
+            "operator->",
+            "operator<=>",
+            "operator++",
+            "operator+=",
+            "operator&&",
+            "operator!",
+        ):
+            items = spec_mod.parse_spec_file(
+                f"fn app::{spelling} (a : int) -> int {{\n"
+                "    throws { false }\n"
+                "}\n"
+            )
+            self.assertEqual(items[0].name, f"app::{spelling}", spelling)
+
     def test_a_mangled_lambda_name_can_be_written_in_a_spec(self) -> None:
         """ラムダのマングル名を、仕様に書けること。
 

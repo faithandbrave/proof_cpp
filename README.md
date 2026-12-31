@@ -195,7 +195,7 @@ Rechecking the proof artifact: proof
 
 This path touches neither ClangIR nor the symbolic execution. A file whose contents no longer match the hash in the manifest is reported as a disagreement, so a rewritten query cannot pass, and the hash of the source is kept as well, so a proof written before an edit cannot pass as a proof of the code after it. Refuted conditions are written out too, recorded as expecting `sat` -- a counterexample exists -- so that a counterexample quietly disappearing is also reported as a disagreement.
 
-Writing out and re-solving all 89 translation units of the examples across the 53 categories re-solved every one of the 41 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run.
+Writing out and re-solving all 90 translation units of the examples across the 54 categories re-solved every one of the 41 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run.
 
 Passing `--emit-proof` together with `--emit-llvm` marks the functions in the LLVM IR that was written out.
 
@@ -1817,6 +1817,12 @@ The examples are split into one directory per category. Their comments are writt
 | Example | What it covers | What happens |
 |---|---|---|
 | [`jump.cpp`](examples/43-goto/jump.cpp) | `goto` and labels | A loop written with a backward `goto` is proved from the invariant and the measure put on its label. The cleanup idiom is shown free of leaks and double releases with no contract at all; the version that mistakes its target and the one that jumps over an assignment are each refuted |
+
+### 55-operator
+
+| Example | What it covers | What happens |
+|---|---|---|
+| [`user_defined.cpp`](examples/55-operator/user_defined.cpp) | A contract for an operator | An operator is just a function, so a contract on it is usable from the call site. It is spelled `operator+`, or `app::operator+` inside a namespace |
 
 ### 54-lambda
 

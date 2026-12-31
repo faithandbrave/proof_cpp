@@ -709,6 +709,65 @@ class Parser:
             raise SpecError(f"{self.current.line} 行目: `>` が多い")
         return text
 
+    # 利用者が定義する演算子の名前。`operator+` のように綴る。
+    _OPERATOR_SPELLINGS = (
+        "<=>", "<<=", ">>=", "->*",
+        "==", "!=", "<=", ">=", "&&", "||", "++", "--", "+=", "-=", "*=", "/=",
+        "%=", "&=", "|=", "^=", "<<", ">>", "->", "()", "[]",
+        "+", "-", "*", "/", "%", "^", "&", "|", "~", "!", "=", "<", ">", ",",
+    )
+
+    def _operator_suffix(self) -> str | None:
+        """`operator` に続く記号を読む。`operator+` や `operator[]` を書けるように。"""
+        for spelling in self._OPERATOR_SPELLINGS:
+            saved = self.pos
+            matched = True
+            for piece in self._operator_pieces(spelling):
+                if self.current.kind == "op" and self.current.text == piece:
+                    self.pos += 1
+                else:
+                    matched = False
+                    break
+            if matched:
+                return spelling
+            self.pos = saved
+        return None
+
+    @staticmethod
+    def _operator_pieces(spelling: str) -> list[str]:
+        """綴りを、字句解析が返す単位に割る。
+
+        字句解析は `==` を `≡` のように正規化するので、その形で突き合わせる。
+        `[]` のように 2 つの字句に割れるものもある。
+        """
+        known = {
+            "<=>": ["≤", ">"],
+            "<<=": ["<<", "="],
+            ">>=": [">>", "="],
+            "->*": ["→", "*"],
+            "()": ["(", ")"],
+            "[]": ["[", "]"],
+            "++": ["+", "+"],
+            "--": ["-", "-"],
+            "+=": ["+", "="],
+            "-=": ["-", "="],
+            "*=": ["*", "="],
+            "/=": ["/", "="],
+            "%=": ["%", "="],
+            "&=": ["&", "="],
+            "|=": ["|", "="],
+            "^=": ["^", "="],
+            "==": ["≡"],
+            "!=": ["≢"],
+            "<=": ["≤"],
+            ">=": ["≥"],
+            "&&": ["×"],
+            "||": ["∨"],
+            "->": ["→"],
+            "!": ["¬"],
+        }
+        return known.get(spelling, [spelling])
+
     def qualified_name(self, what: str) -> str:
         """`geo::clamp_to` や `Box<int>::twice` のような名前を読む。"""
         tok = self.current
@@ -716,7 +775,14 @@ class Parser:
             raise SpecError(f"{tok.line} 行目: {what}が必要")
         self.pos += 1
         parts = [tok.text]
-        if self.at("<"):
+        if tok.text == "operator":
+            suffix = self._operator_suffix()
+            if suffix is None:
+                raise SpecError(
+                    f"{tok.line} 行目: `operator` のあとに演算子の綴りが必要"
+                )
+            parts[-1] += suffix
+        if self.at("<") and not parts[-1].startswith("operator"):
             parts[-1] += self.template_suffix()
         while self.at("::"):
             self.pos += 1
@@ -725,7 +791,14 @@ class Parser:
                 raise SpecError(f"{part.line} 行目: `::` のあとに名前が必要")
             self.pos += 1
             name = part.text
-            if self.at("<"):
+            if name == "operator":
+                suffix = self._operator_suffix()
+                if suffix is None:
+                    raise SpecError(
+                        f"{part.line} 行目: `operator` のあとに演算子の綴りが必要"
+                    )
+                name += suffix
+            elif self.at("<"):
                 name += self.template_suffix()
             parts.append(name)
         return "::".join(parts)

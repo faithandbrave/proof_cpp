@@ -1,0 +1,13 @@
+-- 演算子は `operator+` のように綴る。名前空間の中なら `app::operator+`。
+-- An operator is spelled `operator+`, or `app::operator+` inside a namespace.
+fn app::operator+ (a : const Vec2&, b : const Vec2&) -> Vec2 {
+    requires { -1000 ≤ a.x ≤ 1000 }
+    requires { -1000 ≤ a.y ≤ 1000 }
+    requires { -1000 ≤ b.x ≤ 1000 }
+    requires { -1000 ≤ b.y ≤ 1000 }
+    throws   { false }
+}
+
+fn app::operator== (a : const Vec2&, b : const Vec2&) -> bool {
+    throws { false }
+}
