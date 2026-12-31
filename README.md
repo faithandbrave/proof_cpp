@@ -1113,6 +1113,7 @@ Standard library functions carry no annotations. Their bodies are not part of wh
 | `std::unique_ptr` | Takes the pointer it is given, releases it on destruction |
 | `std::optional` / `std::expected` | Whether a value is held; `operator*` requires that it is |
 | `std::vector` / `array` / `span` / `string` | The element count; `operator[]` requires the subscript in range, and `front` / `back` / `pop_back` require a non-empty sequence |
+| `substr` / `subspan` / `first` / `last` | Taking a part of a sequence. `substr` throws `std::out_of_range` once pos passes size(), while slicing a `span` does not throw and is undefined behaviour instead. What comes back is another view onto the same contents, so, unlike a reference taken out of the sequence, it is not invalidated when the original changes |
 | `std::thread` | Acquired on construction, released by `join` / `detach`; destroying it without either calls `std::terminate` |
 | `fopen` / `fclose` | Whether an opened file was closed; `fopen` returns null on failure |
 | `memcpy` / `memmove` / `memset` | The range written. memcpy leaves overlapping regions undefined; only memmove allows them |
@@ -1793,6 +1794,12 @@ The examples are split into one directory per category. Their comments are writt
 | Example | What it covers | What happens |
 |---|---|---|
 | [`jump.cpp`](examples/43-goto/jump.cpp) | `goto` and labels | A loop written with a backward `goto` is proved from the invariant and the measure put on its label. The cleanup idiom is shown free of leaks and double releases with no contract at all; the version that mistakes its target and the one that jumps over an assignment are each refuted |
+
+### 47-view
+
+| Example | What it covers | What happens |
+|---|---|---|
+| [`slice.cpp`](examples/47-view/slice.cpp) | `substr` and `subspan` | Calling `substr` without checking the range lets an exception leave a function declared not to throw. Slicing a `span` is undefined behaviour rather than an exception, so it is asked as a precondition |
 
 ### 42-virtual
 

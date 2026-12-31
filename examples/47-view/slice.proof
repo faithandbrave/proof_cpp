@@ -1,0 +1,20 @@
+-- ライブラリの契約は書かない。`substr` が投げる条件も `subspan` の事前条件も、
+-- 証明器が標準ライブラリとして知っている。
+-- No contract is written for the library: when `substr` throws and what
+-- `subspan` requires are both known to the verifier as standard library.
+fn unchecked_tail (s : string_view, n : size_t) -> string_view {
+    throws { false }
+}
+
+fn checked_tail (s : string_view, n : size_t) -> string_view {
+    throws { false }
+}
+
+fn unchecked_part (s : span, n : size_t) -> span {
+}
+
+fn checked_part (s : span, n : size_t) -> span {
+}
+
+fn head (s : span, n : size_t) -> span {
+}

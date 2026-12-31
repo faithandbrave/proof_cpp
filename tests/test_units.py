@@ -982,6 +982,42 @@ class AliasPartitionTest(unittest.TestCase):
         self.assertEqual(symexec._ALIAS_LIMIT, 6)
 
 
+class SliceContractTest(unittest.TestCase):
+    """列の一部を切り出す操作の契約が、マングル名に当たること。"""
+
+    def test_substr_throws_past_the_end(self) -> None:
+        spec = stdlib.lookup(
+            "_ZNKSt3__117basic_string_viewIcNS_11char_traitsIcEEE6substrB11n240000qe23Emm"
+        )
+        self.assertIsNotNone(spec)
+        self.assertEqual([c.source for c in spec.of_kind("throws")], ["size this < arg1"])
+        # 切り出した結果は元の列と同じ中身を指す別の view なので、取り出した
+        # 参照のようには扱わない。
+        self.assertEqual(spec.of_kind("derives"), [])
+
+    def test_slicing_a_span_is_a_precondition(self) -> None:
+        for symbol in (
+            "_ZNKSt3__14spanIKiLm18446744073709551615EE7subspanB11n240000qe23Emm",
+            "_ZNKSt3__14spanIKiLm18446744073709551615EE5firstB11n240000qe23Em",
+        ):
+            spec = stdlib.lookup(symbol)
+            self.assertIsNotNone(spec, symbol)
+            self.assertEqual(
+                [c.source for c in spec.of_kind("requires")], ["arg1 ≤ size this"]
+            )
+            # 例外ではなく未定義動作なので、throws は付かない。
+            self.assertEqual(spec.of_kind("throws"), [])
+
+    def test_removing_a_prefix_needs_the_length(self) -> None:
+        spec = stdlib.lookup(
+            "_ZNSt3__117basic_string_viewIcNS_11char_traitsIcEEE13remove_prefixB11n240000qe23Em"
+        )
+        self.assertIsNotNone(spec)
+        self.assertEqual(
+            [c.source for c in spec.of_kind("requires")], ["arg1 ≤ size this"]
+        )
+
+
 def _github_slug(heading: str) -> str:
     """GitHub が見出しに付ける印（アンカー）と同じ綴りを作る。
 

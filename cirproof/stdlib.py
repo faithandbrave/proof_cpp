@@ -794,6 +794,52 @@ ENTRIES: list[StdEntry] = [
         [("throws", "¬ (arg1 < size this)")],
         "範囲外のときは std::out_of_range を投げる",
     ),
+    # --- 列の一部を切り出す -------------------------------------------------
+    # `substr` は pos > size() のときに投げる。pos == size() は空の列を返すので
+    # よい（[string.view.ops]、[string.substr]）。
+    _entry(
+        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:basic_string|basic_string_view)I.*E6substr",
+        "std::basic_string_view::substr",
+        [("throws", "size this < arg1")],
+        "pos が size() を越えるときは std::out_of_range を投げる。"
+        "返るのは元の列と同じ中身を指す別の view なので、`derives` は付けない",
+    ),
+    # `remove_prefix` / `remove_suffix` は n ≤ size() が事前条件であり、
+    # 越えれば未定義動作（[string.view.modifiers]）。
+    _entry(
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*basic_string_viewI.*E13remove_prefix",
+        "std::basic_string_view::remove_prefix",
+        [
+            ("requires", "arg1 ≤ size this"),
+            ("resizes", "size this - arg1"),
+            ("invalidates", "this"),
+        ],
+        "n が size() を越えると未定義動作。先頭から n 文字を外す",
+    ),
+    _entry(
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*basic_string_viewI.*E13remove_suffix",
+        "std::basic_string_view::remove_suffix",
+        [
+            ("requires", "arg1 ≤ size this"),
+            ("resizes", "size this - arg1"),
+            ("invalidates", "this"),
+        ],
+        "n が size() を越えると未定義動作。末尾から n 文字を外す",
+    ),
+    # span の切り出しは、いずれも範囲に収まっていることが事前条件である
+    # （[span.sub]）。越えれば未定義動作で、例外にはならない。
+    _entry(
+        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*spanI.*E7subspan",
+        "std::span::subspan",
+        [("requires", "arg1 ≤ size this")],
+        "offset が size() を越えると未定義動作（例外は投げない）",
+    ),
+    _entry(
+        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*spanI.*E(?:5first|4last)",
+        "std::span::first / last",
+        [("requires", "arg1 ≤ size this")],
+        "count が size() を越えると未定義動作（例外は投げない）",
+    ),
 ]
 
 

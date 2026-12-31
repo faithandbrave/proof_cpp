@@ -5632,7 +5632,11 @@ class Verifier:
         if op.operands:
             state.retval = self.value_of(state, op.operands[0])
             place = state.retval.expr
-            if isinstance(place, Place) and not place.is_null:
+            # 宙に浮くのは「ポインタを返した」場合だけである。クラスを値で返す
+            # 関数も、戻り値の置き場（`__retval`）を指す場所として現れるが、
+            # それは中身が呼び出し元へ写されるのであって、ポインタではない。
+            returns_pointer = isinstance(state.retval.ty, PtrType)
+            if returns_pointer and isinstance(place, Place) and not place.is_null:
                 cell = self.cells[place.cell]
                 if not cell.external:
                     self.require(

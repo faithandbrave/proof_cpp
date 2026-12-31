@@ -226,6 +226,28 @@ CASES = [
         1,
         ["事前条件を同時に満たす入力が無い", "証明しきれていない"],
     ),
+    # 列の一部を切り出す。substr は投げ、subspan は未定義動作になる。
+    (
+        "47-view/slice.cpp",
+        "c++23",
+        {"only": ["checked_tail", "checked_part", "head"]},
+        0,
+        ["std::basic_string_view::substr", "std::span::subspan"],
+    ),
+    (
+        "47-view/slice.cpp",
+        "c++23",
+        {"only": ["unchecked_tail"]},
+        1,
+        ["投げないと宣言した関数から例外が出ていく"],
+    ),
+    (
+        "47-view/slice.cpp",
+        "c++23",
+        {"only": ["unchecked_part"]},
+        1,
+        ["呼び出し先の事前条件"],
+    ),
     # ポインタ引数の別名。
     ("04-pointer/alias.cpp", "c++17", {"only": ["distinct"]}, 0, ["証明できた"]),
     (
