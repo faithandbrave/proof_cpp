@@ -512,11 +512,20 @@ class StdlibTest(unittest.TestCase):
                 f"{symbol} が受け皿に落ちている（{spec.name}）",
             )
         # 受け皿そのものは、ほかに当たらない破棄を拾う。
-        fallback = stdlib.lookup("_ZNSt3__18optionalIiED1B11n240000qe23Ev")
-        self.assertIsNotNone(fallback)
-        self.assertEqual(
-            [c.source for c in fallback.of_kind("invalidates")], ["this"]
-        )
+        for symbol in (
+            "_ZNSt3__18optionalIiED1B11n240000qe23Ev",
+            # スレッドの破棄は資源を手放さない。join も detach もしないまま
+            # 破棄すると std::terminate になるので、受け皿で正しい。手放した
+            # ことにすると、join 忘れを見逃す。
+            "_ZNSt3__16threadD1Ev",
+        ):
+            fallback = stdlib.lookup(symbol)
+            self.assertIsNotNone(fallback, symbol)
+            self.assertEqual(
+                [c.source for c in fallback.of_kind("invalidates")], ["this"], symbol
+            )
+            self.assertFalse(fallback.of_kind("frees"), symbol)
+            self.assertFalse(fallback.of_kind("releases"), symbol)
 
     def test_copying_a_state_ties_it_even_when_unknown(self) -> None:
         """相手の状態が分からなくても、代入で同じ記号に結ぶこと。
