@@ -267,7 +267,7 @@ CASES = [
     (
         "49-assoc/lookup.cpp",
         "c++23",
-        {"only": ["unchecked", "erased"]},
+        {"only": ["unchecked", "erased", "after_opaque"]},
         1,
         ["投げないと宣言した関数から例外が出ていく"],
     ),

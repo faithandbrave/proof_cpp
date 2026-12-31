@@ -1080,6 +1080,9 @@ class Verifier:
         self.reset_storage(state, Place(cell, _zero_offset()))
         state.counters = {k: v for k, v in state.counters.items() if k[0] != cell}
         state.flags = {k: v for k, v in state.flags.items() if k[0] != cell}
+        # どの鍵を持っているかも当てにできない。呼び出し先が入れたり取り除いたり
+        # しているかもしれない。
+        state.members.pop(cell, None)
         if version is not None:
             state.counters[(cell, "version")] = version + 1 if invalidate else version
 
@@ -2252,6 +2255,7 @@ class Verifier:
                 k: v for k, v in arbitrary.counters.items() if k[0] != cell
             }
             arbitrary.flags = {k: v for k, v in arbitrary.flags.items() if k[0] != cell}
+            arbitrary.members.pop(cell, None)
         if self._calls_without_contract(ops):
             self.forget_reachable(arbitrary, [])
         saved_old = self._old_allowed
@@ -6799,6 +6803,7 @@ class Verifier:
                 k: v for k, v in arbitrary.counters.items() if k[0] != cell
             }
             arbitrary.flags = {k: v for k, v in arbitrary.flags.items() if k[0] != cell}
+            arbitrary.members.pop(cell, None)
 
         # 本体に契約の無い呼び出しがあるなら、外から届く記憶域もすべて捨てる。
         if self._calls_without_contract(body_ops + step_ops):

@@ -55,3 +55,16 @@ int erased(std::map<int, int>& m, int k) noexcept
     m.erase(k);
     return m.at(k);
 }
+
+// 契約の無い関数を通したあとは、どの鍵を持っているか当てにできない。呼び出し先が
+// 入れたり取り除いたりしているかもしれないので、覚えていたことを捨てる。
+// After a call with no contract, which keys are held cannot be relied on: the
+// callee may have inserted or erased, so what was known is dropped.
+void opaque(std::map<int, int>& m);
+
+int after_opaque(std::map<int, int>& m, int k) noexcept
+{
+    m[k] = 1;
+    opaque(m);
+    return m.at(k);
+}
