@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import re
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from urllib.parse import unquote
@@ -2397,6 +2398,55 @@ def _module_with(symbol: str) -> object:
 
     return _Module()
 
+
+
+class DeclaredExtentTest(unittest.TestCase):
+    """要素数を読むのは、型そのものが配列のときだけである。
+
+    記録の中には並びを揃えるための詰め物が配列として現れる。これを要素数と
+    読むと、任意の `priority_queue` について `size p ≡ 7` が証明できる偽の
+    証明になった。
+    """
+
+    def _extent(self, declared: str) -> int | None:
+        from cirproof import symexec
+
+        engine = symexec.Verifier.__new__(symexec.Verifier)
+        cell = 1
+        info = types.SimpleNamespace(declared_ty=declared, elem_ty=None, name="p")
+        engine.cells = {cell: info}
+        return symexec.Verifier._declared_extent(engine, cell)
+
+    def test_plain_array(self):
+        self.assertEqual(self._extent("!cir.array<!s32i x 3>"), 3)
+
+    def test_std_array(self):
+        self.assertEqual(
+            self._extent(
+                '!cir.struct<class "std::__1::array<int, 3UL>"'
+                " {data !cir.array<!s32i x 3>}>"
+            ),
+            3,
+        )
+
+    def test_padding_is_not_an_extent(self):
+        # priority_queue<int, vector<int>, less<int>> の実物。
+        self.assertIsNone(
+            self._extent(
+                '!cir.struct<class "std::__1::priority_queue<int,'
+                ' std::__1::vector<int, std::__1::allocator<int>>,'
+                ' std::__1::less<int>>" packed {data !rec_vector,'
+                " data !rec_less, pad !cir.array<!u8i x 7>}>"
+            )
+        )
+
+    def test_member_array_is_not_an_extent(self):
+        # 中に配列を持つだけの構造体。その数は容器の要素数ではない。
+        self.assertIsNone(
+            self._extent(
+                '!cir.struct<struct "Buffer" {data !cir.array<!s32i x 16>}>'
+            )
+        )
 
 if __name__ == "__main__":
     unittest.main()

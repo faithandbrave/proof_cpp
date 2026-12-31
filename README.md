@@ -203,7 +203,7 @@ The manifest also records which version of the tool wrote it and how many langua
 
 The answer recorded in the manifest is not covered by a hash, so it is checked another way. A `status` and the `expect` of the same entry that cannot both hold mean one of them was rewritten -- turning a `refuted` into a `proved` is enough to make the report read "all re-solved". Entries can also be removed altogether, so a query that is present while nothing in the manifest points at it is reported too. An entry can also be pointed at another query -- an easy one in place of a hard obligation -- which is caught by matching the function and mangled name written in the query's own header against the entry. What was assumed is matched the same way: the query itself still carries its assumptions, so the proof stays sound, but dropping them from the manifest would misstate what it rests on. Refuted conditions are written out too, recorded as expecting `sat` -- a counterexample exists -- so that a counterexample quietly disappearing is also reported as a disagreement.
 
-Writing out and re-solving all 110 translation units of the examples across the 67 categories re-solved every one of the 51 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run, and the whole sweep is run with [`tools/roundtrip.py`](tools/roundtrip.py), which takes each example's standard version and extra arguments from the regression table so that nothing is missed.
+Writing out and re-solving all 111 translation units of the examples across the 68 categories re-solved every one of the 51 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run, and the whole sweep is run with [`tools/roundtrip.py`](tools/roundtrip.py), which takes each example's standard version and extra arguments from the regression table so that nothing is missed.
 
 Passing `--emit-proof` together with `--emit-llvm` marks the functions in the LLVM IR that was written out.
 
@@ -1862,6 +1862,12 @@ The examples are split into one directory per category. Their comments are writt
 | Example | What it covers | What happens |
 |---|---|---|
 | [`jump.cpp`](examples/43-goto/jump.cpp) | `goto` and labels | A loop written with a backward `goto` is proved from the invariant and the measure put on its label. The cleanup idiom is shown free of leaks and double releases with no contract at all; the version that mistakes its target and the one that jumps over an assignment are each refuted |
+
+### 69-adaptor
+
+| Example | What it covers | What happens |
+|---|---|---|
+| [`empty.cpp`](examples/69-adaptor/empty.cpp) | An empty `stack`, `queue` or `priority_queue` | `top`, `front`, `back` and `pop` on an empty adaptor are undefined ([stack.defn], [queue.defn]). An adaptor is a different type from the container inside it, so it needs its own contracts. While adding this category a false proof turned up: `size p ≡ 7` was provable for any `priority_queue`, because the padding at the end of the record (`pad !cir.array<!u8i x 7>`) was read as the element count |
 
 ### 68-list
 

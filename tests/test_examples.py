@@ -327,6 +327,28 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # コンテナアダプタ。空のときの top / front / back / pop は未定義動作。
+    (
+        "69-adaptor/empty.cpp",
+        "c++23",
+        {"only": ["top_checked", "front_checked", "push_then_top"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "69-adaptor/empty.cpp",
+        "c++23",
+        {
+            "only": [
+                "top_unchecked",
+                "pop_unchecked",
+                "back_unchecked",
+                "top_pq_unchecked",
+            ]
+        },
+        1,
+        ["呼び出し先の事前条件"],
+    ),
     # 連結リストの先頭と末尾。空の列では未定義動作。
     (
         "68-list/front.cpp",

@@ -1291,6 +1291,56 @@ ENTRIES: list[StdEntry] = [
         ],
         "空の列に対しては未定義動作",
     ),
+    # コンテナアダプタ（stack / queue / priority_queue）。空のときに
+    # top / front / back / pop を呼ぶと未定義動作である
+    # （[stack.defn] / [queue.defn] / [priqueue.members] の Preconditions）。
+    # 中身のコンテナとは別の型なので、綴りを分けて書く必要がある。
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*(?:stack|priority_queue)I.*E3top",
+        "std::stack::top / std::priority_queue::top",
+        [("requires", "0 < size this")],
+        "空のときは未定義動作。返した参照は、積み降ろしで無効になる",
+    ),
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*5queueI.*E5front",
+        "std::queue::front",
+        [("requires", "0 < size this")],
+        "空のときは未定義動作",
+    ),
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*5queueI.*E4back",
+        "std::queue::back",
+        [("requires", "0 < size this")],
+        "空のときは未定義動作",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*(?:stack|queue|priority_queue)I.*E3pop",
+        "std::stack::pop など",
+        [
+            ("requires", "0 < size this"),
+            ("invalidates", "this"),
+            ("resizes", "size this - 1"),
+        ],
+        "空のときは未定義動作。降ろすと 1 つ減る",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*(?:stack|queue|priority_queue)I.*E(?:4push|7emplace)",
+        "std::stack::push など",
+        [("invalidates", "this"), ("resizes", "size this + 1")],
+        "積むと 1 つ増える",
+    ),
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*(?:stack|queue|priority_queue)I.*E4size",
+        "std::stack::size など",
+        [("counts", "size")],
+        "積んである数を返す",
+    ),
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*(?:stack|queue|priority_queue)I.*E5empty",
+        "std::stack::empty など",
+        [("returns_pred", "size this ≡ 0")],
+        "空かどうかを返す",
+    ),
     _entry(
         r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*(?:deque|list|forward_list)I.*E(?:9pop_front)",
         "std::deque::pop_front",

@@ -1,0 +1,33 @@
+-- 確かめてあるので通る。
+-- Checked, so it goes through.
+fn top_checked (s : const stack&) -> int {
+    throws { false }
+}
+
+fn front_checked (q : const queue&) -> int {
+    throws { false }
+}
+
+-- 空かもしれない。どれも反例が出る。
+-- It may be empty: each is refuted.
+fn top_unchecked (s : const stack&) -> int {
+    throws { false }
+}
+
+fn pop_unchecked (s : stack&) {
+    throws { false }
+}
+
+fn back_unchecked (q : const queue&) -> int {
+    throws { false }
+}
+
+fn top_pq_unchecked (p : const priority_queue&) -> int {
+    throws { false }
+}
+
+-- 積めば 1 つ増えるので、空ではない。
+-- Pushing adds one, so it is not empty.
+fn push_then_top (s : stack&) -> int {
+    throws { false }
+}

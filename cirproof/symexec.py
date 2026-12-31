@@ -1154,14 +1154,28 @@ class Verifier:
         `std::array<int, 3>` は `!cir.struct<"std::__1::array<int, 3UL>"
         {data !cir.array<!s32i x 3>}>` として現れる。要素数は型の一部なので、
         記号ではなくその値を使う。
+
+        ここで型の字面の中の `!cir.array<... x N>` を拾ってはならない。記録の
+        中には、並びを揃えるための詰め物が配列として現れる。たとえば
+        `priority_queue<int, vector<int>, less<int>>` は末尾に
+        `pad !cir.array<!u8i x 7>` を持ち、これを要素数と読むと、任意の
+        `priority_queue` について `size p ≡ 7` が証明できてしまう。要素数を
+        読むのは、型そのものが配列であるときと、`std::array<T, N>` のように
+        クラスの名前に書いてあるときだけにする。
         """
         info = self.cells.get(cell)
         if info is None:
             return None
         text = info.declared_ty or str(info.elem_ty)
-        if "array<" not in text:
+        # 型そのものが配列。`!cir.array<!s32i x 3>`。
+        m = re.fullmatch(r"!cir\.array<.* x (\d+)>", text.strip())
+        if m is not None:
+            return int(m.group(1))
+        # `std::array<T, N>`。要素数はクラスの名前に書いてある。
+        name = re.search(r'!cir\.(?:struct|record)<(?:class |struct )?"([^"]*)"', text)
+        if name is None:
             return None
-        m = re.search(r"!cir\.array<.* x (\d+)>", text)
+        m = re.search(r"(?:^|::)array<.*,\s*(\d+)(?:U?L?L?)>$", name.group(1))
         return int(m.group(1)) if m is not None else None
 
     # 既定で偽として扱う旗。立てる側（`v.end()` など）がすべて分かっている
