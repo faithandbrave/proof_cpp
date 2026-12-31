@@ -2128,6 +2128,15 @@ def run_recheck(directory: Path, timeout_ms: int) -> int:
     print(f"  いまのソルバ: z3 {z3.get_version_string()}")
     current, note = cert_mod.source_is_current(directory)
     print(f"  {note}")
+    # 検査を緩めたまま書き出した成果物なら、解き直す人に真っ先に伝える。
+    # 緩めた分の問いはそもそも書き出されていないので、解き直しても出てこない。
+    relaxed = manifest.get("relaxed") or []
+    if relaxed:
+        print(
+            "  この証明は検査を緩めて書き出されている（"
+            + "、".join(relaxed)
+            + "）。緩めた分は確かめていない"
+        )
     print()
 
     results = cert_mod.recheck(directory, timeout_ms=timeout_ms)
@@ -2342,9 +2351,19 @@ def main(argv: list[str] | None = None) -> int:
                 spec_path = [candidate]
                 break
 
+    # 検査を緩める旗。種別を外す `--ignore-kind`、既知として見逃す
+    # `--baseline`、何を失敗と数えるかを緩める `--fail-on` の 3 つが、
+    # 同じ効き方をする。書き出すものすべてに、緩めた内容を残す。
+    relaxed: list[str] = sorted(args.ignore_kind or [])
+    if args.baseline is not None:
+        relaxed.append(f"基準線 {args.baseline}")
+    if args.fail_on != "any":
+        relaxed.append(f"--fail-on {args.fail_on}")
+
     certificate = None
     if args.emit_proof is not None:
         certificate = cert_mod.Certificate(args.emit_proof, source=args.source)
+        certificate.relaxed = relaxed
 
     status = verify_file(
         args.source,
@@ -2385,16 +2404,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  読み直すには: proof_cpp --recheck {certificate.directory}")
 
     if args.emit_llvm is not None:
-        # 検査を黙らせたまま書き出すなら、そう言う。黙らせた分は確かめていない
-        # ので、「検証を通った」とだけ言うと、読む人が確かめた範囲を見誤る。
-        # 種別を外す `--ignore-kind`、既知として見逃す `--baseline`、何を失敗と
-        # 数えるかを緩める `--fail-on` の 3 つが、同じ効き方をする。
-        silenced = sorted(args.ignore_kind or [])
-        relaxed: list[str] = list(silenced)
-        if args.baseline is not None:
-            relaxed.append(f"基準線 {args.baseline}")
-        if args.fail_on != "any":
-            relaxed.append(f"--fail-on {args.fail_on}")
+        # 緩めたまま書き出すなら、そう言う。緩めた分は確かめていないので、
+        # 「検証を通った」とだけ言うと、読む人が確かめた範囲を見誤る。
         passed = "検証を通った" if not relaxed else (
             "緩めた分（" + "、".join(relaxed) + "）を除いて検証を通った"
         )

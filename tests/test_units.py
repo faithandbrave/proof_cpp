@@ -578,6 +578,23 @@ class StdlibTest(unittest.TestCase):
         )
         self.assertIsNotNone(parsed)
 
+    def test_a_relaxed_certificate_says_so(self) -> None:
+        """緩めて書き出した成果物が、そのことを目録に残すこと。
+
+        緩めた分の問いは、そもそも書き出されていない。解き直しても出てこない
+        ので、目録に残さないと「全部解き直せた」としか見えない。
+        """
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cert = certificate.Certificate(Path(tmp))
+            self.assertEqual(cert.manifest()["relaxed"], [])
+            cert.relaxed = ["signed-overflow", "--fail-on refuted"]
+            self.assertEqual(
+                cert.manifest()["relaxed"],
+                ["signed-overflow", "--fail-on refuted"],
+            )
+
     def test_silenced_checks_are_recorded_in_the_metadata(self) -> None:
         """黙らせた検査が、LLVM IR の印にも残ること。
 

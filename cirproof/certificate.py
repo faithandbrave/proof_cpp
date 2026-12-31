@@ -103,6 +103,10 @@ class Certificate:
         self.std = std
         self.target = target
         self.axiom_idents = list(axioms or [])
+        # 検査を緩めたまま書き出したなら、その内容。黙らせた分は確かめて
+        # いないので、監査される側の成果物に残す。残さないと、解き直した人が
+        # 確かめた範囲を見誤る。
+        self.relaxed: list[str] = []
         self.entries: list[Entry] = []
         # マングル名 -> 証明できた検証条件の件数。すべて通った関数だけを入れる。
         self.verified: dict[str, int] = {}
@@ -232,6 +236,7 @@ class Certificate:
             "std": self.std,
             "target": self.target,
             "premises": self.axiom_idents,
+            "relaxed": self.relaxed,
             "verified_functions": [
                 {"symbol": symbol, "proved": count}
                 for symbol, count in sorted(self.verified.items())
