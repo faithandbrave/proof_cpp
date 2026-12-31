@@ -925,7 +925,7 @@ A mutex is always a class, so access to a member lock does not become `cir.get_m
 
 In ClangIR a `noexcept` function has its whole body wrapped in a `cir.try` whose catch calls `cir.eh.terminate`. That does not catch the exception; it ends the program when one arrives, so it is not treated as catching. A `try` written in the source is treated as catching.
 
-The body of a catch clause is verified too. Where in the try the throw came from is unknown, so the storage the try body writes is returned to an unknown value before entering the catch. A postcondition is asked both on the path that leaves normally and on the path through the catch, and undefined behaviour inside the catch is caught.
+The body of a catch clause is verified too. An exception can leave only at a call, so the state as it stood just before each call in the try body is kept, and the catch is entered from each of those. What the callee did before it threw is not written in its contract, so the effects of that call are taken not to have happened. A postcondition is asked both on the path that leaves normally and on the path through the catch, and undefined behaviour inside the catch is caught.
 
 ```
   [counterexample] undefined behaviour: division by zero
@@ -933,7 +933,14 @@ The body of a catch clause is verified too. Where in the try the throw came from
                        return 100 / d;
 ```
 
-What is held, though, is taken as it was before the try was entered: how far the acquisitions had got when the throw happened is unknown, and that intermediate state cannot be expressed. Entering a catch is reported as a gap.
+What is held is seen as it stood at that point as well. Acquiring inside the try and releasing after it means a throwing path never reaches the `free`, which comes out as a leak; releasing in the catch too leaves nothing behind.
+
+```
+  [counterexample] a resource is not released
+         storage acquired is not released before the function returns: storage acquired with malloc
+         at: examples/15-exception/noexcept.cpp:143:9
+                       return -2;
+```
 
 On a path that leaves through a `throw`, whether what was acquired has been released is asked as well. Unwinding does not call `free`, so reaching a `throw` while still holding it leaks. What the report points at is not a `return` but the `throw` the path left through.
 
@@ -1669,7 +1676,7 @@ The examples are split into one directory per category. Their comments are writt
 
 | Example | Subject | Result |
 |---------|---------|--------|
-| [`noexcept.cpp`](examples/15-exception/noexcept.cpp) / [`noexcept.proof`](examples/15-exception/noexcept.proof) | Exception propagation | Catches paths where `value()` or `at()` throws out of a function declared not to throw. The body of a catch clause is verified too, and a division by zero there is refuted |
+| [`noexcept.cpp`](examples/15-exception/noexcept.cpp) / [`noexcept.proof`](examples/15-exception/noexcept.proof) | Exception propagation | Catches paths where `value()` or `at()` throws out of a function declared not to throw. The body of a catch clause is verified too, from the state at the throw: a division by zero there is refuted, and so is a resource acquired in the try and released only after it |
 
 ### 14-float
 
@@ -1890,8 +1897,7 @@ Not impossible in principle, but outside this design, which symbolically execute
 
 - A pointer to member function that points at a virtual function (it walks the virtual table from `this` as raw bytes)
 - Where a thrown exception lands (the destructors of local objects are run, as unwinding would, but where the exception is caught is not followed)
-- The body of a destructor that does not declare `frees(owned)` (without that declaration, what it was holding is unknown)
-- What is held at the point of a throw, as seen from the side that caught it (the catch is verified, but what is held is taken from before the try)
+- Whether a destructor that does not declare `frees(owned)` released what it held (the body is checked for undefined behaviour; what it held is not settled without the declaration)
 - `contract_assert` (Clang does not implement P2900 yet, so it never reaches ClangIR; the same thing is written with `proof_assert` in the body)
 - Aliasing combinations among seven or more pointer parameters of the same pointee type (up to six are examined)
 
@@ -1950,7 +1956,7 @@ The largest single difference from Lean is whether the logic is a dependent type
 
 - **Impossible in principle** (undecidability around termination, liveness, whether the specification says what was meant). Changing method does not remove these
 - **Needs a different model** (memory ordering, thread interleaving, priority inversion, a template as opposed to an instantiation). Outside this design, but a different design reaches them
-- **Merely unimplemented** (what is held at the point of a throw, aliasing among seven or more pointer parameters). Work puts them in
+- **Merely unimplemented** (aliasing among seven or more pointer parameters, `contract_assert`). Work puts them in
 
 The limit of expressive power belongs to the second group. Widening what can be quantified over means leaving this decidable fragment, and at that moment the work moves to the side where a person writes the proof. How far the automatic side can be pushed is the question this design asks.
 

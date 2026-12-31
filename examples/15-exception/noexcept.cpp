@@ -122,3 +122,46 @@ int freed_before_throw(std::size_t n, int flag)
     std::free(p);
     return 0;
 }
+
+// try の中で確保して、try の外で解放している。例外が飛べば `free` に届かない。
+// catch へ入るのは、投げうる呼び出しの直前まで進んだ状態からなので、そこで
+// 握っていた資源もそのまま見える。
+// Acquired inside the try and released after it, so a throw never reaches the
+// `free`. A catch is entered from the state as it stood just before the call
+// that may throw, so what was held there is seen as it was.
+int acquire_in_try(std::optional<int> o, std::size_t n)
+{
+    int* p = nullptr;
+    try {
+        p = (int*)std::malloc(n * sizeof(int));
+        if (p == nullptr) {
+            return -1;
+        }
+        int v = o.value();
+        (void)v;
+    } catch (...) {
+        return -2;
+    }
+    std::free(p);
+    return 0;
+}
+
+// catch の中でも手放している。
+// Released inside the catch as well.
+int released_in_catch(std::optional<int> o, std::size_t n)
+{
+    int* p = nullptr;
+    try {
+        p = (int*)std::malloc(n * sizeof(int));
+        if (p == nullptr) {
+            return -1;
+        }
+        int v = o.value();
+        (void)v;
+    } catch (...) {
+        std::free(p);
+        return -2;
+    }
+    std::free(p);
+    return 0;
+}

@@ -588,6 +588,10 @@ class Verifier:
         # 仮想関数表のうち、呼び出し位置より手前にある欄を指す値。
         # 仮想基底までの差がここに置かれる。
         self._vtable_data: set[str] = set()
+        # try の中で、例外が飛びうる地点の状態。`throw` はそこまで
+        # 進んだ状態から catch へ入るので、資源の持ち主もその時点の
+        # ものになる。入れ子の try のぶんだけ積む。
+        self._throw_points: list[list[State]] = []
         self._fn_address: dict[str, int] = {}
         self._address_fn: dict[int, str] = {}
         # 仮想呼び出しとして扱った行き先。報告に出す。
@@ -5359,29 +5363,29 @@ class Verifier:
             return self.exec_ops(op.region(0), [state])
 
         handlers = [region for region in op.regions[1:] if region.ops]
-        entry = state.fork() if handlers else None
 
+        self._throw_points.append([])
         state.in_try += 1
         try:
             states = self.exec_ops(op.region(0), [state])
         finally:
             state.in_try -= 1
+            points = self._throw_points.pop()
         for st in states:
             st.in_try = max(0, st.in_try - 1)
 
-        if entry is None or not self._try_can_throw(op.region(0)):
+        if not handlers or not points:
             return states
 
-        # 例外が飛んできた経路。どこまで進んでいたかは分からないので、try の
-        # 本体が書き換える記憶域を未知に戻してから catch の中へ入る。
-        self.gaps.append(
-            "`cir.try` の catch 節は、例外がどの時点で飛んだかが分からないため、"
-            "try の本体が書き換える記憶域を未知に戻して検証している。"
-            "資源の持ち主は try に入る前のものを使っている"
-        )
+        # 例外が飛んできた経路。投げうる呼び出しの直前まで進んだ状態から catch
+        # の中へ入るので、確保の途中だった資源もその時点のものが見える。
+        # 呼び出し先が何をしてから投げたかは契約に書かれていないので、その
+        # 呼び出しの効果は起きなかったものとして扱う。
         for handler in handlers:
-            thrown = self._state_after_throw(entry, op.region(0))
-            states.extend(self.exec_ops(handler.ops, [thrown]))
+            for thrown in points:
+                entering = thrown.fork()
+                entering.in_try = max(0, entering.in_try - 1)
+                states.extend(self.exec_ops(handler.ops, [entering]))
         return states
 
     def _try_can_throw(self, body: list[Op]) -> bool:
@@ -5921,6 +5925,10 @@ class Verifier:
 
         args = [self.value_of(state, name) for name in operands]
         self._record_call_site(state, symbol, args)
+        # try の中にいるなら、ここで例外が飛びうる。飛んだときに catch が見る
+        # 状態は、この呼び出しが効く前のものである。
+        if self._throw_points and state.in_try > 0:
+            self._throw_points[-1].append(state.fork())
         # 呼び出しの直前の状態。事後条件の `old(...)` はここで読む。
         before_call = state.fork()
 

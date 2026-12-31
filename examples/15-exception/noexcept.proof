@@ -44,3 +44,15 @@ fn leak_on_throw (n : size_t, flag : int) -> int {
 fn freed_before_throw (n : size_t, flag : int) -> int {
     requires { 1 ≤ n × n ≤ 1000 }
 }
+
+-- try の中で確保して外で解放すると、例外が飛ぶ経路で漏れる。
+-- Acquiring inside the try and releasing after it leaks on the throwing path.
+fn acquire_in_try (o : optional, n : size_t) -> int {
+    requires { 1 ≤ n × n ≤ 1000 }
+}
+
+-- catch でも手放していれば漏れない。
+-- Releasing in the catch as well leaves nothing behind.
+fn released_in_catch (o : optional, n : size_t) -> int {
+    requires { 1 ≤ n × n ≤ 1000 }
+}
