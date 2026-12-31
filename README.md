@@ -1919,9 +1919,15 @@ The examples are split into one directory per category. Their comments are writt
 Tests:
 
 ```sh
+./tools/check.sh                                    # all three of the below
+./tools/check.sh --roundtrip                        # with the certificate sweep (minutes)
+
+./.venv/bin/python -m ruff check cirproof tests tools
 ./.venv/bin/python -m unittest tests.test_units     # unit tests, no ClangIR needed
 ./.venv/bin/python -m tests.test_examples           # verify every example
 ```
+
+The example tests need a clang with ClangIR, which GitHub's CI does not have; only the lint and the unit tests run there, so the example tests are run locally before a push.
 
 The unit tests need no ClangIR. Most breakage comes from the regular expressions that read CIR text and from matching standard library mangled names, both of which take strings as input, so they can be checked without clang. The forms that were actually missed -- nested types, the libstdc++ spelling, the variants of `new` -- are collected there. That this README has no broken link, and that every example directory is listed in both READMEs, is checked there as well. So is that every kind the tool reports has a readable name, and that every clause kind the standard library contracts use is read somewhere: forgetting the first prints the kind's spelling in the report, and a misspelling of the second makes that clause silently ignored. Both were actually hit. So is that every example is referenced by at least one regression test, since an example advertised in the README but never run would quietly rot. So is that no per-cell state has been left out of the paths that drop knowledge (`ForgettingTest`): adding state and forgetting to drop it turns something unproved into something reported as proved, an error actually written three times -- for which keys are held, which member of a union is active, and where a pointer to member function points -- so a new field now has to appear either among the ones that are dropped or among the ones with a stated reason not to be, or the test fails.
 

@@ -2262,9 +2262,16 @@ size_t の幅        : 64 bit
 テスト:
 
 ```sh
+./tools/check.sh                                    # 下の 3 つをまとめて回す
+./tools/check.sh --roundtrip                        # 成果物の掃き出しも回す（数分）
+
+./.venv/bin/python -m ruff check cirproof tests tools
 ./.venv/bin/python -m unittest tests.test_units     # ClangIR 不要の単体テスト
 ./.venv/bin/python -m tests.test_examples           # 例を一通り検証する
 ```
+
+例のテストには ClangIR 入りの clang が要るので、GitHub の CI では回せない。
+回るのは lint と単体テストだけなので、例のテストは手元で通してから push する。
 
 単体テストは ClangIR を必要としない。
 壊れる原因の多くは CIR のテキストを読む正規表現と、標準ライブラリのマングル名の照合にあり、どちらも入力が文字列なのでclang なしで確かめられる。
