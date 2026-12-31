@@ -25,3 +25,8 @@ fn use_box (x : int) -> int {
     throws  { false }
     ensures { result ≡ x }
 }
+
+fn use_conversion (x : int) -> int {
+    throws  { false }
+    ensures { result ≡ x }
+}

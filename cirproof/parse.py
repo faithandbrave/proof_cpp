@@ -240,6 +240,13 @@ class _Demangler:
             return self.templated(self.source_name())
         if self.peek().isdigit():
             return self.templated(self.source_name())
+        if self.s[self.i : self.i + 2] == "cv":
+            # 変換演算子。`cv` のあとに変換先の型が続く（`cvi` なら
+            # `operator int`）。契約から `Box::operator int` と指せるようにする。
+            self.i += 2
+            target = self.type_name()
+            self.abi_tags()
+            return self.templated(f"operator {target}")
         op = _OPERATOR_NAMES.get(self.s[self.i : self.i + 2])
         if op is not None:
             self.i += 2

@@ -970,6 +970,13 @@ class Parser:
         # const メンバ関数は、引数のあとに const と書いて区別する。
         # 同じ名前の const 版と非 const 版は、これで別の契約を与えられる。
         is_const = bool(self.accept("const"))
+        if not is_const and params:
+            # 書き忘れても、`this` を `const T*` と宣言していればそれを signal と
+            # して読む。そう書いたのに非 const 版に当たると、書いた覚えのない
+            # 関数に契約が付くことになる。
+            first_type, first_name = params[0]
+            if first_name == "this" and "const" in first_type.split():
+                is_const = True
 
         return_type = None
         if self.accept("→"):

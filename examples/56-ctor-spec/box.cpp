@@ -28,3 +28,11 @@ int use_box(int x) noexcept
     Box b(x);
     return b.get();
 }
+
+// 変換演算子を通しても同じことが言える。
+// The same holds through the conversion operator.
+int use_conversion(int x) noexcept
+{
+    Box b(x);
+    return static_cast<int>(b);
+}

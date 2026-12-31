@@ -1481,6 +1481,37 @@ class ObserverContractTest(unittest.TestCase):
         self.assertIsNotNone(spec)
         self.assertEqual([c.source for c in spec.of_kind("resizes")], ["arg1"])
 
+    def test_a_conversion_operator_is_demangled(self) -> None:
+        """変換演算子のマングル名を、契約から指せる形に戻すこと。
+
+        `cv` のあとに変換先の型が続く。戻せないと、仕様に書いた
+        `Box::operator int` がどの関数にも当たらず、契約が使われないまま
+        「見つからない」と警告されるだけになる。
+        """
+        for symbol, name in (
+            ("_ZNK3BoxcviEv", "Box::operator int"),
+            ("_ZNK3BoxcvbEv", "Box::operator bool"),
+            ("_ZNK3BoxcvmEv", "Box::operator unsigned long"),
+        ):
+            self.assertEqual(demangle(symbol), name, symbol)
+
+    def test_the_const_overload_is_chosen_by_the_this_parameter(self) -> None:
+        """`this` を const と宣言したら、const 版に当たること。
+
+        引数のあとに `const` と書くのが本来だが、書き忘れたときに非 const 版へ
+        黙って付くと、書いた覚えのない関数に契約が付くことになる。
+        """
+        items = spec_mod.parse_spec_file(
+            "fn Reg::at (this : const Reg*) -> int {\n"
+            "    throws { false }\n"
+            "}\n"
+        )
+        self.assertTrue(items[0].is_const)
+        plain = spec_mod.parse_spec_file(
+            "fn Reg::at (this : Reg*) -> int {\n    throws { false }\n}\n"
+        )
+        self.assertFalse(plain[0].is_const)
+
     def test_special_member_names_can_be_written_in_a_spec(self) -> None:
         """構築子・破棄子・変換演算子に、契約を書けること。
 
