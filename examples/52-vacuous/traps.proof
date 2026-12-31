@@ -1,0 +1,33 @@
+-- どれも反例が出なければならない。通ってしまったら、その契約は何も言っていない。
+-- Every one of these must be refuted. If one proves, that contract says nothing.
+
+-- 連鎖した比較。`(0 ≤ result) ≤ 10` と読まれると常に成り立ってしまう。
+-- A chained comparison. Read as `(0 ≤ result) ≤ 10` it would always hold.
+fn out_of_range (x : int) -> int {
+    throws  { false }
+    ensures { 0 ≤ result ≤ 10 }
+}
+
+fn both_wrong (x : int) -> int {
+    throws  { false }
+    ensures { result ≢ 0 × ¬ (result ≡ 0) }
+}
+
+fn implies_wrong (x : int) -> int {
+    throws  { false }
+    ensures { 0 ≤ 1 → 0 ≤ result }
+}
+
+fn leave_alone (a : int*, n : int) {
+    requires { a ≢ nullptr }
+    requires { 1 ≤ n ≤ size a }
+    throws   { false }
+    ensures  { ∀ j . 0 ≤ j × j < n → a [ j ] ≡ 0 }
+}
+
+fn product (w : int, h : int) -> int {
+    requires { 0 ≤ w ≤ 100 }
+    requires { 0 ≤ h ≤ 100 }
+    throws   { false }
+    ensures  { result ≡ w * h }
+}

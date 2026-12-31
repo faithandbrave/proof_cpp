@@ -205,6 +205,13 @@ CASES = [
     ("02-loop/sum_to.cpp", "c++17", {}, 0, ["ループ不変条件（保存）", "証明できた"]),
     ("05-contract/contract_in_source.cpp", "c++17", {}, 0, ["ソース内の契約", "証明できた"]),
     # 左シフトは C++17 では未定義動作、C++20 以降は定義された動作。
+    # 空振りしやすい書き方。どれも反例が出なければならない。通ってしまったら、
+    # その契約は何も言っていない。
+    ("52-vacuous/traps.cpp", "c++23", {"only": ["out_of_range"]}, 1, ["事後条件"]),
+    ("52-vacuous/traps.cpp", "c++23", {"only": ["both_wrong"]}, 1, ["事後条件"]),
+    ("52-vacuous/traps.cpp", "c++23", {"only": ["implies_wrong"]}, 1, ["事後条件"]),
+    ("52-vacuous/traps.cpp", "c++23", {"only": ["leave_alone"]}, 1, ["事後条件"]),
+    ("52-vacuous/traps.cpp", "c++23", {"only": ["product"]}, 1, ["事後条件"]),
     ("51-enum/range.cpp", "c++23", {"only": ["checked", "within_seven", "as_number"]}, 0, ["証明できた"]),
     ("51-enum/range.cpp", "c++23", {"only": ["unchecked"]}, 1, ["列挙の値の範囲の外"]),
     ("01-integer/unsigned_wrap.cpp", "c++23", {"only": ["checked_gap"]}, 0, ["証明できた"]),
