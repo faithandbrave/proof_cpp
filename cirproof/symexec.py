@@ -257,6 +257,23 @@ HELD_VALUE = "held"
 
 # オブジェクトの中身を変えうる節。これを持つ呼び出しでは、持っている値を
 # いったん捨てる。
+# 要素の値を変えない操作。末尾に足す・末尾を削る・容量を変えるだけのもので、
+# 既にある要素は添字も値もそのままである。ここに無い操作は、要素の値を捨てる
+# 側に倒す。入れ間違えると偽の証明になるので、増やすときは逆向きの例で確かめる。
+# 列を書き換えるアルゴリズム。イテレータで受け取るので、第1引数のオブジェクト
+# ではなく、イテレータの由来（`Place.origin`）にある列の要素を捨てる。
+_WRITES_ELEMENT_VALUES = frozenset({"std::sort など（列を書き換える）"})
+
+_KEEPS_ELEMENT_VALUES = frozenset(
+    {
+        "std::vector::push_back",
+        "std::vector::emplace_back",
+        "std::vector::pop_back",
+        "std::vector::reserve",
+        "std::vector::shrink_to_fit",
+    }
+)
+
 MUTATING_CLAUSES = frozenset(
     {
         "sets",
@@ -7041,6 +7058,29 @@ class Verifier:
             )
             if not args[0].expr.is_null and not same:
                 state.counters.pop((args[0].expr.cell, HELD_VALUE), None)
+                # 要素の値も、要素を増やすだけの操作でなければ捨てる。どの添字が
+                # どう変わるかまでは追えないので、安全側に倒す。捨てないと
+                # `assign(3, 999999)` のあとも要素が元の範囲にある、という嘘を
+                # 証明できてしまう（実際に作り込んだ）。並べ替えも、値の集まりは
+                # 同じでも添字ごとの値は変わるので捨てる側に入れる。
+                if callee_spec.name not in _KEEPS_ELEMENT_VALUES:
+                    state.elements.pop(args[0].expr.cell, None)
+
+        # 列を書き換えるアルゴリズム。イテレータの由来にある列の要素を捨てる。
+        # 捨てないと「並べ替えたあとも 0 番目は 3 のまま」という嘘を証明できて
+        # しまう（実際に作り込んだ）。
+        if callee_spec.name in _WRITES_ELEMENT_VALUES:
+            for arg in args:
+                place = arg.expr
+                if not isinstance(place, Place):
+                    continue
+                # 参照として渡された場合は `origin`、イテレータのように値で
+                # 返ってきたものを入れた記憶域なら `derived` に由来がある。
+                if place.origin is not None:
+                    state.elements.pop(place.origin, None)
+                found = state.derived.get(place.cell)
+                if found is not None:
+                    state.elements.pop(found[0], None)
 
         # 所有だけを手放し、解放はしない（`unique_ptr::release`）。握っていた資源は
         # 生きたままなので、返したポインタがその資源を指すようにする。こうすると、

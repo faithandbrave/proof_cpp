@@ -1092,10 +1092,20 @@ ENTRIES: list[StdEntry] = [
     # --- イテレータの対を取るアルゴリズム ------------------------------------
     # `[first, last)` は範囲でなければならない（[algorithms.requirements]/1）。
     # 別々の列から取った対や、先頭と末尾を逆に渡した形は範囲にならない。
+    # 列を書き換えるもの。読むだけのものと分ける。どの添字がどう変わるかは
+    # 追えないので、要素の値は捨てる側に倒す（`cirproof/symexec.py` の
+    # `_WRITES_ELEMENT_VALUES`）。並べ替えは、値の集まりは同じでも添字ごとの
+    # 値が変わるので、ここに入れる。
     _entry(
-        rf"^_ZN{_NS}\d*(?:4sort|5count|8for_each|6all_of|6any_of|7none_of"
-        rf"|11min_element|11max_element|7reverse|4fill|6copy_n|11stable_sort"
-        rf"|10accumulate|5equal|6unique){_TAG}I",
+        rf"^_ZN{_NS}\d*(?:4sort|7reverse|4fill|6copy_n|11stable_sort"
+        rf"|6unique|6rotate|7shuffle|7replace){_TAG}I",
+        "std::sort など（列を書き換える）",
+        [("same_range", "true")],
+        "`[first, last)` が同じ列の正しい並びでなければ未定義動作",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*(?:5count|8for_each|6all_of|6any_of|7none_of"
+        rf"|11min_element|11max_element|10accumulate|5equal){_TAG}I",
         "std::sort など（イテレータの対）",
         [("same_range", "true")],
         "`[first, last)` は、同じ列から取った、その並びのイテレータでなければ"

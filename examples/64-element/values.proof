@@ -19,3 +19,15 @@ fn after_write (v : vector&) -> int {
     requires { ∀ j. 0 ≤ j × j < size v → -10 ≤ elem v j × elem v j ≤ 10 }
     ensures  { -10 ≤ result × result ≤ 10 }
 }
+
+fn after_assign (v : vector&) -> int {
+    requires { 1 ≤ size v }
+    requires { ∀ j. 0 ≤ j × j < size v → -10 ≤ elem v j × elem v j ≤ 10 }
+    ensures  { -10 ≤ result × result ≤ 10 }
+}
+
+fn after_sort (v : vector&) -> int {
+    requires { 1 ≤ size v }
+    requires { elem v 0 ≡ 3 }
+    ensures  { result ≡ 3 }
+}

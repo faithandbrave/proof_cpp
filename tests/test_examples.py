@@ -338,7 +338,7 @@ CASES = [
     (
         "64-element/values.cpp",
         "c++23",
-        {"only": ["after_unknown", "after_write"]},
+        {"only": ["after_unknown", "after_write", "after_assign", "after_sort"]},
         1,
         ["事後条件"],
     ),

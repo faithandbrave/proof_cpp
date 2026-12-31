@@ -18,6 +18,7 @@
 // `v[0] = 999999`" could be proved, which is a lie.
 //
 //   .venv/bin/python -m cirproof examples/64-element/values.cpp --std c++23
+#include <algorithm>
 #include <vector>
 
 void mutate(std::vector<int>& v);
@@ -42,5 +43,25 @@ int after_unknown(std::vector<int>& v)
 int after_write(std::vector<int>& v)
 {
     v[0] = 999999;
+    return v[0];
+}
+
+// 入れ替える操作のあとも、覚えていない。末尾に足す・削るだけの操作は覚えている
+// が、`assign` のように入れ替えるものは捨てる。
+// Nor after an operation that replaces them: appending and dropping from the
+// end keep the values, while one that replaces them -- `assign` -- does not.
+int after_assign(std::vector<int>& v)
+{
+    v.assign(3, 999999);
+    return v[0];
+}
+
+// 並べ替えたあとも、添字ごとの値は覚えていない。値の集まりは同じでも、どの添字に
+// どの値が来るかは変わる。
+// Nor after a sort: the multiset is the same, but which value sits at which
+// index is not.
+int after_sort(std::vector<int>& v)
+{
+    std::sort(v.begin(), v.end());
     return v[0];
 }
