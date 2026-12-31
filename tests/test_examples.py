@@ -277,7 +277,16 @@ CASES = [
     (
         "57-literal/bytes.cpp",
         "c++23",
-        {"only": ["first_byte", "terminator", "second_number", "length_of_literal"]},
+        {
+            "only": [
+                "first_byte",
+                "terminator",
+                "second_number",
+                "length_of_literal",
+                "copy_fits",
+                "length_after_copy",
+            ]
+        },
         0,
         ["証明できた"],
     ),
@@ -288,6 +297,14 @@ CASES = [
         {"only": ["length_after_write"]},
         1,
         ["事後条件"],
+    ),
+    # 収まらない領域への strcpy。終端の位置が分かるから言える。
+    (
+        "57-literal/bytes.cpp",
+        "c++23",
+        {"only": ["copy_overflows"]},
+        1,
+        ["呼び出し先の事前条件"],
     ),
     ("56-ctor-spec/box.cpp", "c++23", {}, 0, ["証明できた"]),
     ("55-operator/user_defined.cpp", "c++23", {}, 0, ["証明できた"]),

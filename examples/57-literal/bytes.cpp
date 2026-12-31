@@ -54,3 +54,30 @@ std::size_t length_after_write() noexcept
     buf[3] = 'd';
     return std::strlen(buf);
 }
+
+// 終端の位置が分かれば、`strcpy` が収まるかどうかも言える。収まらない形は
+// 桁あふれとして捕まる（ISO C 7.26.2.3）。写したあとは、写した先の長さも分かる。
+// With the terminator's position known, whether a `strcpy` fits can be stated;
+// one that does not is caught as an overflow. After the copy the length of the
+// destination is known too.
+void copy_fits() noexcept
+{
+    char dst[8] = {};
+    const char* src = "abc";
+    std::strcpy(dst, src);
+}
+
+void copy_overflows() noexcept
+{
+    char dst[2] = {};
+    const char* src = "abc";
+    std::strcpy(dst, src);
+}
+
+std::size_t length_after_copy() noexcept
+{
+    char dst[8] = {};
+    const char* src = "abc";
+    std::strcpy(dst, src);
+    return std::strlen(dst);
+}

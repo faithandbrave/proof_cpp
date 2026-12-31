@@ -817,17 +817,33 @@ ENTRIES: list[StdEntry] = [
         [("requires", "arg0 ≢ nullptr"), ("counts", "nul")],
         "最初の 0 バイトまでの長さを返す",
     ),
-    # 長さを渡さない形は、NUL 終端までの長さに結果が左右される。終端の位置を
-    # 表せないので、黙って通さずに打ち切る。
+    # strcpy は、コピー元の終端までを書き込む（ISO C 7.26.2.3）。終端の位置が
+    # 分かれば、書き込む範囲も、収まるかどうかも言える。分からなければ範囲が
+    # 記号のままになり、収まることを示せないので反例が出る——黙って通すより
+    # そのほうがよい。重なった領域へのコピーは未定義動作である。
     _entry(
-        r"^_?(?:strcpy|strcat)$|^__str(?:cpy|cat)_chk$",
-        "strcpy など",
+        r"^_?strcpy$|^__strcpy_chk$",
+        "strcpy",
+        [
+            ("requires", "arg0 ≢ nullptr × arg1 ≢ nullptr"),
+            ("requires", "nul arg1 < size arg0"),
+            ("requires", "separated (bytes arg0 (nul arg1 + 1)) (bytes arg1 (nul arg1 + 1))"),
+            ("modifies", "arg0[0 .. nul arg1]"),
+            ("ensures", "nul arg0 ≡ nul arg1"),
+        ],
+        "コピー元の終端までを書き込む。収まらなければ範囲外、重なっていると未定義動作",
+    ),
+    # strcat は、コピー先の終端から先に書き込む。書き込む位置がコピー先の長さに
+    # 寄るので、両方の終端が分かってはじめて範囲が決まる。まだ扱えない。
+    _entry(
+        r"^_?(?:strcat)$|^__strcat_chk$",
+        "strcat など",
         [],
         "",
         "",
         "",
-        "長さを渡さない文字列関数は NUL 終端までの長さに結果が左右され、終端の"
-        "位置を表せないため、まだ扱えない",
+        "strcat はコピー先の終端から先に書き込むため、両方の終端の位置が要る。"
+        "まだ扱えない",
     ),
     _entry(
         r"^free$",

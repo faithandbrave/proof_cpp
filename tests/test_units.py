@@ -499,12 +499,19 @@ class StdlibTest(unittest.TestCase):
         文字列関数だけである。終端の位置を表す仕組みがないので、黙って通すと
         長さについて何でも言えてしまう。
         """
-        for name in ("strcpy", "strcat"):
-            reason = stdlib.unsupported_reason(name)
-            self.assertIsNotNone(reason, name)
-            self.assertIn("NUL", reason)
-        # 長さを渡す形、読むだけの形、長さを返す形は扱える。
-        for name in ("strncpy", "strncat", "strcmp", "strncmp", "strdup", "strlen"):
+        reason = stdlib.unsupported_reason("strcat")
+        self.assertIsNotNone(reason)
+        self.assertIn("終端", reason)
+        # 長さを渡す形、読むだけの形、長さを返す形、終端まで写す形は扱える。
+        for name in (
+            "strncpy",
+            "strncat",
+            "strcmp",
+            "strncmp",
+            "strdup",
+            "strlen",
+            "strcpy",
+        ):
             self.assertIsNone(stdlib.unsupported_reason(name), name)
             self.assertIsNotNone(stdlib.lookup(name), name)
         # C++ 側の多重定義（`_Z6strchrB…`）にも当たること。当たらないと、その
@@ -519,7 +526,7 @@ class StdlibTest(unittest.TestCase):
         ここに書き足すこと。
         """
         names = sorted(e.name for e in stdlib.ENTRIES if e.unsupported)
-        self.assertEqual(names, ["strcpy など"], f"打ち切りが増えている: {names}")
+        self.assertEqual(names, ["strcat など"], f"打ち切りが増えている: {names}")
 
 
 class SpecTest(unittest.TestCase):

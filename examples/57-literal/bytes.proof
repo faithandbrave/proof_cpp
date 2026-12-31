@@ -27,3 +27,19 @@ fn length_after_write () -> size_t {
     throws  { false }
     ensures { result ≡ 3 }
 }
+
+fn copy_fits () {
+    throws { false }
+}
+
+-- 2 バイトの領域に 4 バイト（終端を含む）を写している。反例が出る。
+-- Four bytes, terminator included, copied into two. A counterexample is
+-- expected.
+fn copy_overflows () {
+    throws { false }
+}
+
+fn length_after_copy () -> size_t {
+    throws  { false }
+    ensures { result ≡ 3 }
+}

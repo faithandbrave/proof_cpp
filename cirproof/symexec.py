@@ -1108,6 +1108,9 @@ class Verifier:
 
         範囲の外は元のままだと分かるので、呼び出し元の知識を保てる。
         """
+        # 範囲の中が変わるなら、終端の位置は当てにできない。`store_mem` と同じ
+        # 扱いにしておかないと、書き換えたあとに古い長さが残る。
+        state.counters.pop((place.cell, NUL_INDEX), None)
         if place.is_null or place.cell not in state.data:
             self.reset_storage(state, place)
             return
