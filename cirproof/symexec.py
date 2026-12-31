@@ -491,6 +491,9 @@ class Verifier:
         self.global_cells: dict[str, int] = {}
         # 所有権が追跡の届かない場所へ移った資源。
         self.untracked_resources: set[str] = set()
+        # 宣言を信じて入口で握っていることにした資源。どの種別として
+        # 確保されたかは分からないので、取り違えの検査にはかけない。
+        self._assumed_resources: set[str] = set()
         # スレッドの構築に渡した引数の記憶域。切り離したときに、関数ローカルを
         # 渡していないかを調べる。
         self.thread_args: dict[int, list[Place]] = {}
@@ -1393,6 +1396,7 @@ class Verifier:
         self.cells = {}
         self.global_cells = {}
         self.untracked_resources = set()
+        self._assumed_resources = set()
         self.thread_args = {}
         self.member_cells = {}
         self.member_layout = dict(self._module_member_layout)
@@ -4564,6 +4568,7 @@ class Verifier:
         for kind, family in (("frees", "memory"), ("releases", "lock")):
             for clause in fspec.of_kind(kind):
                 if isinstance(clause.expr, spec_mod.Ref) and clause.expr.name == "owned":
+                    self._assume_owned_resource(state, args, clause, family)
                     continue
                 try:
                     target, place = self._resource_target(
@@ -4578,6 +4583,56 @@ class Verifier:
                     self.cells[place.cell].heap = True
                 elif clause.qualifier == "[再帰]":
                     state.lock_depth[target] = 1
+
+    def _assume_owned_resource(
+        self,
+        state: State,
+        args: list[Value],
+        clause: spec_mod.Clause,
+        family: str,
+    ) -> None:
+        """`frees(owned)` と書いたデストラクタの入口で、握っているものを置く。
+
+        デストラクタを単体で検証するとき、`this` は外から来たオブジェクトなので、
+        メンバが指している資源の出どころは分からない。宣言どおり「このオブジェクト
+        が握っている」ものとして置くと、本体が本当に手放しているかを確かめられる。
+        手放さずに抜ければ、解放忘れとして出る。
+
+        どのメンバが資源なのかは書かれていないので、ポインタのメンバがちょうど
+        1 つのときだけ置く。2 つ以上あると、握っていないものまで手放せと言う
+        ことになる。
+        """
+        if not args or not isinstance(args[0].expr, Place) or args[0].expr.is_null:
+            return
+        this = args[0].expr
+        parent = self.cells.get(this.cell)
+        if parent is None:
+            return
+        record = str(parent.elem_ty)
+        pointers = [
+            name
+            for (owner, name), (_, ptr_text) in sorted(self.member_layout.items())
+            if owner == record
+            and isinstance(self.ty(ptr_text), PtrType)
+            and isinstance(self.ty(ptr_text).pointee, PtrType)
+        ]
+        if len(pointers) != 1:
+            return
+        cell = self.member_cell_for(state, this, pointers[0])
+        if cell is None:
+            return
+        held = state.ptr_data.get(cell, {}).get(0)
+        if held is None or held.is_null:
+            return
+        owner = self.cells.get(held.cell)
+        if owner is None or owner.name in state.held:
+            return
+        state.held[owner.name] = f"{family}{clause.qualifier}"
+        if family == "memory":
+            owner.heap = True
+        state.owns[this.cell] = owner.name
+        self.untracked_resources.discard(owner.name)
+        self._assumed_resources.add(owner.name)
 
     def _note_returned(self, state: State, place: Place) -> None:
         """戻り値として持ち出したものから、呼び出し側へ渡す効果を読み取る。
@@ -4946,7 +5001,11 @@ class Verifier:
             # 呼び出し側から見れば、この関数も解放する関数である。
             self._note_inferred(state, "frees", place, clause.qualifier)
             kind = state.held.get(target)
-            if kind is None and target in self.untracked_resources:
+            if (
+                kind is None
+                and target in self.untracked_resources
+                and target not in self._assumed_resources
+            ):
                 # 追跡の届かない場所から来た記憶域。解放してよいかは分からない。
                 self.gaps.append(
                     f"`{target}` は追跡の届かない場所から来ているため、"
@@ -4962,7 +5021,11 @@ class Verifier:
                     op.header.strip(),
                 )
                 continue
-            if clause.qualifier and kind != f"memory{clause.qualifier}":
+            if (
+                clause.qualifier
+                and kind != f"memory{clause.qualifier}"
+                and target not in self._assumed_resources
+            ):
                 # new[] を delete で、あるいはその逆で解放している。
                 got = kind[len("memory") :] or "[単体]"
                 self.require(

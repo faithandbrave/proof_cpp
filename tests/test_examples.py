@@ -1119,6 +1119,28 @@ CASES = [
         1,
         ["資源の解放忘れ"],
     ),
+    # デストラクタの本体。宣言どおり手放しているかを、本体だけを見て確かめる。
+    (
+        "34-raii/guard.cpp",
+        "c++17",
+        {"only": ["FileGuard::~FileGuard"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "34-raii/guard.cpp",
+        "c++17",
+        {"only": ["LeakyGuard::~LeakyGuard"], "check_all": True},
+        1,
+        ["資源の解放忘れ"],
+    ),
+    (
+        "34-raii/guard.cpp",
+        "c++17",
+        {"only": ["DoubleGuard::~DoubleGuard"], "check_all": True},
+        1,
+        ["二重解放"],
+    ),
     # memcpy の長さが領域に収まること、ヒープの範囲外、終端イテレータの参照外し。
     (
         "18-cmemory/memcpy.cpp",

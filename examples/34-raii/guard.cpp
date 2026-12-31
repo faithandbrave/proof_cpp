@@ -46,3 +46,45 @@ int by_hand(const char* path, int flag)
     std::fclose(f);
     return 0;
 }
+
+// 破棄で手放し忘れている。デストラクタの本体だけを見て分かる。
+// The destructor forgets to release. It shows from the body of the destructor
+// alone.
+struct LeakyGuard {
+    std::FILE* f;
+
+    explicit LeakyGuard(std::FILE* handle) pre(arg1 != nullptr) owns(arg1) : f(handle) {}
+    ~LeakyGuard() frees(owned) {}
+};
+
+// 破棄で 2 回手放している。
+// The destructor releases it twice.
+struct DoubleGuard {
+    std::FILE* f;
+
+    explicit DoubleGuard(std::FILE* handle) pre(arg1 != nullptr) owns(arg1) : f(handle) {}
+    ~DoubleGuard() frees(owned) { std::fclose(f); std::fclose(f); }
+};
+
+// 壊れたガードを使う側。ガードそのものの検証とは別に、ここでも見える。
+// The side that uses the broken guards. It shows here too, apart from the
+// verification of the guards themselves.
+int with_leaky(const char* path)
+{
+    std::FILE* f = std::fopen(path, "r");
+    if (f == nullptr) {
+        return -1;
+    }
+    LeakyGuard guard(f);
+    return 0;
+}
+
+int with_double(const char* path)
+{
+    std::FILE* f = std::fopen(path, "r");
+    if (f == nullptr) {
+        return -1;
+    }
+    DoubleGuard guard(f);
+    return 0;
+}

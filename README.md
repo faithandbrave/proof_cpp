@@ -779,6 +779,45 @@ Assigning a member after construction and then reading it is not a forgotten
 member, so nothing happens. The whole of it is in
 [`examples/45-ctor/`](examples/45-ctor/).
 
+## A destructor releasing what it declared
+
+A destructor that says `frees(owned)` can be established from its body alone.
+When a destructor is verified on its own, `this` is an object that came from
+outside, so where the resource its member points at came from is unknown. Taking
+the declaration at its word — this object is holding it — makes it possible to
+ask whether the body really releases it.
+
+```cpp
+struct FileGuard {
+    std::FILE* f;
+
+    explicit FileGuard(std::FILE* handle) pre(arg1 != nullptr) owns(arg1) : f(handle) {}
+    ~FileGuard() frees(owned) { std::fclose(f); }
+};
+```
+
+```
+── function FileGuard::~FileGuard ──
+  → proved: no undefined behaviour, and the postcondition holds (partial correctness)
+```
+
+A destructor that forgets to release comes out as a leak, and one that releases
+twice as a double release.
+
+```
+  [counterexample] a resource is not released
+         storage acquired is not released before the function returns: *arg0.f
+  [counterexample] double release
+         `*arg0.f` is released without having been acquired (possible double release)
+```
+
+Which member is the resource is not written in the declaration, so the
+assumption is made only where there is exactly one pointer member: with two or
+more it would amount to demanding the release of something never held. What kind
+of acquisition it was — `new`, `malloc` or `fopen` — is not known from the
+declaration either, so a mismatch between acquisition and release is not asked
+here. That is established at the caller, against the place it was acquired.
+
 ## Pointers to functions and to member functions
 
 Even when the target of a call sits in a variable, the target's contract is used
@@ -2017,7 +2056,7 @@ Their comments are written in both Japanese and English.
 
 | Example | Subject | Result |
 |---------|---------|--------|
-| [`guard.cpp`](examples/34-raii/guard.cpp) | A guard holding a file | `owns` and `frees(owned)` prove it is released on every path; closing by hand leaks on the early return |
+| [`guard.cpp`](examples/34-raii/guard.cpp) | A guard holding a file | `owns` and `frees(owned)` prove it is released on every path; closing by hand leaks on the early return. The bodies of the destructors are verified too: the one that forgets leaks, and the one that releases twice is a double release |
 
 ### 37-ghost
 
@@ -2187,7 +2226,7 @@ Not impossible in principle, but outside this design, which symbolically execute
 - A pointer to member function that points at a virtual function (it walks the virtual table from `this` as raw bytes)
 - What is seen when an object is viewed as bytes (the access itself is let through as allowed; the value read is not followed)
 - What happens after a throw (the path is read up to the `throw` and stops there)
-- Destructor bodies (the calls are followed; what is inside is not verified)
+- The body of a destructor that does not declare `frees(owned)` (without that declaration, what it was holding is unknown)
 - `long double` (only `float` and `double`)
 - The inside of a catch clause (the state at the point of the throw is not determined)
 - `contract_assert` (it cannot be expressed as an annotation)
