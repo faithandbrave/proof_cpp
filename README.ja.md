@@ -2372,6 +2372,10 @@ size_t の幅        : 64 bit
 
 - `contract_assert`（Clang がまだ P2900 を実装しておらず、ClangIR に現れないため。同じことは本体に置く `proof_assert` で書ける）
 
+Clang の現状は実測してある。`clang version 24.0.0git`（`d25851a05ef3`）は `-fcontracts` を未知の引数として拒み、`clang/www/cxx_status.html` でも P2900R14 は `No` のままである。
+属性として表せる `pre` / `post` と違い、`contract_assert` は文なので注釈に載せる手がなく、ClangIR に何も現れない。
+検証器の側で書ける作業は無く、同じことは `proof_assert` で書ける。
+
 これに出会うと `[未対応]` または `[未検証]` と表示して、その関数については証明できたと報告しない。
 
 費用と精度を選ぶつまみは、これとは別である。

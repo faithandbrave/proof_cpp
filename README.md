@@ -2001,6 +2001,8 @@ Not impossible in principle, but outside this design, which symbolically execute
 
 - `contract_assert` (Clang does not implement P2900 yet, so it never reaches ClangIR; the same thing is written with `proof_assert` in the body)
 
+Clang's state here was measured: `clang version 24.0.0git` (`d25851a05ef3`) rejects `-fcontracts` as an unknown argument, and `clang/www/cxx_status.html` still marks P2900R14 as `No`. Unlike `pre` and `post`, which an attribute can carry, `contract_assert` is a statement, so there is no annotation to put it on and nothing appears in ClangIR. There is no work to do on the verifier's side; the same thing is written with `proof_assert`.
+
 On encountering this the tool prints `[unsupported]` or `[not verified]` and does not report the function as proved.
 
 The dials between cost and precision are a separate matter. How far a loop is unrolled (`unroll`) and how many pointer parameters are examined for aliasing (`--alias-limit`) both stop by default and report a gap, and both go further when raised. That is a choice about what to pay, not something out of reach.
