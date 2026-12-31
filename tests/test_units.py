@@ -523,6 +523,26 @@ class StdlibTest(unittest.TestCase):
         # 述語でない名前は、これまでどおりの案内になる。
         self.assertNotIn("foo", symexec._STATE_PREDICATES)
 
+    def test_both_ways_of_writing_a_contract_cover_the_same_clauses(self) -> None:
+        """`.proof` に書けるものは、ソース内の注釈にも書けること。
+
+        契約の書き方が 2 つあるので、片方にしか無い節があると、同じことを
+        言うのに書き方で差が出る。実際に 5 つが `.proof` だけ、2 つが注釈だけ
+        になっていた。
+        """
+        import re
+
+        from cirproof import driver
+
+        header = driver.CONTRACT_HEADER.read_text(encoding="utf-8")
+        macros = set(re.findall(r"#\s*define\s+(\w+)\(\.\.\.\)", header))
+        kinds = set(spec_mod._CONTRACT_KINDS)
+        # `requires` と `ensures` は `pre` / `post` が受け持つ。
+        self.assertEqual(sorted(kinds - macros), ["ensures", "requires"])
+        user_kinds = set(spec_mod._CLAUSE_KINDS) - set(spec_mod._LIBRARY_ONLY_KINDS)
+        self.assertEqual(sorted(user_kinds - set(spec_mod._CONTRACT_KINDS.values())), [])
+        self.assertEqual(sorted(set(spec_mod._CONTRACT_KINDS.values()) - set(spec_mod._CLAUSE_KINDS)), [])
+
     def test_the_annotation_form_rejects_a_condition_too(self) -> None:
         """ソース内の注釈でも、同じ間違いが同じように弾かれること。
 

@@ -56,6 +56,14 @@
 #  define throws(...) __attribute__((annotate("throws:" #__VA_ARGS__)))
 #  define may_return_null(...) __attribute__((annotate("may_return_null:" #__VA_ARGS__)))
 #  define blocking(...) __attribute__((annotate("blocking:" #__VA_ARGS__)))
+#  define returns(...) __attribute__((annotate("returns:" #__VA_ARGS__)))
+#  define sets_result(...) __attribute__((annotate("sets_result:" #__VA_ARGS__)))
+#  define clears_result(...) __attribute__((annotate("clears_result:" #__VA_ARGS__)))
+#  define copies(...) __attribute__((annotate("copies:" #__VA_ARGS__)))
+#  define swaps(...) __attribute__((annotate("swaps:" #__VA_ARGS__)))
+#  define inserts(...) __attribute__((annotate("inserts:" #__VA_ARGS__)))
+#  define removes(...) __attribute__((annotate("removes:" #__VA_ARGS__)))
+#  define same_range(...) __attribute__((annotate("same_range:" #__VA_ARGS__)))
 #endif
 
 // 共有データを守るロックの指定。変数に付ける。

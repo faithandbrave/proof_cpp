@@ -496,6 +496,9 @@ _NAME_ONLY_KINDS = frozenset(
 )
 
 _CLAUSE_KINDS = (
+    # 返したオブジェクトの状態。ソース内の注釈と同じものを `.proof` にも書ける。
+    "sets_result",
+    "clears_result",
     "requires",
     "ensures",
     "invariant",
@@ -1278,6 +1281,13 @@ _CONTRACT_KINDS = {
     "throws": "throws",
     "may_return_null": "may_return_null",
     "blocking": "blocking",
+    # `.proof` に書けるものはソース内の契約にも書ける、という対応を保つ。
+    # 片方にしか無いと、同じことを言うのに書き方で差が出る。
+    "copies": "copies",
+    "swaps": "swaps",
+    "inserts": "inserts",
+    "removes": "removes",
+    "same_range": "same_range",
 }
 
 
