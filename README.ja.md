@@ -423,6 +423,9 @@ template class Ring<int, 4>;   // メンバ関数がすべて ClangIR に現れ�
 ./verify foo.cpp --instantiate 'twice<short>'     # 関数テンプレート
 ```
 
+実引数まで書くこと。
+`--instantiate twice` のように名前だけを渡しても、どの型で実体化するかが決まらないので実体化できない（そう伝えて止まる）。
+
 **どの実体で検証するかは、証明の意味に効く。**
 `twice` の契約（`ensures result ≡ 2 * v`）は int と long の実体では通るが、`--instantiate 'twice<short>'` を足すと反例が出る。
 `short + short` は `int` へ昇格してから計算され、結果を `short` へ戻すところで切り詰められるためである。

@@ -492,6 +492,23 @@ class StdlibTest(unittest.TestCase):
         self.assertEqual([c.source for c in spec.of_kind("tries_acquire")], ["arg1"])
         self.assertEqual([c.source for c in spec.of_kind("owns")], ["arg1"])
 
+    def test_a_bare_template_name_is_explained(self) -> None:
+        """実引数を書かずにテンプレート名だけを渡したら、そう言うこと。
+
+        関数テンプレートは実引数まで書かないと実体化できない。説明が無いと、
+        内部で試した「クラスとして実体化」の失敗だけが出て、何を直せばよいか
+        分からない。
+        """
+        from cirproof import driver
+
+        with self.assertRaises(SystemExit) as caught:
+            driver.emit_cir_with_instantiations(
+                Path("/dev/null"), ["twice"], "c++23", "/nonexistent-clang", None
+            )
+        message = str(caught.exception)
+        self.assertIn("テンプレート実引数まで書くこと", message)
+        self.assertIn("twice<int>", message)
+
     def test_the_string_functions_are_all_handled(self) -> None:
         """C の文字列関数に、どれも契約が付いていること。
 

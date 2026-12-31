@@ -129,9 +129,21 @@ def emit_cir_with_instantiations(
                 continue
             kind = "クラステンプレート" if as_class else "関数テンプレート"
             return text, kind
+    plain = [name for name in wanted if "<" not in name]
+    hint = ""
+    if plain:
+        # 関数テンプレートは、実引数まで書かないと実体化できない。`twice` では
+        # どの型で実体化するかが決まらない。クラステンプレートも同じ。
+        hint = (
+            "\nテンプレート実引数まで書くこと（`"
+            + "`、`".join(f"{name}<int>" for name in plain)
+            + "` のように）。引数を書かずに名前だけを渡すと、どの型で実体化する"
+            "かが決まらない。"
+        )
     raise SystemExit(
         "名指しされたテンプレートを実体化できなかった: "
         + "、".join(wanted)
+        + hint
         + "\n"
         + "\n".join(errors)
     )

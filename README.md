@@ -356,6 +356,8 @@ To leave the source alone, name it with `--instantiate`: the verifier assembles 
 ./verify foo.cpp --instantiate 'twice<short>'     # a function template
 ```
 
+The arguments have to be written out. `--instantiate twice`, a bare name, does not fix which type to instantiate at, so nothing can be instantiated; the tool says so and stops.
+
 **Which instantiation is verified bears on what the proof means.** The contract of `twice` (`ensures result ≡ 2 * v`) goes through at int and at long, but adding `--instantiate 'twice<short>'` produces a counterexample: `short + short` is promoted to `int` before the addition, and converting the result back to `short` truncates it. A contract can hold for every instantiation in use and break the moment the template is instantiated at another type.
 
 The whole of it is in [`examples/36-template/`](examples/36-template/).
