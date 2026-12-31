@@ -1371,6 +1371,18 @@ ENTRIES: list[StdEntry] = [
         "その型が活性かどうかを返す",
         fill=_alternative_index,
     ),
+    # 組のコピー構築。構造化束縛は、組を一時オブジェクトへ写してから `get` を
+    # 呼ぶので、ここを結ばないと要素が元の組と切れる。構築なので、代入と違って
+    # 古い状態と矛盾する心配がなく、等式で結んでよい。
+    _entry(
+        rf"^_ZN{_NS}\d*4pairI.*C[12]{_TAG}.*ERN",
+        "std::pair のコピー構築",
+        [
+            ("ensures", "arg0.first ≡ arg1.first"),
+            ("ensures", "arg0.second ≡ arg1.second"),
+        ],
+        "要素をそのまま写す",
+    ),
     # 組の要素を取り出す。構造化束縛 (`auto [a, b] = p;`) はこれを通る。
     # 結ばないと、取り出した値が呼び出し側で元のメンバと切れる。
     _entry(

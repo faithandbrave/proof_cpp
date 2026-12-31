@@ -7,8 +7,17 @@ fn sum_of (p : const pair&) -> int {
     throws   { false }
 }
 
--- 値で受け取ると書けないので、反例が出る。
--- Taken by value it cannot be written, so a counterexample comes out.
+-- 値で受け取っても、要素の範囲を書けば証明できる。
+-- Taken by value, the range of the elements can still be written.
 fn sum_by_value (p : pair) -> int {
+    requires { -1000 ≤ p.first × p.first ≤ 1000 }
+    requires { -1000 ≤ p.second × p.second ≤ 1000 }
+    ensures  { result ≡ p.first + p.second }
+    throws   { false }
+}
+
+-- 範囲を書かなければ、桁あふれが反例になる。
+-- Without the range, the overflow is a counterexample.
+fn sum_unbounded (p : const pair&) -> int {
     throws { false }
 }

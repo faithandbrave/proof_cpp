@@ -339,6 +339,13 @@ CASES = [
         "63-binding/pair.cpp",
         "c++23",
         {"only": ["sum_by_value"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "63-binding/pair.cpp",
+        "c++23",
+        {"only": ["sum_unbounded"]},
         1,
         ["符号付き整数のオーバーフロー"],
     ),

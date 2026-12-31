@@ -30,10 +30,23 @@ int sum_of(const std::pair<int, int>& p)
     return a + b;
 }
 
-// 値で受け取る。範囲を書けないので、桁あふれが反例になる。
-// Taken by value: the range cannot be written, so the overflow is a
-// counterexample.
+// 値で受け取っても書ける。構造化束縛は組を一時オブジェクトへ写してから `get`
+// を呼ぶので、組のコピー構築も結んである。構築なので、代入と違って古い状態と
+// 矛盾する心配がなく、等式で結んでよい。
+// Taken by value it can be written too. A structured binding copies the pair
+// into a temporary before calling `get`, so that copy construction is tied as
+// well; being construction rather than assignment, there is no old state to
+// contradict and an equation is safe.
 int sum_by_value(std::pair<int, int> p)
+{
+    auto [a, b] = p;
+    return a + b;
+}
+
+
+// 範囲を書かなければ、桁あふれが反例になる。
+// Without the range, the overflow is a counterexample.
+int sum_unbounded(const std::pair<int, int>& p)
 {
     auto [a, b] = p;
     return a + b;
