@@ -492,6 +492,25 @@ class StdlibTest(unittest.TestCase):
         self.assertEqual([c.source for c in spec.of_kind("tries_acquire")], ["arg1"])
         self.assertEqual([c.source for c in spec.of_kind("owns")], ["arg1"])
 
+    def test_ascii_spellings_of_the_connectives(self) -> None:
+        """記号が打てない環境でも書けること。
+
+        `/\\` と `\\/` を入れていないと、`\\` がラムダとして読まれ、
+        λ の話になって何が悪いのか分からない。
+        """
+        parsed = spec_mod.parse_spec_file(
+            "fn f (a : int, b : int) -> int {\n"
+            "    requires { a >= 0 /\\ b >= 0 }\n"
+            "    ensures  { result >= 0 \\/ result < 0 }\n"
+            "}\n"
+        )
+        sources = [c.source for c in parsed[0].clauses]
+        self.assertTrue(any("×" in text for text in sources), sources)
+        self.assertTrue(any("∨" in text for text in sources), sources)
+        # 単体の `\\` はこれまでどおりラムダとして読む。
+        tokens = spec_mod.tokenize("\\ x")
+        self.assertEqual(tokens[0].text, "λ")
+
     def test_a_bare_predicate_name_says_what_to_write(self) -> None:
         """述語の名前だけ書いたとき、対象を並べて書くよう案内すること。
 

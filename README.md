@@ -1290,8 +1290,8 @@ Both the AnTT spelling and an ASCII spelling are accepted; ASCII is easier to ty
 | `≡` | `==` | equal |
 | `≢` | `!=` | not equal |
 | `≤` | `<=` | at most (`≥` is `>=`) |
-| `×` | `&&` | and (`∧` also works) |
-| `∨` | `\|\|` | or |
+| `×` | `&&` | and (`∧` and `/\` also work) |
+| `∨` | `\|\|` | or (`\/` also works) |
 | `¬` | `!` | not |
 | `→` | `->` | implies |
 | `λ x. e` | `\x. e` | function |
