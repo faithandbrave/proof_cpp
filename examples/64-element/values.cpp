@@ -19,6 +19,7 @@
 //
 //   .venv/bin/python -m cirproof examples/64-element/values.cpp --std c++23
 #include <algorithm>
+#include <string>
 #include <vector>
 
 void mutate(std::vector<int>& v);
@@ -113,4 +114,19 @@ int assigned(std::vector<int>& v)
 {
     v.assign(3, 7);
     return v[0] + v[1];
+}
+
+// 文字列の文字も同じように指せる。`pos == size()` のときだけは終端の NUL を
+// 指すと規格が定めている（[string.access]/2）ので、場合を分けて結んである。
+// The characters of a string are named the same way. Only at `pos == size()`
+// does the standard have it name the terminating null ([string.access]/2), so
+// the two cases are tied apart.
+char string_end(const std::string& s)
+{
+    return s[s.size()];
+}
+
+int string_chars(const std::string& s)
+{
+    return s[0] + s[1];
 }

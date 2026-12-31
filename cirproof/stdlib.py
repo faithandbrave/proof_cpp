@@ -1187,7 +1187,14 @@ ENTRIES: list[StdEntry] = [
     _entry(
         rf"^_ZN{_CV}{_NS}\d*basic_stringI.*Eix",
         "std::basic_string::operator[]",
-        [("requires", "arg1 ≤ size this"), ("derives", "this")],
+        [
+            ("requires", "arg1 ≤ size this"),
+            ("derives", "this"),
+            # 範囲の中なら、その添字の文字。`pos == size()` のときは終端の
+            # NUL を指す（[string.access]/2）ので、場合を分けて書く。
+            ("ensures", "arg1 < size this → *result ≡ elem this arg1"),
+            ("ensures", "arg1 ≡ size this → *result ≡ 0"),
+        ],
         "pos == size() のときは charT() への参照を返す。それを越えると未定義動作",
     ),
     # `front` と `back` は添字が決まっているので、要素の値とも結べる。ひとつの

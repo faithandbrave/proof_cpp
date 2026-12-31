@@ -338,6 +338,8 @@ CASES = [
                 "one_element",
                 "push_then_back",
                 "assigned",
+                "string_end",
+                "string_chars",
             ]
         },
         0,

@@ -74,3 +74,18 @@ fn assigned (v : vector&) -> int {
     ensures { result ≡ 14 }
     throws  { false }
 }
+
+-- 終端は NUL である。
+-- The end names the terminating null.
+fn string_end (s : const string&) -> char {
+    ensures { result ≡ 0 }
+    throws  { false }
+}
+
+-- 文字を縛れば、足しても桁あふれしない。
+-- With the characters bounded, adding them does not overflow.
+fn string_chars (s : const string&) -> int {
+    requires { 2 ≤ size s }
+    requires { ∀ j. 0 ≤ j × j < size s → 0 ≤ elem s j × elem s j ≤ 127 }
+    throws   { false }
+}
