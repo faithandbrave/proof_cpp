@@ -285,6 +285,7 @@ CASES = [
                 "length_of_literal",
                 "copy_fits",
                 "length_after_copy",
+                "cat_fits",
             ]
         },
         0,
@@ -303,6 +304,13 @@ CASES = [
         "57-literal/bytes.cpp",
         "c++23",
         {"only": ["copy_overflows"]},
+        1,
+        ["呼び出し先の事前条件"],
+    ),
+    (
+        "57-literal/bytes.cpp",
+        "c++23",
+        {"only": ["cat_overflows"]},
         1,
         ["呼び出し先の事前条件"],
     ),

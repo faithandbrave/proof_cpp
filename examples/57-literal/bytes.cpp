@@ -81,3 +81,22 @@ std::size_t length_after_copy() noexcept
     std::strcpy(dst, src);
     return std::strlen(dst);
 }
+
+// `strcat` はコピー先の終端から先に書き込む（ISO C 7.26.3.1）。両方の終端の
+// 位置が分かるので、書き込む範囲も、収まるかどうかも言える。
+// `strcat` writes from the destination's terminator onwards. With both
+// terminators known, the range written and whether it fits can be stated.
+void cat_fits() noexcept
+{
+    char dst[8] = "ab";
+    std::strcat(dst, "cd");
+}
+
+// "ab" に "cd" を足すと終端まで 5 バイト要る。4 バイトでは収まらない。
+// Appending "cd" to "ab" needs five bytes including the terminator; four is not
+// enough.
+void cat_overflows() noexcept
+{
+    char dst[4] = "ab";
+    std::strcat(dst, "cd");
+}

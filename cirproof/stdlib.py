@@ -833,17 +833,19 @@ ENTRIES: list[StdEntry] = [
         ],
         "コピー元の終端までを書き込む。収まらなければ範囲外、重なっていると未定義動作",
     ),
-    # strcat は、コピー先の終端から先に書き込む。書き込む位置がコピー先の長さに
-    # 寄るので、両方の終端が分かってはじめて範囲が決まる。まだ扱えない。
+    # strcat は、コピー先の終端から先に書き込む（ISO C 7.26.3.1）。両方の終端の
+    # 位置が分かれば、書き込む範囲も、収まるかどうかも言える。写し終えたあとの
+    # 終端は、元の終端にコピー元の長さを足した位置になる。
     _entry(
-        r"^_?(?:strcat)$|^__strcat_chk$",
-        "strcat など",
-        [],
-        "",
-        "",
-        "",
-        "strcat はコピー先の終端から先に書き込むため、両方の終端の位置が要る。"
-        "まだ扱えない",
+        r"^_?strcat$|^__strcat_chk$",
+        "strcat",
+        [
+            ("requires", "arg0 ≢ nullptr × arg1 ≢ nullptr"),
+            ("requires", "nul arg0 + nul arg1 < size arg0"),
+            ("modifies", "arg0[nul arg0 .. nul arg0 + nul arg1]"),
+            ("ensures", "nul arg0 ≡ old (nul arg0) + nul arg1"),
+        ],
+        "コピー先の終端から先に書き込む。収まらなければ範囲外",
     ),
     _entry(
         r"^free$",

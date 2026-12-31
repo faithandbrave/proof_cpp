@@ -492,17 +492,12 @@ class StdlibTest(unittest.TestCase):
         self.assertEqual([c.source for c in spec.of_kind("tries_acquire")], ["arg1"])
         self.assertEqual([c.source for c in spec.of_kind("owns")], ["arg1"])
 
-    def test_unsupported_is_still_refused_where_it_must_be(self) -> None:
-        """まだ扱えないものは、黙って通さずに打ち切ること。
+    def test_the_string_functions_are_all_handled(self) -> None:
+        """C の文字列関数に、どれも契約が付いていること。
 
-        いまここに残っているのは、NUL 終端までの長さに結果が左右される C の
-        文字列関数だけである。終端の位置を表す仕組みがないので、黙って通すと
-        長さについて何でも言えてしまう。
+        以前は一括で打ち切っていた。終端の位置を記憶域ごとに持たせたので、
+        長さを渡さないものまで扱える。
         """
-        reason = stdlib.unsupported_reason("strcat")
-        self.assertIsNotNone(reason)
-        self.assertIn("終端", reason)
-        # 長さを渡す形、読むだけの形、長さを返す形、終端まで写す形は扱える。
         for name in (
             "strncpy",
             "strncat",
@@ -511,6 +506,7 @@ class StdlibTest(unittest.TestCase):
             "strdup",
             "strlen",
             "strcpy",
+            "strcat",
         ):
             self.assertIsNone(stdlib.unsupported_reason(name), name)
             self.assertIsNotNone(stdlib.lookup(name), name)
@@ -519,14 +515,14 @@ class StdlibTest(unittest.TestCase):
         wrapper = "_Z6strchrB11n240000qe23Ua9enable_ifILb1EEPKci"
         self.assertIsNotNone(stdlib.lookup(wrapper))
 
-    def test_what_is_left_unsupported_is_only_the_string_functions(self) -> None:
-        """打ち切っている項目が増えていないこと。
+    def test_nothing_is_left_unsupported(self) -> None:
+        """契約表に、打ち切っている項目が無いこと。
 
-        扱えるようにしたものを数え戻さないための見張り。増やすなら、その理由を
-        ここに書き足すこと。
+        扱えるようにしたものを数え戻さないための見張り。打ち切りを足すときは、
+        なぜ黙って通せないのかをここに書き足すこと。
         """
         names = sorted(e.name for e in stdlib.ENTRIES if e.unsupported)
-        self.assertEqual(names, ["strcat など"], f"打ち切りが増えている: {names}")
+        self.assertEqual(names, [], f"打ち切りが増えている: {names}")
 
 
 class SpecTest(unittest.TestCase):

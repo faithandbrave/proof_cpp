@@ -43,3 +43,13 @@ fn length_after_copy () -> size_t {
     throws  { false }
     ensures { result ≡ 3 }
 }
+
+fn cat_fits () {
+    throws { false }
+}
+
+-- 4 バイトの領域に 5 バイト（終端を含む）を置こうとしている。反例が出る。
+-- Five bytes, terminator included, into four. A counterexample is expected.
+fn cat_overflows () {
+    throws { false }
+}
