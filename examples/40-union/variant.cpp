@@ -58,3 +58,18 @@ int integer_of(int v)
     }
     return 0;
 }
+
+// 契約の無い関数を通したあとは、どのメンバが活性か分からなくなる。黙って通すと
+// 別のメンバを書かれていても気づけないので、確かめていないことを未検証として
+// 出す。
+// After a call with no contract, which member is active is no longer known.
+// Letting it through quietly would miss the callee having written another
+// member, so the fact that it was not established is reported as a gap.
+void opaque(Value* v);
+
+int after_opaque(Value* v)
+{
+    v->i = 1;
+    opaque(v);
+    return v->i;
+}

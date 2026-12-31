@@ -1925,6 +1925,8 @@ The following are assumptions, not things that are proved.
 | Pointers held in a member | Taken to point at valid storage. A pointer parameter is also examined for null, but there is as yet no way to state a type invariant over a member |
 | That a function without a contract initialised what it was given | An object handed to such a call is taken to have been initialised by it. This is the choice that keeps the out-parameter idiom (`fill(&p)`) from being held at fault, and it misses the case where nothing was in fact initialised. An object that was not handed over stays uninitialised, and that is caught |
 
+What is dropped after a call with no contract is not only the contents of storage. The element count, the state of an object, which keys an associative container holds, which member of a union is active, where a pointer to member function points -- everything the callee may have touched is dropped. For a union the dropping is reported as a gap, since letting it through quietly would miss the callee having written another member.
+
 ### What needs a different model
 
 Not impossible in principle, but outside this design, which symbolically executes one path of one function at a time.

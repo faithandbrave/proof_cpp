@@ -228,6 +228,11 @@ RESOURCE_LABELS = {
 }
 
 
+# 共用体の、どのメンバが活性か分からないという印。「まだ何も書かれて
+# いない」（印が無い）とは区別する。
+_UNION_UNKNOWN = -1
+
+
 def _zero_offset() -> z3.ExprRef:
     return z3.BitVecVal(0, 64)
 
@@ -1017,6 +1022,12 @@ class Verifier:
             state.ptr_data[place.cell] = {}
         if place.cell in state.fn_data:
             state.fn_data[place.cell] = {}
+        # 定数の集成体（メンバ関数ポインタ）も、書き換えられたかもしれない。
+        state.const_record.pop(place.cell, None)
+        # 共用体は、どのメンバが活性かが分からなくなる。消すと「まだ何も書かれて
+        # いない」と区別できないので、分からないという印を置く。
+        if place.cell in state.union_active:
+            state.union_active[place.cell] = _UNION_UNKNOWN
         state.init[place.cell] = z3.K(IDX, z3.BoolVal(True))
         state.touched.add(place.cell)
 
@@ -2678,6 +2689,15 @@ class Verifier:
             return
         parent, index, name = info.union_member
         active = state.union_active.get(parent)
+        if active == _UNION_UNKNOWN:
+            # 契約の無い関数を通したあとなど、活性が分からなくなっている。
+            # 黙って通すと、別のメンバを書かれていても気づけない。
+            self.gaps.append(
+                f"`{self.cells[parent].name}` は、どのメンバが活性か分からなく"
+                f"なっている。`{name}` の読み出しが活性なメンバかどうかを"
+                "確かめていない"
+            )
+            return
         if active is None or active == index:
             return
         other = next(
