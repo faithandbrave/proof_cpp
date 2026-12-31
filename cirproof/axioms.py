@@ -174,6 +174,17 @@ LANGUAGE_AXIOMS: tuple[Axiom, ...] = (
         ("float-cast",),
     ),
     Axiom(
+        "alignment",
+        "[basic.align]/1",
+        "オブジェクトの型には配置の境界があり、その境界に乗っていない番地を"
+        "その型のオブジェクトとして読み書きすると、動作は未定義である。"
+        "1 バイトとして読み書きするぶんには、どの位置でもよい。",
+        "An object type carries an alignment requirement; reading or writing"
+        " through an address not meeting it, as an object of that type, has"
+        " undefined behaviour. Accessing it a byte at a time is fine anywhere.",
+        ("alignment",),
+    ),
+    Axiom(
         "enum-range",
         "[expr.static.cast]/10",
         "下敷きの型を指定しない列挙の、値の範囲（[dcl.enum]/8）の外にある値を"

@@ -411,11 +411,14 @@ def tokenize(text: str) -> list[Token]:
 # --- 構文解析 --------------------------------------------------------------
 
 # 優先順位の低いものから並べる。`→` だけ右結合。
+# 比較の演算子。連鎖した比較（`0 ≤ k ≤ 1`）をまとめて扱うために名前を付ける。
+_COMPARISONS = ("≡", "≢", "≤", "<", "≥", ">")
+
 _BINARY_LEVELS: list[tuple[str, ...]] = [
     ("→",),
     ("∨",),
     ("×",),
-    ("≡", "≢", "≤", "<", "≥", ">"),
+    _COMPARISONS,
     ("<<", ">>"),
     ("+", "-"),
     ("*", "/", "%"),
@@ -957,7 +960,15 @@ class Parser:
         while self.current.kind == "op" and self.current.text in ops:
             op = self.current.text
             self.pos += 1
-            node = Binary(op, node, self.parse_binary(level + 1))
+            rhs = self.parse_binary(level + 1)
+            if ops is _COMPARISONS and isinstance(node, Binary) and node.op in ops:
+                # 連鎖した比較は、数学と同じ意味に読む。`0 ≤ k ≤ 1` は
+                # `(0 ≤ k) ≤ 1`（真偽値と数の比較）ではなく
+                # `0 ≤ k × k ≤ 1` である。真偽値と数を比べる式として読むと、
+                # 常に成り立つ条件になってしまい、書いた契約が黙って空振りする。
+                node = Binary("×", node, Binary(op, node.rhs, rhs))
+            else:
+                node = Binary(op, node, rhs)
         return node
 
     def parse_unary(self) -> Expr:

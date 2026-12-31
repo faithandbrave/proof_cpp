@@ -20,6 +20,7 @@ from urllib.parse import unquote
 import z3
 
 from cirproof import astinfo, certificate, dependent, stdlib, symexec
+from cirproof import spec as spec_mod
 from cirproof.cirtypes import ArrayType, BoolType, IntType, PtrType, parse_type
 from cirproof.driver import _unknown_hint, format_model
 from cirproof.parse import (
@@ -1207,6 +1208,27 @@ class KeyMembershipTest(unittest.TestCase):
             set(),
             f"代入で移していない旗がある: {sorted(missing)}",
         )
+
+    def test_a_chained_comparison_reads_as_mathematics_does(self) -> None:
+        """`0 ≤ k ≤ 1` が、数学と同じ意味に読まれること。
+
+        `(0 ≤ k) ≤ 1` と読むと、真偽値と数の比較になって常に成り立つ。
+        `ensures { 0 ≤ result ≤ 10 }` が黙って空振りしていた（1000000 を返す
+        関数で証明できてしまった）。
+        """
+        node = spec_mod.Parser(spec_mod.tokenize("0 ≤ k ≤ 1")).parse_expr()
+        self.assertIsInstance(node, spec_mod.Binary)
+        self.assertEqual(node.op, "×")
+        self.assertEqual(
+            (node.lhs.op, node.rhs.op), ("≤", "≤"), "2 つの比較の論理積になること"
+        )
+        self.assertEqual(node.lhs.rhs, node.rhs.lhs, "真ん中の項が両側に現れること")
+        # 単独の比較と、`×` で分けて書いた形は、いままでどおり。
+        plain = spec_mod.Parser(spec_mod.tokenize("a ≡ b")).parse_expr()
+        self.assertEqual(plain.op, "≡")
+        split = spec_mod.Parser(spec_mod.tokenize("-5 ≤ x × x ≤ 5")).parse_expr()
+        self.assertEqual(split.op, "×")
+        self.assertEqual((split.lhs.op, split.rhs.op), ("≤", "≤"))
 
     def test_the_range_of_an_enumeration_follows_the_enumerators(self) -> None:
         """列挙の値の範囲が、[dcl.enum]/8 のとおりに出ること。

@@ -36,3 +36,17 @@ fn byte_at (v : unsigned int, k : int) -> unsigned char {
 
 fn past_the_end (v : unsigned int) -> unsigned char {
 }
+
+-- 境界に乗っていない位置を int として読んでいる。反例が出る。
+-- Read as an int at a position off the boundary. A counterexample is expected.
+fn shifted_by_one (a : int*) -> int {
+    requires { a ≢ nullptr }
+    throws   { false }
+}
+
+-- 4 バイト進めれば境界に乗る。
+-- Four bytes along, it is on the boundary.
+fn shifted_by_four (a : int*) -> int {
+    requires { a ≢ nullptr }
+    throws   { false }
+}

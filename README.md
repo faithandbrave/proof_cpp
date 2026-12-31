@@ -1105,6 +1105,7 @@ Standard library functions carry no annotations. Their bodies are not part of wh
 | `std::shared_mutex::lock_shared` / `unlock_shared` | A read lock, taken and released |
 | `std::mutex::try_lock` / `std::unique_lock::release` | Whether the lock was taken is decided by the return value, and release drops ownership without unlocking, so verification stops there |
 | `at` / `operator[]` / `find` on `std::map` and `unordered_map` | at throws out_of_range when the element is absent, which is defined behaviour; operator[] inserts; find returns end() when nothing matches |
+| Alignment | When a pointer reinterpreted as `char*` and advanced lands off the element boundary, reading or writing there as the original type is refuted ([basic.align]/1). Reading it a byte at a time is fine anywhere |
 | An unsigned integer wrapping around | The wrap is defined as a modulo of a power of two ([basic.fundamental]/2), so it is not reported by itself. A `v.size() - i` is caught only once a postcondition such as `ensures { result ≤ size v }` is written down |
 | The front of a sequence that may be empty | The iterator `begin()` returns is the end exactly when the sequence is empty, so dereferencing it without guarding on `empty()` or `size()` is refuted. After a `push_back` the sequence is not empty, so an iterator taken again can be dereferenced as it is |
 | A search algorithm | The iterator `find`, `find_if`, `lower_bound`, `search`, `partition_point` and the like return is left with it unknown whether it is the end: dereferencing it without comparing with the end is refuted, and guarding with `it != v.end()` proves. `min_element` and `max_element` are left out, since they return the end when the range is empty rather than when a search failed |
@@ -1282,6 +1283,8 @@ Both the AnTT spelling and an ASCII spelling are accepted; ASCII is easier to ty
 | `λ x. e` | `\x. e` | function |
 
 AnTT has no `≥` or `>`; the idiom is to write `b ≤ a`. This verifier accepts both, but the examples follow AnTT and write `0 < whole`.
+
+Comparisons chain as they do in mathematics. `0 ≤ k ≤ 1` means the same as `0 ≤ k × k ≤ 1`, and expands to that form with the middle term on both sides. Reading it instead as `(0 ≤ k) ≤ 1` -- a boolean compared with a number -- makes it a condition that always holds, and the contract written down then quietly says nothing. It was read that way at first, and `ensures { 0 ≤ result ≤ 10 }` was proved for a function returning 1000000. It now reads as a chain, pinned by a unit test.
 
 Functions are applied by juxtaposition: `abs x`, `max a b`, `cond (0 < x) (r ≡ x) (r ≡ 0)`. Available are `abs` / `min` / `max` / `cond`, along with `let x = e in f` and `if c then a else b`.
 

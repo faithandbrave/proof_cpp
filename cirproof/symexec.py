@@ -127,6 +127,11 @@ class Place:
     # 平らにした記憶域の端まで進めても、内側の配列の外へ出た時点で未定義動作
     # になる（[expr.add]/4）。どの行の中にいるのかを覚えておく。
     extent: tuple[int, int] | None = None
+    # オフセット 1 歩が何バイトか。None はこの記憶域の要素ひとつ分という意味。
+    # `char*` に読み替えてから進めた場合は 1 になり、要素の境界に乗っていない
+    # 位置を指せる。そこを要素の型として読み書きすると、配置の境界が合わず
+    # 未定義動作になる（[basic.align]/1）。
+    unit: int | None = None
 
     @property
     def is_null(self) -> bool:
@@ -2935,6 +2940,8 @@ class Verifier:
         """型を読み替えたアクセスでないか。続行してよければ True。"""
         if place.is_null or place.cell not in self.cells:
             return True
+        if not self._check_alignment(state, place, access, op, what):
+            return False
         declared = self.cells[place.cell].elem_ty
         if self._compatible_access(declared, access):
             return True
@@ -2947,6 +2954,37 @@ class Verifier:
             op.header.strip(),
         )
         return False
+
+    def _check_alignment(
+        self, state: State, place: Place, access: Type | None, op: Op, what: str
+    ) -> bool:
+        """配置の境界に乗ったアクセスか（[basic.align]/1）。続行してよければ True。
+
+        `char*` に読み替えてから進めたポインタは、要素の境界に乗っていない位置を
+        指せる。そこを要素の型として読み書きすると未定義動作になる。1 バイトとして
+        読み書きするぶんには、どの位置でも構わない。
+        """
+        if place.unit is None or access is None:
+            return True
+        try:
+            want = self._element_bytes(access)
+        except (UnsupportedConstruct, AttributeError, TypeError):
+            return True
+        if want <= 1 or want == place.unit:
+            return True
+        step = z3.BitVecVal(place.unit, 64)
+        size = z3.BitVecVal(want, 64)
+        aligned = z3.URem(place.offset * step, size) == z3.BitVecVal(0, 64)
+        self.require(
+            state,
+            aligned,
+            "alignment",
+            f"`{self.cells[place.cell].name}` を {place.unit} バイト刻みで進めた"
+            f"位置から `{access}`（{want} バイトの境界が要る）として{what}"
+            "（[basic.align]/1）",
+            op.header.strip(),
+        )
+        return True
 
     def _polymorphic_record(self, cell: Cell) -> str | None:
         """その記憶域が、仮想関数表を持つクラスのオブジェクトなら、その名前。"""
@@ -4024,13 +4062,40 @@ class Verifier:
             stride = self._elements_in(base.ty.pointee.element)
             if stride != 1:
                 off = off * z3.BitVecVal(stride, 64)
+        unit = self._stride_unit(base, place)
         return base, Place(
             place.cell,
             place.offset + off,
             place.origin,
             place.version,
             place.extent,
+            unit,
         )
+
+    def _stride_unit(self, base: Value, place: Place) -> int | None:
+        """このポインタ演算の 1 歩が何バイトになるかを決める。
+
+        指している型が記憶域の要素と同じ大きさなら、いままでどおり要素ひとつ分
+        として数える。`char*` に読み替えてから進めた場合のように小さいときは、
+        その大きさをバイト数として覚えておく。あとで要素の型として読み書きする
+        ときに、境界に乗っているかを確かめられる。
+        """
+        if place.unit is not None:
+            return place.unit
+        cell = self.cells.get(place.cell)
+        if cell is None or not isinstance(base.ty, PtrType):
+            return None
+        pointee = base.ty.pointee
+        if isinstance(pointee, (ArrayType, OpaqueType)):
+            return None
+        try:
+            pointee_bytes = self._element_bytes(pointee)
+            cell_bytes = self._element_bytes(cell.elem_ty)
+        except (UnsupportedConstruct, AttributeError, TypeError):
+            return None
+        if pointee_bytes < 1 or cell_bytes < 1 or pointee_bytes == cell_bytes:
+            return None
+        return pointee_bytes
 
     def op_cir_ptr_stride(self, op: Op, state: State):
         """ポインタ演算。

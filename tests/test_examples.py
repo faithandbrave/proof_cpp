@@ -1679,10 +1679,18 @@ CASES = [
                 "first_byte",
                 "second_byte",
                 "byte_at",
+                "shifted_by_four",
             ]
         },
         0,
         [],
+    ),
+    (
+        "46-aliasing/punning.cpp",
+        "c++17",
+        {"only": ["shifted_by_one"]},
+        1,
+        ["配置の境界に乗っていないアクセス"],
     ),
     (
         "46-aliasing/punning.cpp",

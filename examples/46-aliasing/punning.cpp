@@ -83,3 +83,24 @@ unsigned char past_the_end(unsigned v)
 {
     return reinterpret_cast<unsigned char*>(&v)[4];
 }
+
+// 配置の境界。
+// Alignment.
+//
+// `char*` に読み替えてから進めると、要素の境界に乗っていない位置を指せる。その
+// 位置を元の型として読むと未定義動作になる（[basic.align]/1）。1 バイトとして
+// 読むぶんにはどの位置でもよい。
+// Reinterpreted as `char*` and advanced, a pointer can land off the element
+// boundary. Reading there as the original type is undefined ([basic.align]/1);
+// reading a byte at a time is fine anywhere.
+int shifted_by_one(int* a) noexcept
+{
+    char* bytes = reinterpret_cast<char*>(a);
+    return *reinterpret_cast<int*>(bytes + 1);
+}
+
+int shifted_by_four(int* a) noexcept
+{
+    char* bytes = reinterpret_cast<char*>(a);
+    return *reinterpret_cast<int*>(bytes + 4);
+}
