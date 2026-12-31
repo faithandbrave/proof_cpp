@@ -1837,7 +1837,9 @@ def run_case(name: str, std: str, options: dict) -> tuple[int, str]:
         source.with_suffix(".proof"),
     )
     buffer = io.StringIO()
-    with contextlib.redirect_stdout(buffer):
+    # 警告は stderr に出る。契約が使われていないことの見張りはそれを見るので、
+    # どちらも同じところへ集める。
+    with contextlib.redirect_stdout(buffer), contextlib.redirect_stderr(buffer):
         code = verify_file(
             source,
             [EXAMPLES / options["spec"]]
@@ -2145,8 +2147,16 @@ def check_dependent_repo() -> int:
 
 def main() -> int:
     failures = 0
+    # 書いた契約が、どの関数にも付かないまま終わっていないか。名前の綴り違いや
+    # 多重定義の取り違えで起きる。検証器は警告を出すが例そのものは通るので、
+    # 見落としやすい（実際に `Box::operator int` で見落とした）。`--only` で
+    # 絞っても、この警告は出ない作りなので、ここで見れば足りる。
+    unused: list[str] = []
     for name, std, options, want_code, want_text in CASES:
         code, output = run_case(name, std, options)
+        for line in output.splitlines():
+            if "この契約は使われていない" in line:
+                unused.append(f"{name}: {line.strip()}")
         problems = []
         if code != want_code:
             problems.append(f"終了コード {code}（期待 {want_code}）")
@@ -2160,6 +2170,14 @@ def main() -> int:
             print(output)
         else:
             print(f"OK  {label}")
+    if unused:
+        print("NG  書いた契約が、どれも使われている")
+        for line in sorted(set(unused))[:5]:
+            print(f"    {line}")
+        failures += 1
+    else:
+        print("OK  書いた契約が、どれも使われている")
+
     extra = check_certificate()
     extra += check_baseline()
     extra += check_emit_llvm()
