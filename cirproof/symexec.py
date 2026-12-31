@@ -69,9 +69,10 @@ def _jump_targets(ops: list[Op]) -> set[str]:
     return found
 
 
-# 同じ型を指すポインタ引数を、何個まで別名の組み合わせとして調べるか。4 個なら
-# 15 通りの分け方になる。
-_ALIAS_LIMIT = 4
+# 同じ型を指すポインタ引数を、何個まで別名の組み合わせとして調べるか。分け方の
+# 数は個数とともに急に増える（4 個で 15 通り、5 個で 52 通り、6 個で 203 通り、
+# 7 個で 877 通り）。実測では 6 個で 4 秒ほど、7 個からは分単位になる。
+_ALIAS_LIMIT = 6
 
 
 def _partitions(items: list[int]) -> list[list[list[int]]]:

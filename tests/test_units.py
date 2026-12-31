@@ -960,8 +960,13 @@ class AliasPartitionTest(unittest.TestCase):
         for blocks in parts:
             self.assertEqual(sorted(i for b in blocks for i in b), [0, 1, 2])
 
-    def test_four_parameters_give_fifteen_ways(self) -> None:
-        self.assertEqual(len(symexec._partitions([0, 1, 2, 3])), 15)
+    def test_the_number_of_ways_matches_the_bell_numbers(self) -> None:
+        # 集合の分割の数（ベル数）。調べる上限を決める根拠になる。
+        for count, ways in ((4, 15), (5, 52), (6, 203)):
+            self.assertEqual(len(symexec._partitions(list(range(count)))), ways)
+
+    def test_the_limit_stops_before_it_runs_into_minutes(self) -> None:
+        self.assertEqual(symexec._ALIAS_LIMIT, 6)
 
 
 def _github_slug(heading: str) -> str:

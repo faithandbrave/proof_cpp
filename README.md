@@ -784,7 +784,7 @@ With three or more parameters, every way of partitioning them into groups that m
          counterexample: a and b are the same
 ```
 
-From five parameters on there are more than fifty-two partitions, and that is where the combinations stop being examined and a gap is reported instead.
+The number of partitions climbs steeply with the count -- 52 for five, 203 for six, 877 for seven -- so from seven on the combinations stop being examined and a gap is reported instead. Six takes about four seconds in practice; seven runs into minutes.
 
 ```
 fn deref_safe (p : int*) -> int {
@@ -1879,7 +1879,7 @@ Not impossible in principle, but outside this design, which symbolically execute
 - The body of a destructor that does not declare `frees(owned)` (without that declaration, what it was holding is unknown)
 - What is held at the point of a throw, as seen from the side that caught it (the catch is verified, but what is held is taken from before the try)
 - `contract_assert` (it cannot be expressed as an annotation)
-- Aliasing combinations among five or more pointer parameters of the same pointee type (up to four are examined)
+- Aliasing combinations among seven or more pointer parameters of the same pointee type (up to six are examined)
 - Pointer arithmetic across the dimensions of a multidimensional array (each dimension's subscript is checked)
 
 On encountering one of these the tool prints `[unsupported]` or `[not verified]` and does not report the function as proved.
