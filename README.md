@@ -2101,7 +2101,7 @@ This verifier and a proof assistant such as Lean sit at opposite ends of the tra
 | Logic | First order: a decidable fragment (bit-vectors, arrays, IEEE 754) plus uninterpreted functions and limited quantifiers | Dependent type theory; higher order and inductive definitions alike |
 | How a proof is made | Verification conditions are generated and handed to an SMT solver; a person writes contracts, and lemmas where needed | A person builds it with tactics; automation assists |
 | Induction | Over an index only, split into a base case and a step for the solver | Over any inductive definition |
-| What the proof leaves behind | SMT-LIB2 per verification condition, plus a manifest; another solver can redo them (`--emit-proof` / `--recheck`) | A proof term, recheckable by a small kernel |
+| What the proof leaves behind | SMT-LIB2 per verification condition, plus a manifest; another solver can redo them (`--emit-proof` / `--recheck`). It carries the hashes of the source and the contracts, how the source was compiled, the versions of the tool and its rules, which checks were relaxed and which functions were never looked at, so what was proved and under what conditions can be read off the artifact | A proof term, recheckable by a small kernel |
 | What rechecking establishes | That the solver's answer was right; not that the query was the right one | That the proof follows the rules of the system |
 | What is verified | The ClangIR the compiler actually emits | A function written in that system, or a model built by hand |
 | What failure looks like | A counterexample, or "unknown" | The proof does not finish; the person stops |
