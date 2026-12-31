@@ -12,7 +12,7 @@ CIR は構造化制御フローを保持しているため、基本ブロック�
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import z3
 
@@ -29,7 +29,15 @@ from .cirtypes import (
     VoidType,
     parse_type,
 )
-from .parse import Func, Module, Op, canonical_name, demangle, strip_template_args
+from .parse import (
+    Func,
+    Module,
+    Op,
+    canonical_name,
+    demangle,
+    special_name,
+    strip_template_args,
+)
 from .target import Environment
 
 
@@ -460,6 +468,14 @@ class Verifier:
         self.entry_ssa: dict[str, str] = {}
         # 値渡しのクラス引数。SSA 名 -> 解決したクラスの型表記。
         self._record_params: dict[str, str] = {}
+        # 仮想関数表。クラス名 -> 行き先の並び。
+        self.vtables = self._collect_vtables()
+        # vptr を読んだ SSA 名 -> その vptr を取った静的な型のクラス名。
+        self._vptr_static: dict[str, str] = {}
+        # 仮想呼び出しとして解決した行き先の SSA 名。基底の契約だけを使う。
+        self._virtual_targets: set[str] = set()
+        # 仮想呼び出しとして扱った行き先。報告に出す。
+        self.virtual_calls: list[str] = []
         self.current_op: Op | None = None
         # オブジェクトごとの vptr の置き場所。
         self._vptr_cells: dict[int, int] = {}
@@ -949,6 +965,31 @@ class Verifier:
             return left, right
         return self._as_int(left), self._as_int(right)
 
+    def _collect_vtables(self) -> dict[str, list[str]]:
+        """仮想関数表を、クラスごとの行き先の並びとして集める。
+
+        Itanium ABI では、表の先頭に「上端までの差」と型情報が入り、そのあとに
+        仮想関数が宣言順に並ぶ。`get_virtual_fn_addr [n]` の n は、その並びの
+        n 番目を指す。型情報の入り口は関数ではないので、ここで落とす。
+
+        多重継承では 1 つのクラスに表が複数できる。その見分けはここでは付けない
+        ので、関数の入り口が並ぶ最初の表だけを使う。行き先が決まらなければ、
+        契約の無い呼び出しとして扱われる（安全側）。
+        """
+        out: dict[str, list[str]] = {}
+        for name, info in self.module.globals.items():
+            special = special_name(name)
+            if special is None or special[0] != "vtable for":
+                continue
+            entries = [
+                symbol
+                for symbol in re.findall(r"global_view<@([\w.$]+)>", info.init_text)
+                if special_name(symbol) is None
+            ]
+            if entries:
+                out.setdefault(special[1], entries)
+        return out
+
     def type_spec_for(self, record: str | None) -> spec_mod.TypeSpec | None:
         """クラスの名前から、契約に書いた型の節を引く。
 
@@ -1230,6 +1271,9 @@ class Verifier:
         self.warnings = []
         self.assumed_calls = []
         self.unchecked_calls = []
+        self.virtual_calls = []
+        self._vptr_static = {}
+        self._virtual_targets = set()
         self.stdlib_used = []
         self.loop_count = 0
         self.loops_with_measure = 0
@@ -1591,6 +1635,7 @@ class Verifier:
             obligations=list(self.obligations),
             warnings=list(self.warnings),
             assumed_calls=sorted(set(self.assumed_calls)),
+            virtual_calls=sorted(set(self.virtual_calls)),
             stdlib_used=sorted(set(self.stdlib_used)),
             loop_count=self.loop_count,
             loops_with_measure=self.loops_with_measure,
@@ -1921,6 +1966,21 @@ class Verifier:
             state.pc.append(self._to_bool(cond))
 
     def op_cir_load(self, op: Op, state: State):
+        # vptr と、仮想関数表から引いた行き先は、値として持たずに運んでいる。
+        # 読み出しの形で現れるが、記憶域から読むものではないので素通しする。
+        if op.operands and op.results:
+            carried = self._vptr_static.get(op.operands[0])
+            if carried is not None:
+                self._vptr_static[op.results[0]] = carried
+                state.vals[op.results[0]] = Value(OpaqueType("!cir.vptr"), Opaque())
+                return None
+            held = state.vals.get(op.operands[0])
+            if held is not None and isinstance(held.expr, FunctionRef):
+                state.vals[op.results[0]] = held
+                if op.operands[0] in self._virtual_targets:
+                    self._virtual_targets.add(op.results[0])
+                return None
+
         ptr = self.value_of(state, op.operands[0])
         assert isinstance(ptr.expr, Place), f"ポインタでない値から読み出している: {op.header}"
         place = ptr.expr
@@ -4382,8 +4442,26 @@ class Verifier:
         として場所が要るので、オブジェクトごとに記憶域を1つ用意する。
         """
         base = self.value_of(state, op.operands[0]) if op.operands else None
-        if base is None or not isinstance(base.expr, Place) or base.expr.is_null:
+        if base is None or not isinstance(base.expr, Place):
             raise UnsupportedConstruct(f"読み取れない get_vptr: {op.header.strip()}")
+        if base.expr.is_null or not self.check_access(
+            state, base.expr, op, "仮想呼び出し（vptr の読み出し）"
+        ):
+            # null のオブジェクトに対する仮想呼び出し。未定義動作として報告済み
+            # なので、このパスは場所を持たないまま進める。
+            if base.expr.is_null:
+                self.require(
+                    state,
+                    z3.BoolVal(False),
+                    "null-dereference",
+                    "null のオブジェクトに対して仮想関数を呼んでいる",
+                    op.header.strip(),
+                )
+            if op.results:
+                state.vals[op.results[0]] = Value(
+                    PtrType(OpaqueType("!cir.vptr")), null_place()
+                )
+            return None
         parent = self.cells[base.expr.cell]
         cell = self._vptr_cells.get(base.expr.cell)
         if cell is None:
@@ -4395,14 +4473,54 @@ class Verifier:
             state.vals[op.results[0]] = Value(
                 PtrType(OpaqueType("!cir.vptr")), Place(cell, _zero_offset())
             )
+            # どのクラスの表を見ているか。呼び出しの行き先は「静的な型の表の、
+            # この位置」という形でしか決まらないので、静的な型を運んでおく。
+            m = re.search(r":\s*(!cir\.ptr<[^>]*>)\s*->", op.header)
+            record = None
+            if m is not None:
+                try:
+                    ptr_ty = self.ty(m.group(1))
+                except Exception:
+                    ptr_ty = None
+                if isinstance(ptr_ty, PtrType):
+                    record = self._record_name(str(ptr_ty.pointee))
+            if record is None:
+                record = self._record_name(parent.declared_ty) or self._record_name(
+                    str(parent.elem_ty)
+                )
+            if record is not None:
+                self._vptr_static[op.results[0]] = record
         return None
 
     def op_cir_vtable_get_virtual_fn_addr(self, op: Op, state: State):
-        """仮想関数の実体の番地。どの実装になるかは分からない。"""
-        raise UnsupportedConstruct(
-            "仮想呼び出しの行き先は決められない"
-            "（基底の契約を派生が引き継ぐ扱いは、まだ入れていない）"
+        """仮想関数の実体の番地。
+
+        行き先は静的な型の表から引く。これは「基底の実装を呼ぶ」という意味では
+        ない。動的な型は分からないので、**基底に書かれた契約**だけを使って呼び
+        出しを要約し、派生の実装がその契約を満たすことは別に確かめる（派生の
+        契約が基底の契約を満たすかの検査）。基底の実装の本体は使わない。
+        """
+        m = re.search(
+            r"get_virtual_fn_addr\s+(%[\w.]+)\[(\d+)\]", op.header.strip()
         )
+        if m is None:
+            raise UnsupportedConstruct(
+                f"読み取れない get_virtual_fn_addr: {op.header.strip()}"
+            )
+        record = self._vptr_static.get(m.group(1))
+        entries = self.vtables.get(record or "", [])
+        index = int(m.group(2))
+        if record is None or index >= len(entries):
+            raise UnsupportedConstruct(
+                "仮想呼び出しの行き先が、仮想関数表から引けなかった"
+                f"（クラス {record or '不明'}、{index} 番目）"
+            )
+        symbol = entries[index]
+        if op.results:
+            ty = PtrType(OpaqueType("!cir.func"))
+            state.vals[op.results[0]] = Value(ty, FunctionRef(symbol))
+            self._virtual_targets.add(op.results[0])
+        return None
 
     def op_cir_alloc_exception(self, op: Op, state: State):
         """投げる例外オブジェクトの置き場所。
@@ -4494,6 +4612,7 @@ class Verifier:
         if m is not None:
             symbol = _normalise_symbol(m.group(1))
             operands = op.operands
+            virtual = False
         else:
             # 関数ポインタ経由の呼び出し。行き先を値から引く。
             indirect = re.search(r"cir\.call\s+(%[\w.]+)\(", op.header)
@@ -4504,6 +4623,7 @@ class Verifier:
                 raise UnsupportedConstruct(f"読み取れない呼び出し: {op.header.strip()}")
             symbol = target.expr.symbol
             operands = [name for name in op.operands if name != indirect.group(1)]
+            virtual = indirect.group(1) in self._virtual_targets
 
         # 戻り値の型を呼び出しの型注釈から取る。
         ret_ty: Type | None = None
@@ -4585,6 +4705,18 @@ class Verifier:
                 )
             return None
         callee_spec = self.specs.get(symbol)
+        if virtual and callee_spec is not None:
+            # 仮想呼び出しでは、基底の**書かれた**契約だけを使う。本体から読み
+            # 取った効果は基底の実装のものなので、派生がそれより多くを書き換えて
+            # いれば成り立たない。書かれた契約が無ければ、契約の無い呼び出しと
+            # して扱う（呼び出し先が何を書き換えたか分からない、という扱い）。
+            written = [c for c in callee_spec.clauses if c.origin != "inferred"]
+            if written:
+                callee_spec = replace(callee_spec, clauses=written)
+                self.virtual_calls.append(symbol)
+            else:
+                callee_spec = None
+                self.virtual_calls.append(f"{symbol}（契約なし）")
         callee = self.module.funcs.get(symbol)
         if callee_spec is None:
             # C++ 標準ライブラリは、あらかじめ契約が付いているものとして扱う。
@@ -6129,6 +6261,8 @@ class FunctionResult:
     obligations: list[Obligation]
     warnings: list[str]
     assumed_calls: list[str] = field(default_factory=list)
+    # 仮想呼び出しとして扱った行き先。静的な型の契約だけで要約している。
+    virtual_calls: list[str] = field(default_factory=list)
     unchecked_calls: list[tuple[str, bool]] = field(default_factory=list)
     lock_edges: set[tuple[str, str]] = field(default_factory=set)
     # この関数が取得するロック（宣言の呼び名）。

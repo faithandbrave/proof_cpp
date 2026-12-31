@@ -355,6 +355,101 @@ def demangle(symbol: str) -> str:
     return name or symbol
 
 
+#: 特殊な名前の前置。仮想関数表と型情報は関数ではないが、クラスの名前を
+#: 取り出したいので、同じ読み手で読む。
+_SPECIAL_NAMES = {"TV": "vtable for", "TT": "VTT for", "TI": "typeinfo for", "TS": "typeinfo name for"}
+
+
+def special_name(symbol: str) -> tuple[str, str] | None:
+    """`_ZTV4Base` のような特殊な名前を (種別, クラス名) に読む。
+
+    仮想関数表から、どのクラスのものかを引くために使う。仮想呼び出しの行き先は
+    「静的な型の表の、この位置」という形でしか決まらないので、表とクラスの対応が
+    要る。
+    """
+    if not symbol.startswith("_Z") or len(symbol) < 4:
+        return None
+    tag = symbol[2:4]
+    if tag not in _SPECIAL_NAMES:
+        return None
+    reader = _Demangler(symbol[4:])
+    try:
+        name = reader.name()
+    except _MangleError:
+        return None
+    return (_SPECIAL_NAMES[tag], name) if name else None
+
+
+def collect_vtables(module: Module) -> dict[str, list[str]]:
+    """仮想関数表を、クラスごとの行き先の並びとして集める。
+
+    Itanium ABI の表は「上端までの差」「型情報」に続いて仮想関数が並ぶ。
+    `cir.vtable.get_virtual_fn_addr [n]` の n は、その関数の並びの n 番目を指す。
+    """
+    out: dict[str, list[str]] = {}
+    for name, info in module.globals.items():
+        special = special_name(name)
+        if special is None or special[0] != "vtable for":
+            continue
+        entries = [
+            symbol
+            for symbol in re.findall(r"global_view<@([\w.$]+)>", info.init_text)
+            if special_name(symbol) is None
+        ]
+        if entries:
+            out.setdefault(special[1], entries)
+    return out
+
+
+_RECORD_NAME_RE = re.compile(r'(?:struct|record)<(?:class|struct|union)?\s*"([^"]+)"')
+
+
+def base_classes(module: Module) -> dict[str, str]:
+    """クラスの名前から、その基底クラスの名前を引く。
+
+    CIR のクラス型は、基底を先頭のメンバとして持つ
+    （`!cir.struct<"Derived" {data !rec_Base}>`）。仮想関数表を持つクラスどうしの
+    対応だけを見るので、多重継承や仮想継承は拾わない（拾えなければ、仮想呼び出し
+    は契約の無い呼び出しとして扱われる）。
+    """
+    named: dict[str, str] = {}
+    for alias, text in module.aliases.items():
+        m = _RECORD_NAME_RE.search(text)
+        if m is not None:
+            named[alias] = m.group(1)
+    out: dict[str, str] = {}
+    for alias, text in module.aliases.items():
+        name = named.get(alias)
+        if name is None:
+            continue
+        body = text.split("{", 1)[1] if "{" in text else ""
+        first = body.split(",", 1)[0]
+        m = re.search(r"(!rec_[\w.$-]+)", first)
+        if m is not None and m.group(1) != alias and m.group(1) in named:
+            out[name] = named[m.group(1)]
+    return out
+
+
+def overrides(module: Module) -> dict[str, str]:
+    """上書きしている仮想関数を、派生の記号 -> 基底の記号で返す。
+
+    同じ位置に別の関数が並んでいれば、それが上書きである。表そのものが対応を
+    持っているので、宣言を読み直さずに引ける。
+    """
+    tables = collect_vtables(module)
+    bases = base_classes(module)
+    out: dict[str, str] = {}
+    for derived, base in bases.items():
+        mine = tables.get(derived)
+        theirs = tables.get(base)
+        if not mine or not theirs:
+            continue
+        for index, symbol in enumerate(theirs):
+            if index < len(mine) and mine[index] != symbol:
+                out[mine[index]] = symbol
+    return out
+
+
 _TEMPLATE_ARGS_RE = re.compile(r"<[^<>]*(?:<[^<>]*>[^<>]*)*>")
 
 

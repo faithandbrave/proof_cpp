@@ -7,6 +7,7 @@ C++ ソースを ClangIR まで降ろし、仕様ファイルおよびソース�
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import difflib
 import json
 import math
@@ -33,6 +34,7 @@ from .parse import (
     Op,
     canonical_name,
     demangle,
+    overrides,
     parse_module,
     strip_template_args,
 )
@@ -892,6 +894,62 @@ def verify_file(
             targets.append((func, source_spec))
             specs_by_symbol[symbol] = source_spec
 
+    # 上書きしている仮想関数は、基底に書かれた契約を引き継ぐ。
+    #
+    # 仮想呼び出しは静的な型の契約で要約するので、派生の実装がその契約を満たして
+    # いなければ、その要約は嘘になる。基底の契約を派生の証明義務として課すことで、
+    # 「基底の型を通して呼べば、基底に書いたとおりに振る舞う」ことを保証する
+    # （振る舞いの部分型、いわゆるリスコフの置換原則）。
+    #
+    # 事前条件は基底のものだけを仮定する。派生が自分の事前条件を足して強めること
+    # はできない（基底の型を通して呼ぶ側は、それを知りようがないため）。
+    inherited: list[str] = []
+    narrowed: list[str] = []
+    for derived_sym, base_sym in overrides(module).items():
+        base_spec = specs_by_symbol.get(base_sym)
+        func = module.funcs.get(derived_sym)
+        if base_spec is None or func is None or not func.body:
+            continue
+        written = [c for c in base_spec.clauses if c.origin != "inferred"]
+        if not written:
+            continue
+        own = specs_by_symbol.get(derived_sym)
+        own_clauses = list(own.clauses) if own is not None else []
+        if any(c.kind == "requires" and c.origin != "inferred" for c in own_clauses):
+            narrowed.append(demangle(derived_sym))
+        kept = [
+            c
+            for c in own_clauses
+            if c.kind not in ("requires", "modifies") or c.origin == "inferred"
+        ]
+        merged = spec_mod.FunctionSpec(
+            name=own.name if own is not None else demangle(derived_sym),
+            params=own.params if own is not None else [],
+            return_type=own.return_type if own is not None else None,
+            clauses=[dataclasses.replace(c, origin="base") for c in written] + kept,
+            unroll=own.unroll if own is not None else None,
+            line=own.line if own is not None else 0,
+            is_const=own.is_const if own is not None else False,
+        )
+        specs_by_symbol[derived_sym] = merged
+        targets = [(f, merged if f.symbol == derived_sym else s) for f, s in targets]
+        if derived_sym not in {f.symbol for f, _ in targets}:
+            targets.append((func, merged))
+        inherited.append(f"{demangle(derived_sym)} ← {demangle(base_sym)}")
+
+    if inherited:
+        print(
+            "基底に書かれた契約を引き継いで検証する（派生の実装がその契約を満たす"
+            "ことを確かめる）: " + "、".join(sorted(inherited))
+        )
+        if narrowed:
+            print(
+                "  [注意] 派生に書かれた事前条件は使わない。基底の型を通して呼ぶ側"
+                "には見えないので、事前条件を強めることはできない: "
+                + "、".join(sorted(set(narrowed)))
+            )
+        print()
+
     # 本体を持たない関数（外部宣言）の契約も、呼び出し側の検証に使えるようにする。
     for fspec in file_specs:
         try:
@@ -1726,8 +1784,12 @@ def verify_function(
             "source": "ソース内の契約 (pre/post)",
             "stdlib": "標準ライブラリの既知の契約",
             "inferred": "本体から読み取った効果",
+            "base": "基底クラスに書かれた契約（引き継ぎ）",
         }
-        print("  契約の出どころ: " + "、".join(sorted(where[o] for o in origins)))
+        print(
+            "  契約の出どころ: "
+            + "、".join(sorted(where.get(o, o) for o in origins))
+        )
     else:
         print("  契約なし（未定義動作の検査のみ）")
 
@@ -1811,6 +1873,12 @@ def verify_function(
         )
     if result.assumed_calls:
         print("  契約を使って置き換えた呼び出し: " + "、".join(result.assumed_calls))
+    if result.virtual_calls:
+        print(
+            "  仮想呼び出し（静的な型に書かれた契約だけで要約。派生の実装が"
+            "その契約を満たすことは、派生の契約の側で確かめる）: "
+            + "、".join(demangle(sym) for sym in result.virtual_calls)
+        )
     externals = [demangle(sym) for sym, is_external in result.unchecked_calls if is_external]
     missing = [demangle(sym) for sym, is_external in result.unchecked_calls if not is_external]
     if externals:

@@ -470,6 +470,47 @@ syntax, not meaning. This is not something a compiler option adds; it is another
 language. Rattle and Rust can prove things about generics as generics because
 their languages bind that down.
 
+### Virtual calls, and inheriting the base's contract
+
+Where a virtual call goes is not known until the dynamic type is. For the
+caller it is summarised by **the contract written on the static type alone**.
+
+```cpp
+int double_area(Shape* s)
+{
+    return s->area() * 2;   // the contract of Shape::area bounds the product
+}
+```
+
+So that this summary cannot be a lie, every overriding implementation carries
+the base's contract as an obligation.
+
+```
+Verified against the contract inherited from the base: Broken::area ← Shape::area, Square::area ← Shape::area
+── function Square::area ──
+  → proved
+── function Broken::area ──
+  contract from: the contract written on the base class (inherited)
+  [counterexample] postcondition `0 ≤ result × result ≤ 10000`
+```
+
+The two together give the guarantee that calling through the base type behaves
+as the base says -- behavioural subtyping, the Liskov substitution principle.
+The target is read from the vtable: the ABI decides what sits in which slot, so
+a different function in the same slot of `Derived`'s table is an override.
+
+**Only the base's precondition is assumed.** An override cannot strengthen it,
+because a caller holding the base type cannot see the stronger condition; a
+`requires` written on the override is left unused and reported as a note.
+
+The **body** of the base implementation is never used, and neither are the
+effects read from it (that it writes nothing, say): those belong to the base's
+implementation, and an override that writes more would break them. If the base
+carries no written contract at all, the call is treated as a call without a
+contract -- the conservative reading, in which what the callee wrote is unknown.
+
+The whole of it is in [`examples/42-virtual/`](examples/42-virtual/).
+
 ## Verification across function boundaries
 
 Function calls are not inlined; they are replaced by the callee's contract.
@@ -1793,6 +1834,12 @@ Their comments are written in both Japanese and English.
 |---------|---------|--------|
 | [`generic.cpp`](examples/36-template/generic.cpp) | A function template and a class template | One contract for `twice` covers the int and the long instantiation. An explicit instantiation verifies the whole API of `Ring<int, 4>`. Pushing without checking goes out of range on the fifth one |
 
+### 42-virtual
+
+| Example | Subject | Result |
+|---------|---------|--------|
+| [`shape.cpp`](examples/42-virtual/shape.cpp) | Inheriting the base's contract | The caller proves the range of the result from the base's contract alone. The override that keeps the contract goes through; the one returning a negative area is refuted by the postcondition |
+
 ### 41-nonempty
 
 | Example | Subject | Result |
@@ -1916,7 +1963,6 @@ Not impossible in principle, but outside this design, which symbolically execute
 
 ### What is merely unimplemented
 
-- The target of a virtual call (a derived class inheriting a base's contract; constructors and destructors do go through)
 - `goto` and unstructured control flow (`cir.br`)
 - A function pointer stored in a variable, and a pointer to member function
 - A write through a type read as another (`reinterpret_cast` and then a store)
@@ -2023,8 +2069,8 @@ sets these out in three groups.
 - **Needs a different model** (memory ordering, thread interleaving, priority
   inversion, a template as opposed to an instantiation). Outside this design,
   but a different design reaches them
-- **Merely unimplemented** (the target of a virtual call, `goto`, pointers to
-  member functions). Work puts them in
+- **Merely unimplemented** (`goto`, pointers to member functions, a virtual
+  call under multiple inheritance). Work puts them in
 
 The limit of expressive power belongs to the second group. Widening what can be
 quantified over means leaving this decidable fragment, and at that moment the

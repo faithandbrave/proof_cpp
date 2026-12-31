@@ -23,9 +23,13 @@ from cirproof.driver import _unknown_hint, format_model
 from cirproof.parse import (
     _parse_func,
     _parse_global,
+    base_classes,
     canonical_name,
+    collect_vtables,
     demangle,
     extract_return_type,
+    overrides,
+    parse_module,
     strip_template_args,
 )
 from cirproof.spec import SpecError, parse_spec_file
@@ -509,6 +513,36 @@ class UnknownHint(unittest.TestCase):
         text = _unknown_hint("(incomplete quantifiers)")
         self.assertIn("量化子", text)
         self.assertIn("制限時間を増やしても変わらない", text)
+
+
+class VirtualTableTest(unittest.TestCase):
+    """仮想関数表から、行き先と上書きの関係を引く。"""
+
+    CIR = """
+!rec_Base = !cir.struct<"Base" {data !cir.vptr}>
+!rec_Derived = !cir.struct<"Derived" {data !rec_Base}>
+module @"t.cpp" attributes {cir.triple = "arm64-apple-macosx26.0.0"} {
+  cir.global "private" constant @_ZTV4Base = #cir.vtable<{#cir.const_array<[#cir.ptr<null> : !cir.ptr<!u8i>, #cir.global_view<@_ZTI4Base> : !cir.ptr<!u8i>, #cir.global_view<@_ZNK4Base3getEv> : !cir.ptr<!u8i>]> : !cir.array<!cir.ptr<!u8i> x 3>}> : !rec_anon_struct
+  cir.global "private" constant @_ZTV7Derived = #cir.vtable<{#cir.const_array<[#cir.ptr<null> : !cir.ptr<!u8i>, #cir.global_view<@_ZTI7Derived> : !cir.ptr<!u8i>, #cir.global_view<@_ZNK7Derived3getEv> : !cir.ptr<!u8i>]> : !cir.array<!cir.ptr<!u8i> x 3>}> : !rec_anon_struct
+}
+"""
+
+    def setUp(self) -> None:
+        self.module = parse_module(self.CIR)
+
+    def test_the_table_gives_the_targets_in_slot_order(self) -> None:
+        tables = collect_vtables(self.module)
+        # 先頭の「上端までの差」と型情報は関数ではないので落とす。
+        self.assertEqual(tables["Base"], ["_ZNK4Base3getEv"])
+        self.assertEqual(tables["Derived"], ["_ZNK7Derived3getEv"])
+
+    def test_the_base_class_comes_from_the_first_member(self) -> None:
+        self.assertEqual(base_classes(self.module), {"Derived": "Base"})
+
+    def test_a_different_target_in_the_same_slot_is_an_override(self) -> None:
+        self.assertEqual(
+            overrides(self.module), {"_ZNK7Derived3getEv": "_ZNK4Base3getEv"}
+        )
 
 
 class CertificateTest(unittest.TestCase):

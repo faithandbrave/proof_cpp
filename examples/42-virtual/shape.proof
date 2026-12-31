@@ -1,0 +1,40 @@
+-- 基底に書く契約。これが、この型を通して呼ぶすべての呼び出しの約束になる。
+-- The contract on the base: the promise of every call made through this type.
+fn Shape::area (this : Shape*) const -> int {
+    ensures { 0 ≤ result × result ≤ 10000 }
+}
+
+-- 派生の構築子。辺の長さを制限しておかないと、面積が約束の範囲を越える。
+-- The constructor of the override: without a limit on the side, the area
+-- leaves the promised range.
+fn Square::Square (this : Square*) (side : int) -> void {
+    requires { 0 ≤ side × side ≤ 100 }
+    modifies { this }
+    ensures  { this.side_ ≡ side }
+}
+
+type Square {
+    invariant { 0 ≤ side_ × side_ ≤ 100 }
+}
+
+-- 呼び出し側は、基底の契約だけで積を押さえられる。
+-- The caller bounds the product from the base's contract alone.
+fn double_area (s : Shape*) -> int {
+    requires { s ≢ nullptr }
+    ensures  { 0 ≤ result × result ≤ 20000 }
+}
+
+-- 契約を満たす派生を渡す側。面積の範囲は基底の契約から出る。
+-- Handing over an override that keeps the contract; the range of the area
+-- follows from the base's contract.
+fn square_area (side : int) -> int {
+    requires { 0 ≤ side × side ≤ 100 }
+    ensures  { 0 ≤ result × result ≤ 20000 }
+}
+
+-- 契約を破る派生を渡す側。破れているのは `Broken::area` の側なので、呼び出し側
+-- ではなくそちらに反例が出る。
+-- Handing over the override that breaks it: the counterexample lands on
+-- `Broken::area`, not here.
+fn broken_area () -> int {
+}
