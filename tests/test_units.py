@@ -1481,6 +1481,21 @@ class ObserverContractTest(unittest.TestCase):
         self.assertIsNotNone(spec)
         self.assertEqual([c.source for c in spec.of_kind("resizes")], ["arg1"])
 
+    def test_a_mangled_lambda_name_can_be_written_in_a_spec(self) -> None:
+        """ラムダのマングル名を、仕様に書けること。
+
+        `_ZZ11fooiENK3$_0clEi` のように `$` を含む。名前の一部として受け取ら
+        ないと、ラムダに契約を書く手段がなくなる。
+        """
+        items = spec_mod.parse_spec_file(
+            "fn _ZZ11call_lambdaiENK3$_0clEi (self : closure, a : int) -> int {\n"
+            "    ensures { result ≡ a }\n"
+            "}\n"
+        )
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0].name, "_ZZ11call_lambdaiENK3$_0clEi")
+        self.assertEqual([n for _, n in items[0].params], ["self", "a"])
+
     def test_library_internal_lambdas_are_not_verified(self) -> None:
         """標準ライブラリの中で定義されたラムダを、検証の対象にしないこと。
 

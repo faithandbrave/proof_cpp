@@ -1,0 +1,21 @@
+-- ラムダの契約。閉包が第 1 引数に来る。
+-- The contract for the lambda. The closure comes first.
+fn _ZZ14apply_identityiENK3$_0clEi (self : closure, a : int) -> int {
+    throws  { false }
+    ensures { result ≡ a }
+}
+
+fn apply_identity (x : int) -> int {
+    throws  { false }
+    ensures { result ≡ x }
+}
+
+-- 捕獲したものは閉包の中にある。ここでは中身には触れず、戻り値だけを言う。
+-- What was captured lives in the closure. Here only the result is stated.
+fn _ZZ13apply_captureiENK3$_0clEv (self : closure) -> int {
+    throws { false }
+}
+
+fn apply_capture (x : int) -> int {
+    throws { false }
+}

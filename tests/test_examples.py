@@ -274,6 +274,7 @@ CASES = [
         1,
         ["呼び出し先の事前条件"],
     ),
+    ("54-lambda/closure.cpp", "c++23", {}, 0, ["証明できた"]),
     ("53-reference/swap.cpp", "c++23", {"only": ["swap_two", "size_of", "pick"]}, 0, ["証明できた"]),
     ("53-reference/swap.cpp", "c++23", {"only": ["swap_broken"]}, 1, ["事後条件"]),
     # 空振りしやすい書き方。どれも反例が出なければならない。通ってしまったら、
