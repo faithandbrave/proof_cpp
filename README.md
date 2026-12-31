@@ -1988,6 +1988,8 @@ What a function guarantees cannot be derived automatically. No procedure decides
 
 Non-linear integer arithmetic is undecidable, and problems involving floating point or quantifiers are heavy in general. An undecided result is reported as unknown, never as proved. Raising the budget sometimes helps and sometimes does not.
 
+A quantifier in the invariant of a *type* is where this bites hardest. A type for a sorted sequence was tried in the dependent-type library: its invariant is `∀ i. ∀ j. i ≤ j → data_[i] ≤ data_[j]`, which is unfolded at every member call. Even `return a.at(i) <= a.at(j);`, with no loop, did not finish in three minutes, and a binary search did not finish in seven. A range or non-emptiness fits in a type; a relation between values does not fit in a practical time today, so that type is not included.
+
 #### The specification saying what was meant
 
 That the contract holds can be proved; that the contract expresses what was intended cannot. A proof can go through over a specification that is wrong. Formal verification removes the class of errors where the implementation disagrees with the specification; it leaves the class where the specification disagrees with the intent.
