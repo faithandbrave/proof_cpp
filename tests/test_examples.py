@@ -2238,10 +2238,18 @@ CASES = [
                 "second_byte",
                 "byte_at",
                 "shifted_by_four",
+                "last_byte",
             ]
         },
         0,
         [],
+    ),
+    (
+        "46-aliasing/punning.cpp",
+        "c++17",
+        {"only": ["eight_bytes_on", "one_byte_past"]},
+        1,
+        ["範囲外アクセス"],
     ),
     (
         "46-aliasing/punning.cpp",

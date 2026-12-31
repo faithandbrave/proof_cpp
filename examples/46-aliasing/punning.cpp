@@ -99,8 +99,48 @@ int shifted_by_one(int* a) noexcept
     return *reinterpret_cast<int*>(bytes + 1);
 }
 
-int shifted_by_four(int* a) noexcept
+// 大きさの分かる列で試す。ポインタで受け取ると、4 バイト進めた先が領域に収まる
+// ことを言えない。添字の単位がバイトになる一方、上限は要素数で数えるので、収まる
+// かどうかを言うには過度に大きな数が要る。安全側に外れるだけだが、この例では境目
+// のほうを見たいので、大きさの分かる列にしてある。
+// Tried on a sequence whose size is known. Taken as a pointer, that four bytes
+// on fits cannot be said: the subscript counts bytes while the bound counts
+// elements, so saying it fits would take an unreasonably large number. That errs
+// on the safe side, but this example is about the boundary, so the sequence has
+// a known size.
+int shifted_by_four() noexcept
 {
+    int a[2] = {1, 2};
     char* bytes = reinterpret_cast<char*>(a);
     return *reinterpret_cast<int*>(bytes + 4);
+}
+
+// 刻みと要素の大きさが食い違うときの範囲。`char*` に読み替えてから進めると添字は
+// バイトで数えるので、要素数のままの上限と比べると、正しいコードに「範囲外」と
+// 出る。両方をバイトで数え直すようにした。緩めたわけではなく、8 バイト先
+// （3 つめの要素にあたる位置）は引き続き反例になる。
+// The range when the stride and the element size differ. Reinterpreted as
+// `char*` and advanced, the subscript counts bytes, so comparing it against a
+// bound still counted in elements reports correct code as out of range. Both are
+// now counted in bytes. Nothing was loosened: eight bytes on, where the third
+// element would be, is still refuted.
+int eight_bytes_on() noexcept
+{
+    int a[2] = {1, 2};
+    char* bytes = reinterpret_cast<char*>(a);
+    return *reinterpret_cast<int*>(bytes + 8);
+}
+
+char last_byte() noexcept
+{
+    int a[2] = {1, 2};
+    char* bytes = reinterpret_cast<char*>(a);
+    return bytes[7];
+}
+
+char one_byte_past() noexcept
+{
+    int a[2] = {1, 2};
+    char* bytes = reinterpret_cast<char*>(a);
+    return bytes[8];
 }

@@ -1682,15 +1682,28 @@ class Verifier:
             bv = z3.Extract(self.spec_width - 1, 0, bv)
         return bv * z3.BitVecVal(width, self.spec_width)
 
+    def _offset_is_zero(self, state: State, place: Place) -> bool:
+        """その場所が記憶域の先頭だと決まっているか。
+
+        先頭だけなら、指す先が有効であることは呼び出し側の義務で足りる。
+        0 でないかもしれないときは、大きさを知らないと収まるかを言えない。
+        """
+        off = place.offset
+        if z3.is_bv_value(off):
+            return off.as_long() == 0
+        solver = z3.Solver()
+        solver.set("timeout", 2000)
+        solver.add(state.pc)
+        solver.add(off != z3.BitVecVal(0, off.size()))
+        return solver.check() == z3.unsat
+
     def check_bounds(
         self, state: State, place: Place, op: Op, access: Type | None = None
     ) -> None:
         cell = self.cells[place.cell]
-        limit = self.element_count(state, place.cell)
-        if limit is None:
-            # 大きさが分からない。契約に `size p` を書けば検査できる。
-            return
-        bound, described = limit
+        # 内側の配列の大きさは型に書いてある。記憶域ぜんたいの大きさが分から
+        # なくても、その行に収まっているかどうかは言える。大きさ不明として
+        # 先に返してしまうと、ここが検査できなくなる。
         if place.extent is not None:
             # 多次元配列の中にいる。平らにした記憶域の端ではなく、いまいる行の
             # 外へ出た時点で未定義動作になる（[expr.add]/4）。
@@ -1708,14 +1721,43 @@ class Verifier:
                 op.header.strip(),
             )
             return
+        limit = self.element_count(state, place.cell)
+        if limit is None:
+            # 大きさが分からない。契約に `size p` を書けば検査できる。
+            #
+            # 先頭を読むだけなら、指す先が有効であることは呼び出し側の義務
+            # （参照や `p ≢ nullptr`）で足りる。添字が 0 でないかもしれない
+            # ときは、収まっているかを確かめていないので、そう言う。黙って
+            # 通すと「未定義動作が起きず」と報告してしまう。
+            if not self._offset_is_zero(state, place):
+                note = (
+                    f"`{cell.name}` は大きさが分からないので、添字が収まって"
+                    "いるかどうかを確かめていない"
+                    "（契約に `size p` を書くと確かめられる）"
+                )
+                if note not in self.gaps:
+                    self.gaps.append(note)
+            return
+        bound, described = limit
         # バイト列として覗いているなら、添字はバイトを数えている。オブジェクトは
         # その大きさだけのバイトの並びとして触れてよいので（[basic.types]/4）、
         # 要素数で区切ると正しいコードを咎めることになる。
+        #
+        # 刻み（`place.unit`）が要素の大きさと違うときも同じである。`char*` に
+        # 読み替えてから進めると添字はバイトで数えるので、要素数のままの上限と
+        # 比べると、正しいコードに「範囲外」と出る。`int a[2]` の 4 バイト先
+        # （2 つめの要素）がそれで咎められていた。
+        elem_bytes = self._element_bytes(cell.elem_ty)
+        scaled = False
         if isinstance(access, IntType) and access.width == 8:
-            size = self._element_bytes(cell.elem_ty)
-            if size > 1:
-                bound = bound * z3.BitVecVal(size, 64)
-                described = f"{described} × {size} バイト"
+            if elem_bytes > 1:
+                bound = bound * z3.BitVecVal(elem_bytes, 64)
+                described = f"{described} × {elem_bytes} バイト"
+                scaled = True
+        if not scaled and place.unit is not None and place.unit != elem_bytes:
+            if elem_bytes > 0:
+                bound = bound * z3.BitVecVal(elem_bytes // max(place.unit, 1), 64)
+                described = f"{described} × {elem_bytes // max(place.unit, 1)}"
         off = place.offset
         in_range = z3.And(z3.UGE(off, z3.BitVecVal(0, 64)), z3.ULT(off, bound))
         self.require(

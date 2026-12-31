@@ -46,7 +46,24 @@ fn shifted_by_one (a : int*) -> int {
 
 -- 4 バイト進めれば境界に乗る。
 -- Four bytes along, it is on the boundary.
-fn shifted_by_four (a : int*) -> int {
-    requires { a ≢ nullptr }
-    throws   { false }
+fn shifted_by_four () -> int {
+    throws { false }
+}
+
+-- 8 バイト先は列の外。反例が出る。
+-- Eight bytes on is outside the sequence: a counterexample.
+fn eight_bytes_on () -> int {
+    throws { false }
+}
+
+-- 最後のバイトは中。通る。
+-- The last byte is inside, and it goes through.
+fn last_byte () -> char {
+    throws { false }
+}
+
+-- その 1 つ先は外。反例が出る。
+-- One past it is outside: a counterexample.
+fn one_byte_past () -> char {
+    throws { false }
 }
