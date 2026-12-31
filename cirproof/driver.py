@@ -553,7 +553,9 @@ def format_float(value: z3.FPNumRef) -> str:
     # Z3 は仮数と指数で持っているので、ふつうの小数に直す。
     try:
         mantissa = float(value.significand())
-        exponent = value.exponent_as_long()
+        # Z3 の既定は下駄を履いた指数なので、外して読む。下駄のままだと
+        # 倍精度の上限あたりの値が 1e615 のような桁になって出る。
+        exponent = value.exponent_as_long(biased=False)
     except Exception:  # pragma: no cover - 表示だけなので落とさない
         return str(value)
     sign = "-" if value.isNegative() else ""

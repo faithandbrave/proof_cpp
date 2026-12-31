@@ -1113,11 +1113,15 @@ $ ./verify examples/14-float/nan.cpp --check-nan --all
   [反例] 浮動小数点: 結果が NaN になる
          反例: a = +∞, b = -∞
   [反例] 浮動小数点: 結果が無限大になる
-         反例: a = -およそ 1e589, b = 2
+         反例: a = -8.98847e+307, b = 2
 ```
 
 丸めは最近接偶数への丸めで固定している。
-`long double` には対応していない。
+
+`long double` も扱う。
+ClangIR は表現に使う型を中に持つので（`!cir.long_double<!cir.double>`）、幅はそこから取る。
+この環境では `double` と同じ 64 ビットだが、C++ では別の型なので、[型を読み替えたアクセス](#型を読み替えたアクセス)の判定では同じものと見なさない。
+x87 の拡張倍精度（80 ビット）なら、指数 15 ビット・仮数 64 ビットの形式として解く。
 
 ## 参照とイテレータの有効性
 
@@ -1918,7 +1922,7 @@ size_t の幅        : 64 bit
 
 | 例 | 内容 | 結果 |
 |----|------|------|
-| [`nan.cpp`](examples/14-float/nan.cpp) / [`nan.proof`](examples/14-float/nan.proof) | NaN と無限大 | 0 / 0 や ∞ − ∞ を検出し、入力を絞れば NaN にならないことを証明 |
+| [`nan.cpp`](examples/14-float/nan.cpp) / [`nan.proof`](examples/14-float/nan.proof) | NaN と無限大 | 0 / 0 や ∞ − ∞ を検出し、入力を絞れば NaN にならないことを証明。`long double` も同じ扱い |
 | [`to_int.cpp`](examples/14-float/to_int.cpp) / [`to_int.proof`](examples/14-float/to_int.proof) | 整数への変換 | NaN・無限大・範囲外を検出し、確かめた形は証明する |
 
 ### 13-invalidation — 参照の無効化
@@ -2159,7 +2163,6 @@ size_t の幅        : 64 bit
 - バイト列として覗いたときの中身（アクセス自体は許されるものとして通し、読めた値は追わない）
 - 例外が飛んだあと（`throw` までは読み、そこでパスを打ち切る）
 - `frees(owned)` を書いていないデストラクタの本体（手放す宣言が無ければ、何を握っていたかが分からない）
-- `long double`（`float` と `double` のみ）
 - catch 節の中身（例外が飛んだ時点の状態が定まらないため）
 - `contract_assert`（注釈として表現できないため）
 - 同じ型を指すポインタ引数が5つ以上あるときの、別名の組み合わせ（4つまでは調べる）

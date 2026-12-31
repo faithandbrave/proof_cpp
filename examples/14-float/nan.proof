@@ -30,3 +30,11 @@ fn product (a : double) (b : double) -> double {
 fn is_nan (x : double) -> bool {
     ensures { result ≡ isnan x }
 }
+
+-- long double でも、入力が有限なら和は NaN にならない。
+-- With a long double too, a finite input means the sum is not a NaN.
+fn extended_sum (a : long double) (b : long double) -> long double {
+    requires { isfinite a × isfinite b }
+
+    ensures  { ¬ isnan result }
+}

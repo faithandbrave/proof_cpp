@@ -25,7 +25,10 @@ CASES = [
     (
         "14-float/nan.cpp",
         "c++17",
-        {"only": ["divide_guarded", "product", "is_nan"], "timeout_ms": 180000},
+        {
+            "only": ["divide_guarded", "product", "is_nan", "extended_sum"],
+            "timeout_ms": 180000,
+        },
         0,
         ["証明できた"],
     ),

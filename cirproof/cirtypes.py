@@ -127,6 +127,16 @@ def parse_type(text: str, aliases: dict[str, str] | None = None) -> Type:
     if text.startswith("!cir.ptr<"):
         return PtrType(parse_type(_strip_outer(text, "!cir.ptr<"), aliases))
 
+    if text.startswith("!cir.long_double<"):
+        # `long double` は、その表現に使う型を中に持つ（`!cir.long_double<
+        # !cir.double>`）。幅は中の型から取り、名前は long double のまま残す。
+        # C++ では double とは別の型なので、型を読み替えたアクセスの判定で
+        # 同じ型と見なしてはならない。
+        inner = parse_type(_strip_outer(text, "!cir.long_double<"), aliases)
+        if isinstance(inner, FloatType):
+            return FloatType("long_double", inner.width)
+        return OpaqueType(text)
+
     if text.startswith("!cir.array<"):
         inner = _strip_outer(text, "!cir.array<")
         elem, _, count = inner.rpartition(" x ")

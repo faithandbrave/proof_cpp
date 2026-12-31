@@ -41,3 +41,16 @@ bool is_nan(double x)
 {
     return x != x;
 }
+
+// long double も同じように扱う。ClangIR は表現に使う型を中に持つので
+// (`!cir.long_double<!cir.double>`)、幅はそこから取る。この環境では double と
+// 同じ 64 ビットだが、C++ では別の型なので、型を読み替えたアクセスの判定では
+// 同じものと見なさない。
+// A long double is handled the same way. ClangIR carries the type used for its
+// representation inside it (`!cir.long_double<!cir.double>`), and the width is
+// taken from there. Here it is the same 64 bits as a double, but in C++ it is a
+// distinct type, and access through one as the other is not treated as the same.
+long double extended_sum(long double a, long double b)
+{
+    return a + b;
+}

@@ -648,7 +648,14 @@ class Verifier:
             return z3.FPSort(8, 24)
         if ty.width == 64:
             return z3.FPSort(11, 53)
-        raise UnsupportedConstruct(f"{ty} には対応していない（float と double のみ）")
+        if ty.width == 80:
+            # x87 の拡張倍精度。指数 15 ビット、仮数 64 ビット。
+            return z3.FPSort(15, 64)
+        if ty.width == 128:
+            return z3.FPSort(15, 113)
+        raise UnsupportedConstruct(
+            f"{ty} には対応していない（float / double / long double のみ）"
+        )
 
     def bv_sort(self, ty: Type) -> z3.SortRef:
         if isinstance(ty, FloatType):

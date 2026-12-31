@@ -1169,11 +1169,17 @@ $ ./verify examples/14-float/nan.cpp --check-nan --all
   [counterexample] floating point: the result is NaN
          counterexample: a = +∞, b = -∞
   [counterexample] floating point: the result is infinite
-         counterexample: a = -about 1e589, b = 2
+         counterexample: a = -8.98847e+307, b = 2
 ```
 
 Rounding is fixed to round-to-nearest-even.
-`long double` is not supported.
+
+A `long double` is handled too. ClangIR carries the type used for its
+representation inside it (`!cir.long_double<!cir.double>`), and the width is
+taken from there. Here it is the same 64 bits as a `double`, but in C++ it is a
+distinct type, and [access through one as the other](#access-through-a-type-the-object-does-not-have)
+is not treated as the same. An x87 extended double (80 bits) is solved as the
+format with 15 exponent bits and 64 significand bits.
 
 ## Validity of references and iterators
 
@@ -1991,7 +1997,7 @@ Their comments are written in both Japanese and English.
 
 | Example | Subject | Result |
 |---------|---------|--------|
-| [`nan.cpp`](examples/14-float/nan.cpp) / [`nan.proof`](examples/14-float/nan.proof) | NaN and infinity | Catches 0 / 0 and ∞ − ∞; narrowing the inputs proves the result is not a NaN |
+| [`nan.cpp`](examples/14-float/nan.cpp) / [`nan.proof`](examples/14-float/nan.proof) | NaN and infinity | Catches 0 / 0 and ∞ − ∞; narrowing the inputs proves the result is not a NaN. A `long double` is handled the same way |
 | [`to_int.cpp`](examples/14-float/to_int.cpp) / [`to_int.proof`](examples/14-float/to_int.proof) | Conversion to an integer | Catches NaN, infinity and out-of-range; the guarded form is proved |
 
 ### 13-invalidation
@@ -2227,7 +2233,6 @@ Not impossible in principle, but outside this design, which symbolically execute
 - What is seen when an object is viewed as bytes (the access itself is let through as allowed; the value read is not followed)
 - What happens after a throw (the path is read up to the `throw` and stops there)
 - The body of a destructor that does not declare `frees(owned)` (without that declaration, what it was holding is unknown)
-- `long double` (only `float` and `double`)
 - The inside of a catch clause (the state at the point of the throw is not determined)
 - `contract_assert` (it cannot be expressed as an annotation)
 - Aliasing combinations among five or more pointer parameters of the same pointee type (up to four are examined)

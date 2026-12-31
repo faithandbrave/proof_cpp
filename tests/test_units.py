@@ -887,6 +887,20 @@ class TypePunningTest(unittest.TestCase):
         self.assertTrue(self.check("!cir.int<u, 8>", "!cir.int<s, 32>"))
 
 
+class LongDoubleTest(unittest.TestCase):
+    """`long double` の型表記。"""
+
+    def test_the_width_comes_from_the_type_inside(self) -> None:
+        ty = parse_type("!cir.long_double<!cir.double>")
+        self.assertEqual(ty.width, 64)
+        # double とは別の型として残す。型を読み替えたアクセスの判定に効く。
+        self.assertEqual(str(ty), "!cir.long_double")
+        self.assertNotEqual(str(ty), str(parse_type("!cir.double")))
+
+    def test_the_extended_double_is_eighty_bits(self) -> None:
+        self.assertEqual(parse_type("!cir.long_double<!cir.f80>").width, 80)
+
+
 class AliasPartitionTest(unittest.TestCase):
     """同じ型を指すポインタ引数の、分け方の並べ方。"""
 
