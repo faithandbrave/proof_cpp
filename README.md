@@ -599,7 +599,7 @@ int read_as_int(float f)
          `f` is an object of `!cir.float`, read as `!s32i` ([basic.lval]/11)
 ```
 
-What is allowed is the type of the object itself, the same type differing only in signedness, and access as `char`, `unsigned char` or `std::byte`. When an object is viewed as bytes it may be touched as a sequence of as many bytes as it is wide ([basic.types.general]/4), so anything inside `sizeof` is not out of bounds. On a little-endian target the first byte is the low eight bits, and there the value is settled. For a byte other than the first, storage indexed by element cannot point at which byte it is, so the bounds are checked and the value is left unknown, with a note saying so.
+What is allowed is the type of the object itself, the same type differing only in signedness, and access as `char`, `unsigned char` or `std::byte`. When an object is viewed as bytes it may be touched as a sequence of as many bytes as it is wide ([basic.types.general]/4), so anything inside `sizeof` is not out of bounds. The subscript counts bytes, so dividing by the width of an element settles which byte of which element it is: on a little-endian target the second byte of a `v` viewed as `unsigned char` is bits 8 to 15, and a byte of the second element of an array viewed as bytes can be read as well. Where the subscript stays symbolic, which bits of which element it is cannot be settled, so the bounds are checked and the value is left unknown, with a note saying so.
 
 Access to an object placed in a byte array is let through. What is built with placement new lands there, and reporting it would hold correct code at fault. Because it leans that way, a shape that really is undefined behaviour — writing an `int` into `char buf[4]` — is missed.
 
@@ -1758,7 +1758,7 @@ The examples are split into one directory per category. Their comments are writt
 
 | Example | What it covers | What happens |
 |---|---|---|
-| [`punning.cpp`](examples/46-aliasing/punning.cpp) | [basic.lval]/11 | Reading or writing an object that is a `float` as an `int` is refuted. Access through the same type differing only in signedness, and copying the bits with `memcpy`, go through. Viewing an object as bytes stays inside `sizeof`, and the first byte's value is settled |
+| [`punning.cpp`](examples/46-aliasing/punning.cpp) | [basic.lval]/11 | Reading or writing an object that is a `float` as an `int` is refuted. Access through the same type differing only in signedness, and copying the bits with `memcpy`, go through. Viewing an object as bytes stays inside `sizeof`, and with a constant subscript the byte's value is settled |
 
 ### 45-ctor
 
@@ -1890,7 +1890,7 @@ Not impossible in principle, but outside this design, which symbolically execute
 
 - Conversion to a virtual base (where the base sits is held inside the virtual table, which cannot be read without holding the table's contents as storage)
 - A pointer to member function that points at a virtual function (it walks the virtual table from `this` as raw bytes)
-- The value of a byte other than the first when an object is viewed as bytes (storage is indexed by element, so only the first byte can be pointed at)
+- The value behind a byte access whose subscript stays symbolic (which bits of which element it is cannot be settled; a constant one can)
 - Where a thrown exception lands (the destructors of local objects are run, as unwinding would, but where the exception is caught is not followed)
 - The body of a destructor that does not declare `frees(owned)` (without that declaration, what it was holding is unknown)
 - What is held at the point of a throw, as seen from the side that caught it (the catch is verified, but what is held is taken from before the try)

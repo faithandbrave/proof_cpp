@@ -19,7 +19,17 @@ fn first_byte (v : unsigned int) -> unsigned char {
     ensures { result ≡ v - (v / 256) * 256 }
 }
 
+-- 2 バイト目の値まで決まる。
+-- The value of the second byte is settled.
 fn second_byte (v : unsigned int) -> unsigned char {
+    ensures { result ≡ (v / 256) - (v / 65536) * 256 }
+}
+
+-- 添字が記号なら、範囲だけを確かめて値は未知のまま残る。
+-- With a symbolic subscript only the bounds are checked; the value stays
+-- unknown.
+fn byte_at (v : unsigned int, k : int) -> unsigned char {
+    requires { 0 ≤ k × k < 4 }
 }
 
 fn past_the_end (v : unsigned int) -> unsigned char {

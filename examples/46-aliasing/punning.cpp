@@ -57,14 +57,23 @@ unsigned char first_byte(unsigned v)
     return *reinterpret_cast<unsigned char*>(&v);
 }
 
-// 先頭以外のバイト。記憶域の添字は要素を数えているので、何バイト目かを値として
-// 取り出せるのは先頭だけである。範囲の検査は通り、値だけが未知として残る。
-// A byte other than the first. Storage is indexed by element, so the only byte
-// whose value can be taken out is the first; the bounds go through and only the
-// value is left unknown.
+// 先頭以外のバイト。添字はバイトを数えているので、要素の幅で割ればどの要素の
+// 何バイト目かが決まる。リトルエンディアンなら 2 バイト目は 8〜15 ビット目である。
+// A byte other than the first. The subscript counts bytes, so dividing by the
+// width of an element settles which byte of which element it is. On a
+// little-endian target the second byte is bits 8 to 15.
 unsigned char second_byte(unsigned v)
 {
     return reinterpret_cast<unsigned char*>(&v)[1];
+}
+
+// 添字が記号のまま。どの要素のどのビットかが決まらないので、範囲の検査だけを
+// 通して値は未知のまま残す。
+// A subscript that stays symbolic. Which bits of which element it is cannot be
+// settled, so the bounds are checked and the value is left unknown.
+unsigned char byte_at(unsigned v, int k)
+{
+    return reinterpret_cast<unsigned char*>(&v)[k];
 }
 
 // 大きさを越えたバイト。これは範囲外である。
