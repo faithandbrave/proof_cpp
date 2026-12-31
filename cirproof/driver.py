@@ -23,6 +23,7 @@ from pathlib import Path
 
 import z3
 
+from . import __version__ as cirproof_version
 from . import astinfo, dependent, stdlib
 from . import axioms as axioms_mod
 from . import certificate as cert_mod
@@ -2143,6 +2144,17 @@ def run_recheck(directory: Path, timeout_ms: int) -> int:
         return 2
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     print(f"証明の成果物を読み直す: {directory}")
+    # どの版が出した証明かを伝える。版が違えば、前提として置いている言語規則も
+    # 違いうる。同じ問いを解き直せても、同じ規則で作られたとは限らない。
+    written_by = manifest.get("tool", "不明")
+    now = f"proof_cpp {cirproof_version}"
+    print(f"  書き出した道具: {written_by}" + ("" if written_by == now else f"（いまは {now}）"))
+    axiom_count = manifest.get("language_axioms")
+    if axiom_count is not None and axiom_count != len(axioms_mod.LANGUAGE_AXIOMS):
+        print(
+            f"  前提として置いた言語規則の数が違う: 書き出したとき {axiom_count} 件、"
+            f"いま {len(axioms_mod.LANGUAGE_AXIOMS)} 件"
+        )
     print(f"  書き出したときのソルバ: {manifest.get('solver', '不明')}")
     print(f"  いまのソルバ: z3 {z3.get_version_string()}")
     current, note = cert_mod.source_is_current(directory)

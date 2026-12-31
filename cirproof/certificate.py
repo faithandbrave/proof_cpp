@@ -33,6 +33,9 @@ from pathlib import Path
 
 import z3
 
+from . import __version__
+from .axioms import LANGUAGE_AXIOMS
+
 #: マニフェストの版。読み手が形の違いを見分けられるようにする。
 FORMAT_VERSION = 1
 
@@ -227,7 +230,11 @@ class Certificate:
         proved = sum(1 for e in self.entries if e.status == "proved")
         return {
             "format": FORMAT_VERSION,
-            "tool": "proof_cpp",
+            # 道具の版と、前提として置いている言語規則の数。版が違えば
+            # encode している規則も違いうるので、どの版が出した証明なのかは
+            # 成果物から読めなければならない。
+            "tool": f"proof_cpp {__version__}",
+            "language_axioms": len(LANGUAGE_AXIOMS),
             "solver": f"z3 {z3.get_version_string()}",
             "source": str(self.source) if self.source else None,
             "source_sha256": (

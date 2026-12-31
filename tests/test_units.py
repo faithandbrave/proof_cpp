@@ -578,6 +578,22 @@ class StdlibTest(unittest.TestCase):
         )
         self.assertIsNotNone(parsed)
 
+    def test_the_manifest_records_which_tool_wrote_it(self) -> None:
+        """どの版が出した証明かが、成果物から読めること。
+
+        版が違えば、前提として置いている言語規則も違いうる。同じ問いを解き
+        直せても、同じ規則で作られたとは限らない。
+        """
+        import tempfile
+
+        from cirproof import __version__
+        from cirproof.axioms import LANGUAGE_AXIOMS
+
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = certificate.Certificate(Path(tmp)).manifest()
+        self.assertEqual(manifest["tool"], f"proof_cpp {__version__}")
+        self.assertEqual(manifest["language_axioms"], len(LANGUAGE_AXIOMS))
+
     def test_every_state_the_library_sets_can_be_named_in_a_contract(self) -> None:
         """標準ライブラリが置く状態は、契約から名前で問えること。
 
