@@ -1209,6 +1209,18 @@ class KeyMembershipTest(unittest.TestCase):
             f"代入で移していない旗がある: {sorted(missing)}",
         )
 
+    def test_an_expression_is_shown_back_readably(self) -> None:
+        """誤りを知らせるときに、内部表現ではなく書いた形に近いものを見せること。"""
+        for text, shown in (
+            ("5 ≤ (0 ≤ x)", "5 ≤ (0 ≤ x)"),
+            ("result ≡ a.b [ 2 ]", "result ≡ a.b[2]"),
+            ("max x y + 1", "(max x y) + 1"),
+            ("∀ j . j < n → a [ j ] ≡ 0", "∀ j. (j < n) → (a[j] ≡ 0)"),
+            ("¬ engaged o", "¬ engaged o"),
+        ):
+            node = spec_mod.Parser(spec_mod.tokenize(text)).parse_expr()
+            self.assertEqual(spec_mod.unparse(node), shown, text)
+
     def test_the_library_only_clauses_are_not_offered_to_users(self) -> None:
         """契約表だけが使う節を、`.proof` に書けるものとして案内しないこと。
 

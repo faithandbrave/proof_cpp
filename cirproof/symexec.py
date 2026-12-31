@@ -7198,6 +7198,14 @@ class Verifier:
                     left, right = self._align(self._to_bv(lhs), self._to_bv(rhs))
                 return (left == right) if op == "≡" else (left != right)
 
+            if op in ("<", "≤", ">", "≥") and (z3.is_bool(lhs) or z3.is_bool(rhs)):
+                # 真偽値に大小はない。`0 ≤ k ≤ 1` を `(0 ≤ k) ≤ 1` と読んで
+                # いたころの名残で、ここに真偽値が来ることがあった。いまは連鎖
+                # として読むので、それでも来るのは書き間違いである。
+                raise UnsupportedConstruct(
+                    f"`{op}` の項に真偽値が来ている（`{spec_mod.unparse(node)}`）。"
+                    "真偽値どうしは `≡` で比べ、大小は数どうしで書くこと"
+                )
             left, right = self._align(self._to_bv(lhs), self._to_bv(rhs))
             table = {
                 "+": lambda: left + right,
@@ -7826,7 +7834,7 @@ class Verifier:
         """
         if not isinstance(value, Value) and not z3.is_bool(value):
             raise UnsupportedConstruct(
-                f"`{op}` の項に数が来ている（`{node}`）。"
+                f"`{op}` の項に数が来ている（`{spec_mod.unparse(node)}`）。"
                 "`×` は論理積で、乗算は `*` と書く。"
                 "真偽として使いたいなら `≢ 0` のように比較を書くこと"
             )

@@ -408,6 +408,47 @@ def tokenize(text: str) -> list[Token]:
     return tokens
 
 
+def _is_atom_call(node: object) -> bool:
+    """引数のない呼び出しは、ひとつの名前として扱ってよい。"""
+    return isinstance(node, Call) and not node.args
+
+
+def unparse(node: object) -> str:
+    """式を、書いたときに近い形の文字列に戻す。
+
+    誤りを知らせるときに内部表現をそのまま見せると読めないので、ここで整える。
+    カッコは、読み違えようのないところでは省く。
+    """
+    if isinstance(node, Num):
+        return str(node.value)
+    if isinstance(node, Ref):
+        return node.name
+    if isinstance(node, Unary):
+        return f"{node.op} {unparse(node.operand)}"
+    if isinstance(node, Binary):
+        left, right = unparse(node.lhs), unparse(node.rhs)
+        # 関数適用は並置で書くので、二項演算の項になるときはカッコで囲む。
+        # そうしないと `max x y + 1` が `max x (y + 1)` に読めてしまう。
+        if isinstance(node.lhs, (Binary, Call)) and not _is_atom_call(node.lhs):
+            left = f"({left})"
+        if isinstance(node.rhs, (Binary, Call)) and not _is_atom_call(node.rhs):
+            right = f"({right})"
+        return f"{left} {node.op} {right}"
+    if isinstance(node, Lambda):
+        return f"λ {node.param}. {unparse(node.body)}"
+    if isinstance(node, Let):
+        return f"let {node.name} = {unparse(node.value)} in {unparse(node.body)}"
+    if isinstance(node, Quant):
+        return f"{node.kind} {node.var}. {unparse(node.body)}"
+    if isinstance(node, Member):
+        return f"{unparse(node.base)}.{node.name}"
+    if isinstance(node, Index):
+        return f"{unparse(node.base)}[{unparse(node.index)}]"
+    if isinstance(node, Call):
+        return " ".join([node.name, *(unparse(a) for a in node.args)])
+    return str(node)
+
+
 # --- 構文解析 --------------------------------------------------------------
 
 # 優先順位の低いものから並べる。`→` だけ右結合。
