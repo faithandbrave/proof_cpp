@@ -49,3 +49,33 @@ int after_reset_with(int* q) noexcept
     p.reset(q);
     return *p;
 }
+
+// release() は所有だけを手放す。資源は生きたままなので、受け取った側が解放する
+// 責任を負う（[unique.ptr.single.modifiers]）。
+// `release()` only hands over ownership. The storage is still there, so the
+// responsibility to free it moves to whoever took the pointer.
+void handed_over() noexcept
+{
+    std::unique_ptr<int> p(new int(3));
+    int* raw = p.release();
+    delete raw;
+}
+
+// 受け取っておいて解放していない。漏れる。
+// Taken and not freed. It leaks.
+void released_and_leaked() noexcept
+{
+    std::unique_ptr<int> p(new int(3));
+    int* raw = p.release();
+    (void)raw;
+}
+
+// release() のあとは空になっている。
+// After `release()` it is empty.
+int after_release() noexcept
+{
+    std::unique_ptr<int> p(new int(3));
+    int* raw = p.release();
+    delete raw;
+    return *p;
+}

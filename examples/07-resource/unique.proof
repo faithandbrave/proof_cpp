@@ -24,3 +24,21 @@ fn after_reset () -> int {
 fn after_reset_with (q : int*) -> int {
     requires { q ≢ nullptr }
 }
+
+-- 受け取った側が解放している。
+-- Whoever took the pointer frees it.
+fn handed_over () {
+    throws { false }
+}
+
+-- 解放していない。反例が出る。
+-- Not freed. A counterexample is expected.
+fn released_and_leaked () {
+    throws { false }
+}
+
+-- 空になったあとの参照外し。反例が出る。
+-- Dereferenced after it became empty. A counterexample is expected.
+fn after_release () -> int {
+    throws { false }
+}

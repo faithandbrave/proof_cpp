@@ -1106,6 +1106,7 @@ Standard library functions carry no annotations. Their bodies are not part of wh
 | `std::mutex::try_lock` | Both the path where the lock was taken and the one where it was not are built. Only checking the result before unlocking goes through: unlocking without checking is reported as unlocking a lock not held, and taking it without releasing as a resource not let go |
 | `realloc` | Only on success does it free the original and return new storage; on failure it returns null and the original is still there. Both paths are built, so dropping the original when it fails is caught as a leak, and touching it after success as an access to freed storage |
 | `std::unique_lock` with `try_to_lock` | Both the path where the lock was taken and the one where it was not are built. `owns_lock()` says which path it is, so only checking it before touching the shared data goes through |
+| `std::unique_ptr::release` | It hands over ownership only. The storage it held is made to be what the returned pointer points at, so freeing it with `delete` matches and not freeing it is a leak; dereferencing after `release()` is refuted. Where the storage cannot be traced, the report says that whether it is freed was not checked |
 | `std::unique_lock::release` | It drops ownership without unlocking, so verification stops there |
 | `at` / `operator[]` / `find` on `std::map` and `unordered_map` | at throws out_of_range when the element is absent, which is defined behaviour; operator[] inserts; find returns end() when nothing matches |
 | Alignment | When a pointer reinterpreted as `char*` and advanced lands off the element boundary, reading or writing there as the original type is refuted ([basic.align]/1). Reading it a byte at a time is fine anywhere |
@@ -1608,7 +1609,7 @@ The examples are split into one directory per category. Their comments are writt
 |---------|---------|--------|
 | [`heap.cpp`](examples/07-resource/heap.cpp) | Storage | Detects forgotten releases, double frees and access after the release |
 | [`thread_and_file.cpp`](examples/07-resource/thread_and_file.cpp) | Threads and files | A missing join and a missing fclose, through the same mechanism as storage |
-| [`unique.cpp`](examples/07-resource/unique.cpp) | The value a `unique_ptr` holds | The value handed to `make_unique` is remembered; a move assignment takes over what the other held, so no stale value survives. Dereferencing after `reset()` emptied it is refuted, while `reset(q)` with a pointer that is not null proves |
+| [`unique.cpp`](examples/07-resource/unique.cpp) | The value a `unique_ptr` holds, and handing ownership over | The value handed to `make_unique` is remembered; a move assignment takes over what the other held, so no stale value survives. Dereferencing after `reset()` emptied it is refuted, while `reset(q)` with a pointer that is not null proves |
 
 ### 08-stdlib
 

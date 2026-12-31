@@ -49,9 +49,14 @@ int deref_after_move(std::unique_ptr<int> p) {
     return *p;
 }
 
-// 移動先を使うのは当然よい。
-// Using the destination is of course fine.
-int use_destination(std::unique_ptr<int> p) {
+// 移動先を使うのはよい。ただし移動元が値を持っていたときに限る。空の
+// unique_ptr を移動しても、移動先は空のままなので、ここでは持っていることが
+// 分かる形で作っている。
+// Using the destination is fine -- as long as the source held a value. Moving
+// an empty unique_ptr leaves the destination empty too, so here it is built in
+// a form where it is known to hold one.
+int use_destination() {
+    std::unique_ptr<int> p(new int(3));
     auto q = std::move(p);
     return *q;
 }

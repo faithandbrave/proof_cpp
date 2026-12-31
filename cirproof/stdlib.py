@@ -347,15 +347,28 @@ ENTRIES: list[StdEntry] = [
         "[配列]",
     ),
     _entry(
+        # ポインタを受け取る構築子は、libc++ では enable_if を伴うテンプレート
+        # なので、ABI タグのあとにテンプレート引数 `I…E` が挟まる。`C1<タグ>E`
+        # だけを見ていると当たらず、握ったことも値を持つことも記録されない。
+        # 既定構築（末尾が `Ev`）とムーブ構築（末尾が `OS…`）は当たらない。
         rf"^_ZN{_NS}\d*unique_ptrI(?!.*__(?:tree|hash|bucket|shared)_)"
-        rf".*C[12]{_TAG}E(?!v$)",
+        rf".*C[12]{_TAG}.*P\w+$",
         "std::unique_ptr",
         [("owns", "arg1"), ("sets", "engaged")],
         "受け取ったポインタを握り、破棄で解放する",
     ),
+    # ムーブ構築は、相手の持っていたものを受け取る。等号で結ぶと前の状態との間で
+    # 矛盾が起きるので、代入として扱う。
+    _entry(
+        rf"^_ZN{_NS}\d*unique_ptrI(?!.*__(?:tree|hash|bucket|shared)_)"
+        rf".*C[12]{_TAG}EO",
+        "std::unique_ptr（ムーブ構築）",
+        [("copies", "engaged"), ("copies", HELD_CLAUSE)],
+        "相手の持っていたものを受け取る",
+    ),
     # 既定構築では何も持たない。参照外しの事前条件が立たないよう区別する。
     _entry(
-        rf"^_ZN{_NS}\d*unique_ptrI(?!.*__(?:tree|hash|bucket|shared)_).*C[12]{_TAG}(?:I.*E)?v$",
+        rf"^_ZN{_NS}\d*unique_ptrI(?!.*__(?:tree|hash|bucket|shared)_).*C[12]{_TAG}(?:I.*)?Ev$",
         "std::unique_ptr::unique_ptr()",
         [("clears", "engaged")],
         "既定構築では何も指さない",
@@ -394,11 +407,15 @@ ENTRIES: list[StdEntry] = [
     _entry(
         rf"^_ZN{_NS}\d*unique_ptrI(?!.*__(?:tree|hash|bucket|shared)_).*E7release{_TAG}Ev$",
         "std::unique_ptr::release",
-        [],
-        "",
-        "",
-        "",
-        "release() は所有を手放すだけで解放しないため、まだ扱えない",
+        # 所有だけを手放す。資源は生きたままなので、受け取った側が解放する責任を
+        # 負う（[unique.ptr.single.modifiers]）。返したポインタがその資源を指す
+        # ようにしておけば、`delete` すれば対応が取れ、しなければ漏れになる。
+        [
+            ("invalidates", "this"),
+            ("clears", "engaged"),
+            ("hands_over", "owned"),
+        ],
+        "所有を手放して生ポインタを返す。解放する責任は受け取った側に移る",
     ),
     # reset は、いま持っているものを解放してから入れ替える
     # （[unique.ptr.single.modifiers]）。そのあと空かどうかは渡したものが null か

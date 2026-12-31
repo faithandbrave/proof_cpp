@@ -1481,6 +1481,36 @@ class ObserverContractTest(unittest.TestCase):
         self.assertIsNotNone(spec)
         self.assertEqual([c.source for c in spec.of_kind("resizes")], ["arg1"])
 
+    def test_a_unique_ptr_built_from_a_pointer_is_recognised(self) -> None:
+        """ポインタから作る構築子に、契約が当たること。
+
+        libc++ では enable_if を伴うテンプレートなので、ABI タグのあとに
+        テンプレート引数が挟まる。`C1<タグ>E` だけを見ていると当たらず、
+        ごく普通の `unique_ptr<int> p(new int(3))` が「値を持たない」「資源を
+        解放し忘れた」と二重に誤報されていた。
+        """
+        from_pointer = (
+            "_ZNSt3__110unique_ptrIiNS_14default_deleteIiEEEC1B11n240000qe23IS2_"
+            "TnNS_9enable_ifIXaasr24is_default_constructibleIT_EE5valuentsr10is_"
+            "pointerIS6_EE5valueEiE4typeELi0EEEPi"
+        )
+        spec = stdlib.lookup(from_pointer)
+        self.assertIsNotNone(spec, "ポインタから作る構築子に当たらない")
+        self.assertEqual(
+            sorted(c.kind for c in spec.clauses), ["owns", "sets"]
+        )
+        # 既定構築とムーブ構築は、別の扱いである。
+        default_built = (
+            "_ZNSt3__110unique_ptrIiNS_14default_deleteIiEEEC1B11n240000qe23Ev"
+        )
+        moved = "_ZNSt3__110unique_ptrIiNS_14default_deleteIiEEEC1B11n240000qe23EOS3_"
+        self.assertEqual(
+            [c.kind for c in stdlib.lookup(default_built).clauses], ["clears"]
+        )
+        self.assertEqual(
+            [c.kind for c in stdlib.lookup(moved).clauses], ["copies", "copies"]
+        )
+
     def test_only_realloc_both_frees_and_may_return_null(self) -> None:
         """「失敗したら解放しなかったことにする」扱いは realloc だけであること。
 

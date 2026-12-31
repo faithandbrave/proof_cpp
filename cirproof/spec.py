@@ -478,6 +478,8 @@ _LIBRARY_ONLY_KINDS = (
     "sets_pred",
     # 取れたかどうかが戻り値で決まる取得（try_lock）。両方の道を作る。
     "tries_acquire",
+    # 所有だけを手放し、解放はしない（unique_ptr::release）。
+    "hands_over",
 )
 
 _CLAUSE_KINDS = (

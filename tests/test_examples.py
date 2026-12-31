@@ -224,7 +224,15 @@ CASES = [
     (
         "07-resource/unique.cpp",
         "c++23",
-        {"only": ["made", "made_negative", "moved", "after_reset_with"]},
+        {
+            "only": [
+                "made",
+                "made_negative",
+                "moved",
+                "after_reset_with",
+                "handed_over",
+            ]
+        },
         0,
         ["証明できた"],
     ),
@@ -235,6 +243,21 @@ CASES = [
         {"only": ["after_reset"]},
         1,
         ["呼び出し先の事前条件"],
+    ),
+    # release() したあとの参照外しと、受け取ったまま解放していない形。
+    (
+        "07-resource/unique.cpp",
+        "c++23",
+        {"only": ["after_release"]},
+        1,
+        ["呼び出し先の事前条件"],
+    ),
+    (
+        "07-resource/unique.cpp",
+        "c++23",
+        {"only": ["released_and_leaked"]},
+        1,
+        ["資源の解放忘れ"],
     ),
     (
         "09-optional/optional.cpp",

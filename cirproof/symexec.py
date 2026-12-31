@@ -6680,6 +6680,33 @@ class Verifier:
             if not args[0].expr.is_null:
                 state.counters.pop((args[0].expr.cell, HELD_VALUE), None)
 
+        # 所有だけを手放し、解放はしない（`unique_ptr::release`）。握っていた資源は
+        # 生きたままなので、返したポインタがその資源を指すようにする。こうすると、
+        # 受け取った側が `delete` すれば対応が取れ、しなければ漏れとして残る。
+        # 追跡できていない資源のときは、確かめていないものとして印を付ける。
+        for _clause in callee_spec.of_kind("hands_over"):
+            if not (args and isinstance(args[0].expr, Place)) or args[0].expr.is_null:
+                continue
+            guard = args[0].expr.cell
+            owned = state.owns.pop(guard, None)
+            if op.results and result is not None:
+                if owned is not None:
+                    for ident, cell in self.cells.items():
+                        if cell.name == owned:
+                            state.vals[op.results[0]] = Value(
+                                result.ty, Place(ident, z3.BitVecVal(0, 64))
+                            )
+                            break
+                elif isinstance(result.expr, Place) and not result.expr.is_null:
+                    # どこから来た記憶域か分からない。解放してよいかどうかも、
+                    # 解放されずに残るかどうかも確かめられない。黙って通すと
+                    # 漏れを見逃したまま「証明できた」と言ってしまう。
+                    self.untracked_resources.add(self.cells[result.expr.cell].name)
+                    self.gaps.append(
+                        f"`{callee_spec.name}` が返した記憶域の出どころを追えて"
+                        "いないため、解放されるかどうかを確かめていない"
+                    )
+
         # 相手の状態をそのまま受け取る（コピー代入・ムーブ代入）。等号で結ぶと、
         # 古い状態との間で矛盾が起き、そこから何でも証明できてしまう。代入として
         # 扱えばその心配がない。相手が分からない状態なら、こちらも分からなく
