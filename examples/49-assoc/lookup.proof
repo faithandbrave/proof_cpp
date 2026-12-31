@@ -76,3 +76,17 @@ fn bounded_value (m : const map&, k : int) -> int {
     ensures  { -100 ≤ result × result ≤ 100 }
     throws   { false }
 }
+
+-- 入れた値を読み直せる。
+-- The value put in can be read back.
+fn assigned_value (m : map&, k : int) -> int {
+    ensures { result ≡ 5 }
+    throws  { false }
+}
+
+-- すでにある鍵では何もしないので、値は言えない。反例が出る。
+-- Nothing happens when the key is there, so the value cannot be said.
+fn tried_value (m : map&, k : int) -> int {
+    ensures { result ≡ 5 }
+    throws  { false }
+}

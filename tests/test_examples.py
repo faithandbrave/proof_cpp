@@ -644,11 +644,20 @@ CASES = [
         ["範囲にならないイテレータの対", "別々の列から取ったイテレータ", "先頭と末尾が逆"],
     ),
     # 連想コンテナ。鍵が整数なら、どの鍵を持っているかを鍵ごとに追える。
+    # try_emplace はすでにある鍵では何もしないので、値について言えない。
+    (
+        "49-assoc/lookup.cpp",
+        "c++23",
+        {"only": ["tried_value"]},
+        1,
+        ["事後条件"],
+    ),
     (
         "49-assoc/lookup.cpp",
         "c++23",
         {
             "only": [
+                "assigned_value",
                 "bounded_value",
                 "holds",
                 "holds_via_find",

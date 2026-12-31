@@ -664,12 +664,26 @@ ENTRIES: list[StdEntry] = [
     # `try_emplace(k, ...)` と `insert_or_assign(k, ...)` は鍵を先に取るので、
     # どの鍵を入れたかが引数から読める。`insert(pair)` や `emplace(pair)` は
     # 鍵が組の中なので、ここには入らない。
+    # `insert_or_assign(k, v)` は、鍵があってもなくても値を v にする。
+    # `try_emplace(k, …)` は鍵があれば何もしないので、値については言えない。
+    # まとめると、既にある鍵へ try_emplace したときに嘘になる。
     _entry(
         rf"^_ZN{_NS}\d*(?:map|unordered_map)I{_INT_KEY}"
-        rf".*E(?:11try_emplace|16insert_or_assign){_TAG}",
-        "std::map::try_emplace / insert_or_assign（整数の鍵）",
+        rf".*E16insert_or_assign{_TAG}",
+        "std::map::insert_or_assign（整数の鍵）",
+        [
+            ("inserts", "arg1"),
+            ("invalidates", "this"),
+            ("ensures", "elem this arg1 ≡ *arg2"),
+        ],
+        "その鍵を持つようになり、値は渡したものになる",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*(?:map|unordered_map)I{_INT_KEY}"
+        rf".*E11try_emplace{_TAG}",
+        "std::map::try_emplace（整数の鍵）",
         [("inserts", "arg1"), ("invalidates", "this")],
-        "その鍵を持つようになる",
+        "その鍵を持つようになる。すでにある鍵では何もしないので、値については言えない",
     ),
     # set は値そのものが鍵なので、`insert(k)` で k を持つようになる。
     # map の `insert` は pair を取るので、ここには入らない（鍵を引数から

@@ -155,3 +155,23 @@ int bounded_value(const std::map<int, int>& m, int k)
 {
     return m.at(k);
 }
+
+// `insert_or_assign(k, v)` は鍵があってもなくても値を v にするので、入れた値を
+// そのまま読み直せる。`try_emplace(k, v)` は鍵があれば何もしないので、値に
+// ついては言えない。まとめて1つの契約にしていると、既にある鍵へ try_emplace
+// したときに嘘になる。
+// `insert_or_assign(k, v)` makes the value `v` whether or not the key was
+// there, so it can be read straight back. `try_emplace(k, v)` does nothing when
+// the key is there, so nothing can be said about the value; one contract for
+// both would lie about a try_emplace onto a key already held.
+int assigned_value(std::map<int, int>& m, int k)
+{
+    m.insert_or_assign(k, 5);
+    return m.at(k);
+}
+
+int tried_value(std::map<int, int>& m, int k)
+{
+    m.try_emplace(k, 5);
+    return m.at(k);
+}
