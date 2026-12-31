@@ -14,3 +14,23 @@ fn misspelt_remove (t : Table*, k : int) {
 fn caller (t : Table*, k : int) {
     requires { t ≢ nullptr }
 }
+
+-- メンバ 1 つに絞った枠は当てられない。効いていないことが報告される。
+-- A frame narrowed to a single member cannot be applied, and that it is not in
+-- effect is reported.
+fn member_frame (p : Pair*) {
+    requires { p ≢ nullptr }
+    modifies { p->x }
+    throws   { false }
+}
+
+-- 名前で書けば当たる。`modifies { p }` の `p` は、そのポインタが指す先を表す。
+-- 指す先を `*p` と書き直す必要はなく、書くと当てられない。
+-- Written as a name it applies: the `p` of `modifies { p }` stands for what the
+-- pointer points at. There is no need to respell the target as `*p`, and doing
+-- so cannot be applied.
+fn whole_frame (p : Pair*) {
+    requires { p ≢ nullptr }
+    modifies { p }
+    throws   { false }
+}

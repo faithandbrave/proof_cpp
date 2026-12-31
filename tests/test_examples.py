@@ -503,6 +503,21 @@ CASES = [
     # `modifies` と並べて書いてあるので、効果を忘却より前へ戻すとここが落ちる。
     # 実際に `clears` `removes` `swaps` の 3 つがそれで打ち消されていた。
     # 当てられなかった節が、黙って落ちずに伝わること。
+    # 枠にメンバだけを挙げても当てられない。効いていないことを伝える。
+    (
+        "60-effect/ignored.cpp",
+        "c++23",
+        {"only": ["member_frame"]},
+        1,
+        ["この節は効いていない"],
+    ),
+    (
+        "60-effect/ignored.cpp",
+        "c++23",
+        {"only": ["whole_frame"]},
+        0,
+        ["証明できた"],
+    ),
     (
         "60-effect/ignored.cpp",
         "c++17",

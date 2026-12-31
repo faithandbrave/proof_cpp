@@ -7577,6 +7577,14 @@ class Verifier:
             place = self._entry_place(base, state)
             if place is not None and not place.is_null:
                 allowed |= self.with_members({place.cell})
+            elif clause.origin != "inferred":
+                # 指す先が分からなかった。黙って落とすと、枠を狭めたつもりの
+                # ままになる。`modifies { p->x }` のようにメンバだけを挙げた
+                # 場合がこれにあたり、呼び出し側では未対応として止まるのに、
+                # 本体のほうは何事もなく通っていた。
+                self._note_ignored_clause(
+                    clause, fspec.name, "書き換える先を特定できない"
+                )
         return allowed
 
     def _entry_place(self, expr, state: State) -> Place | None:

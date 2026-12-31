@@ -32,3 +32,30 @@ void caller(Table* t, int k)
 {
     misspelt_remove(t, k);
 }
+
+// 枠にメンバだけを挙げた場合。記憶域の単位で枠を見るので、メンバ 1 つに絞った
+// 指定は当てられない。呼び出し側では未対応として止まるのに、本体のほうは何事も
+// なく通っていた。いまは効いていないことを伝える。
+// Listing only a member in the frame. The frame is seen in units of storage, so
+// narrowing it to a single member cannot be applied. At the call site this stops
+// as unsupported, while the body itself went through with nothing said. Now it
+// says the clause is not in effect.
+struct Pair {
+    int x;
+    int y;
+};
+
+void member_frame(Pair* p)
+{
+    p->x = 1;
+    p->y = 2;
+}
+
+// 名前で挙げれば当たる。`modifies { p }` の `p` は、そのポインタが指す先を表す。
+// Listed as a name it applies: the `p` of `modifies { p }` stands for what the
+// pointer points at.
+void whole_frame(Pair* p)
+{
+    p->x = 1;
+    p->y = 2;
+}
