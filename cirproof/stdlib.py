@@ -811,7 +811,12 @@ ENTRIES: list[StdEntry] = [
     _entry(
         r"^_?memcmp$",
         "memcmp",
-        [("requires", "arg0 ≢ nullptr × arg1 ≢ nullptr")],
+        [
+            ("requires", "arg0 ≢ nullptr × arg1 ≢ nullptr"),
+            # 読む側にも長さの制限が要る。書く側（memcpy）は組み込みの扱いで
+            # 範囲外を捕まえるが、読むだけの関数にはそれが無い。
+            ("requires", "arg2 ≤ bytes_of arg0 × arg2 ≤ bytes_of arg1"),
+        ],
         "",
     ),
     # --- C の文字列関数 -----------------------------------------------------
@@ -855,6 +860,10 @@ ENTRIES: list[StdEntry] = [
         [
             ("requires", "arg0 ≢ nullptr × arg1 ≢ nullptr"),
             ("requires", "separated (bytes arg0 arg2) (bytes arg1 arg2)"),
+            # 書き込む範囲が領域に収まること。`modifies` を書くだけでは境界の
+            # 検査にならない。memcpy は組み込みの扱いで捕まえているが、こちらは
+            # 契約だけなので、ここで言わないと越えても通る。
+            ("requires", "arg2 ≤ bytes_of arg0"),
             ("modifies", "arg0[0 .. arg2 - 1]"),
         ],
         "書き込む範囲は長さで決まる。重なっていると未定義動作",

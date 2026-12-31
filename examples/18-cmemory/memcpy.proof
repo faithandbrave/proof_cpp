@@ -36,6 +36,11 @@ fn copy_halves (a : int*) -> void {
 fn copy_n (dst : char*, src : const char*, n : size_t) {
     requires { dst ≢ nullptr }
     requires { src ≢ nullptr }
+    -- 書き込む範囲が収まること。`modifies` に書いただけでは境界の検査にならない
+    -- ので、`strncpy` 側の事前条件として要る。
+    -- That the range written fits. Writing it in `modifies` is not a bounds
+    -- check, so `strncpy` asks for it as a precondition.
+    requires { n ≤ bytes_of dst }
     requires { separated (bytes dst n) (bytes src n) }
     modifies { dst[0 .. n - 1] }
     throws   { false }
@@ -53,4 +58,16 @@ fn compare (a : const char*, b : const char*) -> int {
 fn first_found (s : const char*, c : int) -> char {
     requires { s ≢ nullptr }
     throws   { false }
+}
+
+-- 長さが領域を越えている。反例が出る。
+-- The length exceeds the region, and a counterexample comes out.
+fn compare_too_far () -> int {
+    throws { false }
+}
+
+-- 収まっていれば通る。
+-- Fitting, it goes through.
+fn compare_fits () -> int {
+    throws { false }
 }

@@ -64,3 +64,23 @@ char first_found(const char* s, int c) noexcept
     const char* p = std::strchr(s, c);
     return *p;
 }
+
+// 読むだけの関数でも、長さが領域を越えれば範囲外の読み出しになる。書く側は
+// 組み込みの扱いで捕まえているが、読むだけの関数には枠が無いので、契約の
+// 事前条件として書いてある。
+// A function that only reads also reads out of range when the length exceeds
+// the region. The writing side is caught by built-in handling; a reading
+// function has no frame, so the contract asks for it as a precondition.
+int compare_too_far() noexcept
+{
+    char a[4] = {1, 2, 3, 4};
+    char b[4] = {1, 2, 3, 4};
+    return std::memcmp(a, b, 1000);
+}
+
+int compare_fits() noexcept
+{
+    char a[4] = {1, 2, 3, 4};
+    char b[4] = {1, 2, 3, 4};
+    return std::memcmp(a, b, 4);
+}
