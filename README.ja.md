@@ -1616,6 +1616,7 @@ AnTT には `≥` と `>` がなく、`b ≤ a` と書くのが流儀である�
 | `engaged o` / `held o` | `std::optional` が値を持っているか、持っている値 |
 | `locked m` | `std::mutex` を取っているか |
 | `valid f` | `std::future` がまだ結果を取り出せるか |
+| `index v` | `std::variant` のいま活性な選択肢の番号 |
 | `nul s` | C の文字列の終端の位置（`strlen` が返すもの） |
 | `bytes_of p` | その領域のバイト数（`memcpy` の長さと突き合わせる） |
 

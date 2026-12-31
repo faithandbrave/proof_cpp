@@ -1317,6 +1317,7 @@ The state a standard library type carries can be asked for by name from a contra
 | `engaged o` / `held o` | Whether a `std::optional` holds a value, and the value it holds |
 | `locked m` | Whether a `std::mutex` is held |
 | `valid f` | Whether a `std::future` can still yield its result |
+| `index v` | Which alternative of a `std::variant` is active |
 | `nul s` | Where a C string ends, which is what `strlen` returns |
 | `bytes_of p` | How many bytes a region has, to be matched against the length given to `memcpy` |
 

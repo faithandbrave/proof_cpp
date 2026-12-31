@@ -578,6 +578,28 @@ class StdlibTest(unittest.TestCase):
         )
         self.assertIsNotNone(parsed)
 
+    def test_every_state_the_library_sets_can_be_named_in_a_contract(self) -> None:
+        """標準ライブラリが置く状態は、契約から名前で問えること。
+
+        置くほうと読むほうで名前の扱いが違うと、同じ名前で別のものを 2 つ持つ
+        ことになる。`index` が実際にそうなっていて、ライブラリは数として置き、
+        仕様は旗として読んでいた。
+        """
+        names = {
+            source.strip()
+            for entry in stdlib.ENTRIES
+            for kind, source in entry.clauses
+            if kind in ("sets", "clears", "returns", "counts", "swaps", "copies")
+        }
+        self.assertTrue(names, "ライブラリの状態名が取れていない")
+        missing = sorted(names - symexec._STATE_PREDICATES)
+        self.assertEqual(
+            missing,
+            [],
+            "仕様から問えない状態名がある（_STATE_PREDICATES に足すこと）: "
+            + ", ".join(missing),
+        )
+
     def test_every_output_carries_the_same_relaxation_note(self) -> None:
         """緩めた内容が、どの出口でも同じ形で出ること。
 

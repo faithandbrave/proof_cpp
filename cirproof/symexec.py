@@ -239,6 +239,7 @@ _STATE_PREDICATES = frozenset(
         "contains",
         "past_end",
         "owned",
+        "index",
     }
 )
 
@@ -268,6 +269,8 @@ MUTATING_CLAUSES = frozenset(
 # 載せると偽の前提になり、そこから何でも証明できてしまう。名前を足すときは、
 # それが本当に 0 以上かを確かめること。単体テストで突き合わせている。
 NONNEGATIVE_COUNTERS = COUNTER_NAMES | {
+    # 選択肢の番号。0 以上である。
+    "index",
     # 列が変更された回数。参照やイテレータが古くなったかを見るための世代番号。
     "version",
     # 最初の 0 バイトの位置。C の文字列の終端で、索引なので 0 以上である。
@@ -278,6 +281,9 @@ NONNEGATIVE_COUNTERS = COUNTER_NAMES | {
 
 # 最初の 0 バイトの位置に付ける名前。
 NUL_INDEX = "nul"
+
+# `std::variant` のいま活性な選択肢の番号。数として持つ（0 以上）。
+VARIANT_INDEX = "index"
 
 # 数として持っている状態の名前。`copies` と `swaps` は、旗と数で置き場所が違う
 # ので、ここで振り分ける。取り違えると、書いたつもりの契約が効かない。
@@ -8025,6 +8031,13 @@ class Verifier:
                             # 記号ではなくその値を返す。
                             return z3.BitVecVal(info.count, self.spec_width)
                         return self.object_counter(state, target.expr.cell, node.name)
+                    if node.name == VARIANT_INDEX:
+                        # いま活性な選択肢の番号。`std::variant::index` が
+                        # `counts index` で置く数と同じものを読む。旗として
+                        # 読むと、同じ名前で別のものを 2 つ持つことになる。
+                        return self.object_counter(
+                            state, target.expr.cell, VARIANT_INDEX
+                        )
                     if node.name == HELD_VALUE:
                         # optional などが持っている値。負にもなるので 0 以上とは
                         # 仮定しない。呼び出しのたびに捨てられ、置く契約のある
