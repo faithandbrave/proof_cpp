@@ -24,3 +24,9 @@ fn copy_vector (dst : vector&, src : const vector&) {
     throws   { false }
     ensures  { size dst ≡ size src }
 }
+
+fn assign_n (v : vector&, n : size_t) {
+    modifies { v }
+    throws   { false }
+    ensures  { size v ≡ n }
+}

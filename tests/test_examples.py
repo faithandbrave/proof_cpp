@@ -1000,6 +1000,7 @@ CASES = [
                 "first_after_push",
                 "room",
                 "copy_vector",
+                "assign_n",
             ],
             "check_all": True,
         },

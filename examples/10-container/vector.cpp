@@ -128,3 +128,10 @@ void copy_vector(std::vector<int>& dst, const std::vector<int>& src) noexcept
 {
     dst = src;
 }
+
+// assign は要素数を、渡した個数にする（[sequence.reqmts]）。
+// `assign` makes the size the number handed in.
+void assign_n(std::vector<int>& v, std::size_t n) noexcept
+{
+    v.assign(n, 0);
+}

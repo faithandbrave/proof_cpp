@@ -953,6 +953,23 @@ ENTRIES: list[StdEntry] = [
         [("sets", "engaged")],
         "",
     ),
+    # コピー構築・ムーブ構築。要素数は相手と同じになる（[container.reqmts]）。
+    # 代入と同じく、結んでおかないと別々の未知になる。
+    _entry(
+        rf"^_ZN{_NS}\d*(?:vector|basic_string|deque|list|forward_list"
+        rf"|map|set|unordered_map|unordered_set)I.*C[12]{_TAG}E[RO]K?S",
+        "コンテナのコピー構築",
+        [("copies", "size")],
+        "相手と同じ要素数になる",
+    ),
+    # assign(n, v) は、要素数を n にする（[sequence.reqmts]）。
+    _entry(
+        rf"^_ZN{_NS}\d*(?:vector|basic_string|deque|list|forward_list)I.*E6assign"
+        rf"{_TAG}Em",
+        "std::vector::assign",
+        [("invalidates", "this"), ("resizes", "arg1")],
+        "要素数を、渡した個数にする。取り出してあった参照やイテレータは無効になる",
+    ),
     # コンテナどうしの代入。要素数は相手と同じになる（[container.reqmts]）。
     # 結んでおかないと、代入したのに要素数が別々の未知になり、`size dst ≡
     # size src` に偽の反例が出る。`push_back など` の無効化の項目より先に置く。
