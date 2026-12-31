@@ -68,3 +68,24 @@ int after_opaque(std::map<int, int>& m, int k) noexcept
     opaque(m);
     return m.at(k);
 }
+
+// `set` は値そのものが鍵なので、`insert(k)` で持つようになる。`map` では
+// `try_emplace(k, ...)` と `insert_or_assign(k, ...)` が鍵を先に取るので、
+// どの鍵を入れたかが分かる（`insert(pair)` は鍵が組の中なので分からない）。
+// In a `set` the value is the key, so `insert(k)` makes it held. In a `map`,
+// `try_emplace(k, ...)` and `insert_or_assign(k, ...)` take the key first, so
+// which key went in is known; `insert(pair)` keeps it inside the pair, where it
+// is not.
+#include <set>
+
+bool in_set(std::set<int>& s, int k) noexcept
+{
+    s.insert(k);
+    return s.contains(k);
+}
+
+int by_try_emplace(std::map<int, int>& m, int k) noexcept
+{
+    m.try_emplace(k, 1);
+    return m.at(k);
+}

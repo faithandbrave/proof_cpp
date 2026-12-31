@@ -568,6 +568,25 @@ ENTRIES: list[StdEntry] = [
         "要素が無ければ挿入する（try_emplace(k).first->second と等価）",
         "map の要素",
     ),
+    # `try_emplace(k, ...)` と `insert_or_assign(k, ...)` は鍵を先に取るので、
+    # どの鍵を入れたかが引数から読める。`insert(pair)` や `emplace(pair)` は
+    # 鍵が組の中なので、ここには入らない。
+    _entry(
+        rf"^_ZN{_NS}\d*(?:map|unordered_map)I{_INT_KEY}"
+        rf".*E(?:11try_emplace|16insert_or_assign){_TAG}",
+        "std::map::try_emplace / insert_or_assign（整数の鍵）",
+        [("inserts", "arg1"), ("invalidates", "this")],
+        "その鍵を持つようになる",
+    ),
+    # set は値そのものが鍵なので、`insert(k)` で k を持つようになる。
+    # map の `insert` は pair を取るので、ここには入らない（鍵を引数から
+    # 読めない）。
+    _entry(
+        rf"^_ZN{_NS}\d*(?:set|unordered_set)I{_INT_KEY}.*E6insert{_TAG}ER[KS]",
+        "std::set::insert（整数の鍵）",
+        [("inserts", "arg1"), ("invalidates", "this")],
+        "その鍵を持つようになる",
+    ),
     _entry(
         rf"^_ZN{_NS}\d*(?:map|set|unordered_map|unordered_set)I{_INT_KEY}"
         rf".*E5erase{_TAG}ER",

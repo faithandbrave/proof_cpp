@@ -26,3 +26,14 @@ fn erased (m : map*, k : int) -> int {
 fn after_opaque (m : map*, k : int) -> int {
     throws { false }
 }
+
+-- 入れた鍵は持っている。
+-- The key that went in is held.
+fn in_set (s : set*, k : int) -> bool {
+    throws  { false }
+    ensures { result }
+}
+
+fn by_try_emplace (m : map*, k : int) -> int {
+    throws { false }
+}
