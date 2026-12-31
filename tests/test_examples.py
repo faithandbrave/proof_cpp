@@ -679,6 +679,7 @@ CASES = [
                 "locked_at_construction",
                 "try_checked",
                 "try_to_lock_checked",
+                "released_then_unlocked",
             ],
             "check_all": True,
         },
@@ -707,6 +708,14 @@ CASES = [
         {"only": ["try_to_lock_unchecked"], "check_all": True},
         1,
         ["ロックを持たない共有データへのアクセス"],
+    ),
+    # release() は所有だけを外す。解放したことにすると、握りっぱなしを見逃す。
+    (
+        "06-concurrency/unique_lock.cpp",
+        "c++17",
+        {"only": ["released_and_left"], "check_all": True},
+        1,
+        ["資源の手放し忘れ"],
     ),
     (
         "06-concurrency/unique_lock.cpp",

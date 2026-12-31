@@ -16,3 +16,15 @@ fn try_unchecked () {
 fn try_forgotten () {
     throws { false }
 }
+
+-- 受け取った側が解放している。
+-- Whoever took the pointer unlocks it.
+fn released_then_unlocked () {
+    throws { false }
+}
+
+-- 握りっぱなしになっている。反例が出る。
+-- The lock stays held. A counterexample is expected.
+fn released_and_left () {
+    throws { false }
+}

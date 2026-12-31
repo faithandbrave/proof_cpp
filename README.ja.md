@@ -1362,7 +1362,7 @@ void free_int(int* p) frees(p);
 | `realloc` | 成功したときだけ元の記憶域を解放し、新しい記憶域を返す。失敗すれば null を返して元の記憶域は残る。両方の道を作るので、失敗したときに元のポインタを捨てる形は漏れとして捕まり、成功したあとに元のポインタへ触る形は解放済みのアクセスとして捕まる |
 | `std::unique_lock`（try_to_lock） | 取れた道と取れなかった道の両方を作る。`owns_lock()` がどちらの道かを返すので、確かめてから共有データを触る形だけが通る |
 | `std::unique_ptr::release` | 所有だけを手放す。握っていた資源が返したポインタを指すようにするので、受け取った側が `delete` すれば対応が取れ、しなければ漏れになる。`release()` のあとの参照外しは反例。出どころを追えていない記憶域のときは、解放されるかどうかを確かめていないと伝える |
-| `std::unique_lock::release` | ロックを解放せずに所有だけ外すため、未対応として打ち切る |
+| `std::unique_lock::release` | ロックを解放せずに所有だけ外す。握っていたロックが返したポインタを指すので、受け取った側が `unlock()` すれば対応が取れ、しなければ握ったままとして捕まる |
 | `std::lock_guard` / `std::unique_lock` / `std::scoped_lock` | 構築で取得し、破棄で解放する。`defer_lock` は取らず、`adopt_lock` は引き継ぎ、`try_to_lock` は未対応として打ち切る |
 | `operator new` / `operator delete` | 確保と解放 |
 | `std::unique_ptr` / `std::shared_ptr` | 受け取ったポインタを握り、破棄で解放する。空のときの `operator*` は未定義動作 |

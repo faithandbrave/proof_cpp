@@ -85,3 +85,25 @@ void try_to_lock_unchecked()
     std::unique_lock<std::mutex> lk(m, std::try_to_lock);
     shared_counter = 1;
 }
+
+// release() は所有を外すだけで、ロックは解放しない
+// （[thread.lock.unique.mod]）。握っていたロックは返したポインタが指すので、
+// 受け取った側が解放する責任を負う。
+// `release()` hands over ownership without unlocking. The lock it held is what
+// the returned pointer points at, so the responsibility to unlock moves to
+// whoever took it.
+void released_then_unlocked() noexcept
+{
+    std::unique_lock<std::mutex> lk(m);
+    std::mutex* raw = lk.release();
+    raw->unlock();
+}
+
+// 所有を外したまま解放していない。握りっぱなしになる。
+// Ownership handed over and never released: the lock stays held.
+void released_and_left() noexcept
+{
+    std::unique_lock<std::mutex> lk(m);
+    std::mutex* raw = lk.release();
+    (void)raw;
+}
