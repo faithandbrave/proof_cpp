@@ -1904,9 +1904,10 @@ Not impossible in principle, but outside this design, which symbolically execute
 ### What is merely unimplemented
 
 - `contract_assert` (Clang does not implement P2900 yet, so it never reaches ClangIR; the same thing is written with `proof_assert` in the body)
-- Aliasing combinations among many pointer parameters of the same pointee type (six by default; `--alias-limit` raises it, at a steeply growing number of partitions)
 
-On encountering one of these the tool prints `[unsupported]` or `[not verified]` and does not report the function as proved.
+On encountering this the tool prints `[unsupported]` or `[not verified]` and does not report the function as proved.
+
+The dials between cost and precision are a separate matter. How far a loop is unrolled (`unroll`) and how many pointer parameters are examined for aliasing (`--alias-limit`) both stop by default and report a gap, and both go further when raised. That is a choice about what to pay, not something out of reach.
 
 ## How this differs from a proof assistant (Lean and the like)
 
@@ -1961,7 +1962,7 @@ The largest single difference from Lean is whether the logic is a dependent type
 
 - **Impossible in principle** (undecidability around termination, liveness, whether the specification says what was meant). Changing method does not remove these
 - **Needs a different model** (memory ordering, thread interleaving, priority inversion, a template as opposed to an instantiation). Outside this design, but a different design reaches them
-- **Merely unimplemented** (`contract_assert`, which goes in once Clang implements P2900). Work puts them in
+- **Merely unimplemented** (`contract_assert` is all that is left; it goes in once Clang implements P2900)
 
 The limit of expressive power belongs to the second group. Widening what can be quantified over means leaving this decidable fragment, and at that moment the work moves to the side where a person writes the proof. How far the automatic side can be pushed is the question this design asks.
 

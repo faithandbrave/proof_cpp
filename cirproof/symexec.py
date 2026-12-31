@@ -5412,46 +5412,6 @@ class Verifier:
         for cell in targets:
             self.forget_cell(state, cell)
 
-    def _try_can_throw(self, body: list[Op]) -> bool:
-        """その try の本体から例外が飛びうるか。
-
-        呼び出しも `throw` も無ければ、catch へ入る経路は無い。
-        """
-        found = False
-
-        def walk(ops: list[Op]) -> None:
-            nonlocal found
-            for op in ops:
-                if op.name in ("cir.call", "cir.throw"):
-                    found = True
-                    return
-                for region in op.regions:
-                    walk(region.ops)
-
-        walk(body)
-        return found
-
-    def _state_after_throw(self, state: State, body: list[Op]) -> State:
-        """例外が飛んできた時点の状態。本体が書き換える記憶域を未知に戻す。"""
-        stored, called = self._collect_assigned_cells(body, state)
-        thrown = state.fork()
-        for cell in self.with_members(stored | called):
-            info = self.cells.get(cell)
-            if info is None:
-                continue
-            try:
-                sort = self.bv_sort(info.elem_ty)
-            except UnsupportedConstruct:
-                sort = None
-            if sort is not None:
-                thrown.data[cell] = z3.Array(
-                    self.fresh(f"throw.{info.name}"), IDX, sort
-                )
-            thrown.init[cell] = z3.K(IDX, z3.BoolVal(True))
-            if cell in thrown.ptr_data:
-                thrown.ptr_data[cell] = {}
-        return thrown
-
     def op_cir_eh_terminate(self, op: Op, state: State):
         # 例外がここへ飛んでくれば std::terminate が呼ばれる。到達するかどうかは
         # 呼び出し側の `throws` の義務で見ているので、ここでは何もしない。
