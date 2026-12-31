@@ -64,3 +64,19 @@ fn caught_from_callee (o : optional) -> int {
     throws  { false }
     ensures { 0 ≤ result }
 }
+
+-- catch を通る経路で `*p` が 1 のままだとは言えない。呼び出し先は投げる前に
+-- 書き換えているかもしれないので、反例が出る。
+-- On the path through the catch, `*p` cannot be said to still be 1: the callee
+-- may have written before it threw, so a counterexample comes out.
+fn fill_or_throw (p : int*, x : int) {
+    requires { p ≢ nullptr }
+    modifies { p }
+    throws   { true }
+}
+
+fn value_after_throw (p : int*) -> int {
+    requires { p ≢ nullptr }
+    modifies { p }
+    ensures  { result ≡ 1 ∨ result ≡ 0 }
+}

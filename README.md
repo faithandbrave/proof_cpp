@@ -926,7 +926,7 @@ A mutex is always a class, so access to a member lock does not become `cir.get_m
 
 In ClangIR a `noexcept` function has its whole body wrapped in a `cir.try` whose catch calls `cir.eh.terminate`. That does not catch the exception; it ends the program when one arrives, so it is not treated as catching. A `try` written in the source is treated as catching.
 
-The body of a catch clause is verified too. An exception can leave only at a call, so the state as it stood just before each call in the try body is kept, and the catch is entered from each of those. What the callee did before it threw is not written in its contract, so the effects of that call are taken not to have happened. What a callee threw arrives here by the same route: calling a function declared `throws { 0 < x }` inside a try counts as catching it, and the enclosing function keeps its `throws { false }`. A postcondition is asked both on the path that leaves normally and on the path through the catch, and undefined behaviour inside the catch is caught.
+The body of a catch clause is verified too. An exception can leave only at a call, so the state as it stood just before each call in the try body is kept, and the catch is entered from each of those. What the callee did before it threw is not written in its contract. The state goes back to before that call's effects and then what the callee could have written -- what its `modifies` names, or everything reachable where there is no contract -- is returned to an unknown value. Leaving it as it stood before the call would prove something unchanged that had in fact been written. What is held, acquired or released, carries over: that is the handle on a forgotten release. What a callee threw arrives here by the same route: calling a function declared `throws { 0 < x }` inside a try counts as catching it, and the enclosing function keeps its `throws { false }`. A postcondition is asked both on the path that leaves normally and on the path through the catch, and undefined behaviour inside the catch is caught.
 
 ```
   [counterexample] undefined behaviour: division by zero
@@ -1896,7 +1896,6 @@ Not impossible in principle, but outside this design, which symbolically execute
 
 ### What is merely unimplemented
 
-- What a callee did before it threw (the effects of that call are taken not to have happened when the catch is entered; the destructors of local objects are run, as unwinding would)
 - Whether a destructor that does not declare `frees(owned)` released what it held (the body is checked for undefined behaviour; what it held is not settled without the declaration)
 - `contract_assert` (Clang does not implement P2900 yet, so it never reaches ClangIR; the same thing is written with `proof_assert` in the body)
 - Aliasing combinations among many pointer parameters of the same pointee type (six by default; `--alias-limit` raises it, at a steeply growing number of partitions)
@@ -1956,7 +1955,7 @@ The largest single difference from Lean is whether the logic is a dependent type
 
 - **Impossible in principle** (undecidability around termination, liveness, whether the specification says what was meant). Changing method does not remove these
 - **Needs a different model** (memory ordering, thread interleaving, priority inversion, a template as opposed to an instantiation). Outside this design, but a different design reaches them
-- **Merely unimplemented** (`contract_assert`, what a callee did before it threw). Work puts them in
+- **Merely unimplemented** (`contract_assert`, what a destructor without `frees(owned)` held). Work puts them in
 
 The limit of expressive power belongs to the second group. Widening what can be quantified over means leaving this decidable fragment, and at that moment the work moves to the side where a person writes the proof. How far the automatic side can be pushed is the question this design asks.
 

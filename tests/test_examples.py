@@ -78,6 +78,15 @@ CASES = [
         1,
         ["資源の解放忘れ", "return -2;"],
     ),
+    # 呼び出し先が投げるまでに書き換えたかもしれない先は、未知に戻す。
+    # 戻さないと、書き換えられたのに変わっていないことにして証明してしまう。
+    (
+        "15-exception/noexcept.cpp",
+        "c++17",
+        {"only": ["value_after_throw"]},
+        1,
+        ["事後条件 `result ≡ 1 ∨ result ≡ 0`"],
+    ),
     (
         "15-exception/noexcept.cpp",
         "c++17",

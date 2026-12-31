@@ -5393,6 +5393,25 @@ class Verifier:
                 states.extend(self.exec_ops(handler.ops, [entering]))
         return states
 
+    def _forget_on_throw(
+        self,
+        state: State,
+        callee_spec: spec_mod.FunctionSpec | None,
+        args: list[Value],
+    ) -> None:
+        """例外が飛んだ経路で、呼び出し先が書き換えたかもしれない先を未知に戻す。
+
+        契約に `modifies` が書いてあればその範囲だけ、無ければ届く範囲をまるごと
+        捨てる。資源の持ち主（確保したか、手放したか）は捨てない。そこは投げる
+        前後で引き継がれるべきもので、解放忘れを見るための手掛かりである。
+        """
+        if callee_spec is None:
+            self.forget_reachable(state, args, invalidate=False)
+            return
+        targets = self._declared_modifies(callee_spec, [state])
+        for cell in targets:
+            self.forget_cell(state, cell)
+
     def _try_can_throw(self, body: list[Op]) -> bool:
         """その try の本体から例外が飛びうるか。
 
@@ -5931,9 +5950,13 @@ class Verifier:
         args = [self.value_of(state, name) for name in operands]
         self._record_call_site(state, symbol, args)
         # try の中にいるなら、ここで例外が飛びうる。飛んだときに catch が見る
-        # 状態は、この呼び出しが効く前のものである。
+        # 状態は、この呼び出しの効果が入る前のものである。ただし「何も起きて
+        # いない」とは言えない。呼び出し先は、投げるまでに書き換えているかも
+        # しれないからである。書き換えうる先は、下で未知に戻す。
+        throw_point: State | None = None
         if self._throw_points and state.in_try > 0:
-            self._throw_points[-1].append(state.fork())
+            throw_point = state.fork()
+            self._throw_points[-1].append(throw_point)
         # 呼び出しの直前の状態。事後条件の `old(...)` はここで読む。
         before_call = state.fork()
 
@@ -6027,6 +6050,13 @@ class Verifier:
                 self.stdlib_used.append(symbol)
 
 
+
+        # 例外が飛んだ経路では、呼び出し先が投げるまでに何を書き換えたかが
+        # 分からない。宣言があればその範囲を、無ければ届く範囲をまるごと未知に
+        # 戻す。戻さずに「呼び出し前のまま」としてしまうと、書き換えられたのに
+        # 変わっていないことにして証明してしまう。
+        if throw_point is not None:
+            self._forget_on_throw(throw_point, callee_spec, args)
 
         # 戻り値は未知の値として置く。
         result: Value | None = None

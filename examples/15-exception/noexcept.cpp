@@ -185,3 +185,21 @@ int caught_from_callee(std::optional<int> o) noexcept
     }
     return r;
 }
+
+// 呼び出し先は、投げるまでに書き換えているかもしれない。catch へ入る状態では、
+// その呼び出しの効果が入る前に戻すが、「何も起きていない」とは言えない。
+// `modifies` に挙がっている先は未知に戻す。
+// A callee may have written before it threw. The state a catch is entered with
+// goes back to before that call's effects, but that is not the same as nothing
+// having happened: what its `modifies` names is returned to an unknown value.
+void fill_or_throw(int* p, int x);
+int value_after_throw(int* p)
+{
+    *p = 1;
+    try {
+        fill_or_throw(p, 2);
+    } catch (...) {
+        return *p;         // 1 のままとは限らない
+    }
+    return 0;
+}
