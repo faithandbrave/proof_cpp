@@ -27,3 +27,17 @@ int apply_capture(int x) noexcept
     auto f = [x]() { return x; };
     return f();
 }
+
+// 参照で捕獲したものを書き換えるラムダ。閉包はその変数へのポインタを持つので、
+// 契約からは `*(self.名前)` と書いて名指しできる。書き換えるなら `modifies` に
+// も挙げる。
+// A lambda that writes to what it captured by reference. The closure holds a
+// pointer to that variable, so a contract names it as `*(self.name)`; writing
+// to it also belongs in `modifies`.
+int accumulate(int n)
+{
+    int acc = 0;
+    auto add = [&acc](int x) { acc += x; };
+    add(n);
+    return acc;
+}

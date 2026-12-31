@@ -503,7 +503,15 @@ CASES = [
     ),
     ("56-ctor-spec/box.cpp", "c++23", {}, 0, ["証明できた"]),
     ("55-operator/user_defined.cpp", "c++23", {}, 0, ["証明できた"]),
+    # 参照キャプチャの書き換えも含む。閉包の中を `*(self.名前)` で名指しする。
     ("54-lambda/closure.cpp", "c++23", {}, 0, ["証明できた"]),
+    (
+        "54-lambda/closure.cpp",
+        "c++23",
+        {"only": ["accumulate"]},
+        0,
+        ["証明できた"],
+    ),
     ("53-reference/swap.cpp", "c++23", {"only": ["swap_two", "size_of", "pick"]}, 0, ["証明できた"]),
     ("53-reference/swap.cpp", "c++23", {"only": ["swap_broken"]}, 1, ["事後条件"]),
     # 空振りしやすい書き方。どれも反例が出なければならない。通ってしまったら、

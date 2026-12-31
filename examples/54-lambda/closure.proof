@@ -19,3 +19,22 @@ fn _ZZ13apply_captureiENK3$_0clEv (self : closure) -> int {
 fn apply_capture (x : int) -> int {
     throws { false }
 }
+
+-- 参照で捕獲したものは、閉包の中のポインタとして見える。桁あふれしないことは
+-- 呼び出し側の責任にし、何をするかは事後条件に書く。
+-- What was captured by reference shows up as a pointer inside the closure. That
+-- it does not overflow is the caller's duty; what it does goes in the
+-- postcondition.
+fn _ZZ10accumulateiENK3$_0clEi (self : closure, x : int) {
+    requires { -1000 ≤ x × x ≤ 1000 }
+    requires { -1000 ≤ *(self.acc) × *(self.acc) ≤ 1000 }
+    modifies { *(self.acc) }
+    ensures  { *(self.acc) ≡ old (*(self.acc)) + x }
+    throws   { false }
+}
+
+fn accumulate (n : int) -> int {
+    requires { -1000 ≤ n × n ≤ 1000 }
+    ensures  { result ≡ n }
+    throws   { false }
+}

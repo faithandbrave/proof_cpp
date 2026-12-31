@@ -1918,7 +1918,7 @@ The examples are split into one directory per category. Their comments are writt
 
 | Example | What it covers | What happens |
 |---|---|---|
-| [`closure.cpp`](examples/54-lambda/closure.cpp) | A contract for a lambda | A call to a lambda is handled like a call to any function with no contract, so saying anything about its result means giving the lambda a contract too. It has no name, so it is named by its mangled symbol, with the closure declared as the first argument |
+| [`closure.cpp`](examples/54-lambda/closure.cpp) | A contract for a lambda | A call to a lambda is handled like a call to any function with no contract, so saying anything about its result means giving the lambda a contract too. It has no name, so it is named by its mangled symbol, with the closure declared as the first argument. What was captured by reference shows up as a pointer inside the closure, named as `*(self.name)`, so writing to it can be stated in a contract |
 
 ### 53-reference
 
