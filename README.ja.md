@@ -1601,6 +1601,28 @@ AnTT には `≥` と `>` がなく、`b ≤ a` と書くのが流儀である�
 ループ不変条件では、その時点で見えている局所変数を名前で参照できる（ClangIR が `cir.alloca "i"` の形で名前を保持しているため）。
 ポインタについては `p ≢ nullptr` と `*p` が書ける。
 
+### オブジェクトの状態を問う
+
+標準ライブラリの型が持っている状態は、契約から名前で問える。
+処理系が追っているものと同じものを読むので、本体で起きたことがそのまま契約に反映される。
+
+| 書き方 | 意味 |
+|---|---|
+| `size v` / `capacity v` | 要素数と容量。`size p` はポインタの指す領域の要素数にも使う |
+| `contains m k` | 連想コンテナが鍵 `k` を持っているか（鍵が整数のとき） |
+| `engaged o` / `held o` | `std::optional` が値を持っているか、持っている値 |
+| `locked m` | `std::mutex` を取っているか |
+| `valid f` | `std::future` がまだ結果を取り出せるか |
+| `nul s` | C の文字列の終端の位置（`strlen` が返すもの） |
+| `bytes_of p` | その領域のバイト数（`memcpy` の長さと突き合わせる） |
+
+```
+fn lookup (m : const map&, k : int) -> int {
+    requires { contains m k }      -- 鍵を持っていることは呼び出し側の責任
+    throws   { false }             -- だから at は投げない
+}
+```
+
 ### 名前を付ける (predicate / ghost fn / lemma)
 
 検証器が持っている語彙（`size`、`separated`、`bytes`）は決まった数しかない。

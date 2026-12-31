@@ -1306,6 +1306,27 @@ Functions are applied by juxtaposition: `abs x`, `max a b`, `cond (0 < x) (r ≡
 
 Integers in these expressions are read as mathematical integers that do not overflow. Writing `a + b ≤ intMax` therefore means "the (non-overflowing) sum of a and b fits in an int". The available constants (`intMax`, `sizeMax`, `charBit` and so on; the `INT_MAX` spelling works too) are derived from the target environment. In loop invariants you may refer to the local variables visible at that point by name, because ClangIR keeps them as `cir.alloca "i"`. For pointers, `p ≢ nullptr` and `*p` can be written.
 
+### Asking about the state of an object
+
+The state a standard library type carries can be asked for by name from a contract. It reads what the verifier itself tracks, so what happened in the body shows up in the contract.
+
+| Written as | Meaning |
+|---|---|
+| `size v` / `capacity v` | The number of elements and the capacity; `size p` also gives the extent a pointer points at |
+| `contains m k` | Whether an associative container holds the key `k` (for an integer key) |
+| `engaged o` / `held o` | Whether a `std::optional` holds a value, and the value it holds |
+| `locked m` | Whether a `std::mutex` is held |
+| `valid f` | Whether a `std::future` can still yield its result |
+| `nul s` | Where a C string ends, which is what `strlen` returns |
+| `bytes_of p` | How many bytes a region has, to be matched against the length given to `memcpy` |
+
+```
+fn lookup (m : const map&, k : int) -> int {
+    requires { contains m k }      -- holding the key is the caller's duty
+    throws   { false }             -- so at does not throw
+}
+```
+
 ### Giving something a name (predicate / ghost fn / lemma)
 
 The vocabulary the verifier holds -- `size`, `separated`, `bytes` -- is a fixed and finite one. A predicate gives a name to anything beyond it. Predicates are expanded where they are used, so they can take storage as an argument.
