@@ -1209,6 +1209,26 @@ class KeyMembershipTest(unittest.TestCase):
             f"代入で移していない旗がある: {sorted(missing)}",
         )
 
+    def test_only_scalar_references_read_as_their_value(self) -> None:
+        """`int&` は値として読み、クラスへの参照は場所のままにすること。
+
+        場所のままだと `a ≡ old b` が「同じ対象を指すか」になり、値を比べた
+        つもりの契約が必ず偽になる。逆にクラスまで値にすると、`size v` の
+        ように場所を取る関数へ渡せなくなる。
+        """
+        cases = (
+            ([("int &", "a"), ("const double &", "b")], {"a", "b"}),
+            ([("const vector &", "v"), ("std::string &", "s")], set()),
+            ([("int *", "p"), ("int", "n")], set()),
+            ([("size_t &", "k"), ("unsigned long &", "m")], {"k", "m"}),
+        )
+        for params, expected in cases:
+            fspec = spec_mod.FunctionSpec(name="f", params=params, return_type=None)
+            self.assertEqual(
+                symexec.Verifier._scalar_reference_params(fspec), expected, params
+            )
+        self.assertEqual(symexec.Verifier._scalar_reference_params(None), set())
+
     def test_an_expression_is_shown_back_readably(self) -> None:
         """誤りを知らせるときに、内部表現ではなく書いた形に近いものを見せること。"""
         for text, shown in (

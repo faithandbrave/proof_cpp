@@ -1,0 +1,27 @@
+-- 名前だけで対象の値を表す。
+-- The name alone denotes the value.
+fn swap_two (a : int&, b : int&) {
+    modifies { a }
+    modifies { b }
+    throws   { false }
+    ensures  { a ≡ old b }
+    ensures  { b ≡ old a }
+}
+
+-- ポインタのつもりで書いても同じ。控えずに書いているので反例が出る。
+-- Written as though it were a pointer, it reads the same. Nothing was saved
+-- first, so a counterexample is expected.
+fn swap_broken (a : int&, b : int&) {
+    modifies { a }
+    modifies { b }
+    throws   { false }
+    ensures  { *a ≡ old (*b) }
+    ensures  { *b ≡ old (*a) }
+}
+
+-- クラスへの参照は場所のまま。
+-- A reference to a class stays a place.
+fn size_of (v : const vector&) -> size_t {
+    throws  { false }
+    ensures { result ≡ size v }
+}

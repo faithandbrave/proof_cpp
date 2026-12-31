@@ -600,6 +600,10 @@ class Verifier:
         self.entry_ssa: dict[str, str] = {}
         # 値渡しのクラス引数。SSA 名 -> 解決したクラスの型表記。
         self._record_params: dict[str, str] = {}
+        # 仕様で `int&` のように宣言された引数の名前。式のなかでは対象の値として
+        # 読む。クラスの参照（`const vector&` など）は場所のままにしておく。
+        # `size v` のように場所を取る関数へ渡すからである。
+        self._scalar_refs: set[str] = set()
         # 仮想関数表。クラス名 -> 行き先の並び。
         self.vtables = self._collect_vtables()
         # vptr を読んだ SSA 名 -> その vptr を取った静的な型のクラス名。
@@ -1560,6 +1564,7 @@ class Verifier:
         self.loops_with_measure = 0
         self.gaps = []
         self._sat_cache = {}
+        self._scalar_refs = self._scalar_reference_params(fspec)
         self.current_symbol = func.symbol
         self.entry_measures = []
         self.recursive_calls = 0
@@ -7141,12 +7146,26 @@ class Verifier:
         if isinstance(node, spec_mod.Ref):
             if node.name in env:
                 return env[node.name]
-            return self._lookup_spec_name(node.name, state, retval, bindings, local_scope)
+            found = self._lookup_spec_name(node.name, state, retval, bindings, local_scope)
+            if node.name in self._scalar_refs:
+                # `int&` のような参照は、C++ では名前がそのまま対象を指す。
+                # 場所のままにしておくと `a ≡ old b` が「同じ対象を指すか」に
+                # なってしまい、値を比べたつもりの契約が必ず偽になる。
+                return self._spec_deref(found, state)
+            return found
 
         if isinstance(node, spec_mod.Unary):
             if node.op == "¬":
                 return z3.Not(self._to_bool(recur(node.operand)))
             if node.op == "*":
+                if (
+                    isinstance(node.operand, spec_mod.Ref)
+                    and node.operand.name in self._scalar_refs
+                ):
+                    # `int&` の引数は名前だけで対象を指すが、ポインタのつもりで
+                    # `*a` と書いても同じものとして読む。どちらの書き方でも
+                    # 通るほうが親切である。
+                    return recur(node.operand)
                 return self._spec_deref(recur(node.operand), state)
             inner = self._to_bv(recur(node.operand))
             return -inner if node.op == "-" else inner
@@ -7670,6 +7689,59 @@ class Verifier:
                 raise UnsupportedConstruct("仕様から読めないポインタの指す先")
             return Value(cell.elem_ty, table[key])
         return self._value_to_bv(self.load_mem(state, place, cell.elem_ty))
+
+    # 値として持てる型。これらへの参照は、式のなかで対象の値として読む。
+    _SCALAR_TYPE_NAMES = frozenset(
+        {
+            "bool",
+            "char",
+            "signed char",
+            "unsigned char",
+            "short",
+            "unsigned short",
+            "int",
+            "unsigned",
+            "unsigned int",
+            "long",
+            "unsigned long",
+            "long long",
+            "unsigned long long",
+            "size_t",
+            "ptrdiff_t",
+            "float",
+            "double",
+            "long double",
+            "int8_t",
+            "int16_t",
+            "int32_t",
+            "int64_t",
+            "uint8_t",
+            "uint16_t",
+            "uint32_t",
+            "uint64_t",
+        }
+    )
+
+    @classmethod
+    def _scalar_reference_params(
+        cls, fspec: spec_mod.FunctionSpec | None
+    ) -> set[str]:
+        """仕様で `int&` のように宣言された引数の名前を集める。
+
+        クラスの参照は入れない。`size v` のように場所を取る関数へ渡すので、
+        場所のままにしておく必要がある。
+        """
+        if fspec is None:
+            return set()
+        names: set[str] = set()
+        for tytext, name in fspec.params:
+            if "&" not in tytext or "*" in tytext:
+                continue
+            base = tytext.replace("&", " ").replace("const", " ")
+            base = " ".join(base.split())
+            if base in cls._SCALAR_TYPE_NAMES:
+                names.add(name)
+        return names
 
     @staticmethod
     def _places_equal(lhs, rhs):

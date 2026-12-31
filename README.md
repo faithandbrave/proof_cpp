@@ -195,7 +195,7 @@ Rechecking the proof artifact: proof
 
 This path touches neither ClangIR nor the symbolic execution. A file whose contents no longer match the hash in the manifest is reported as a disagreement, so a rewritten query cannot pass, and the hash of the source is kept as well, so a proof written before an edit cannot pass as a proof of the code after it. Refuted conditions are written out too, recorded as expecting `sat` -- a counterexample exists -- so that a counterexample quietly disappearing is also reported as a disagreement.
 
-Writing out and re-solving all 86 translation units of the examples across the 51 categories re-solved every one of the 41 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run.
+Writing out and re-solving all 87 translation units of the examples across the 52 categories re-solved every one of the 41 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run.
 
 Passing `--emit-proof` together with `--emit-llvm` marks the functions in the LLVM IR that was written out.
 
@@ -1284,6 +1284,8 @@ Both the AnTT spelling and an ASCII spelling are accepted; ASCII is easier to ty
 
 AnTT has no `≥` or `>`; the idiom is to write `b ≤ a`. This verifier accepts both, but the examples follow AnTT and write `0 < whole`.
 
+A reference parameter denotes the object by name, as in C++. For a reference to a scalar, as in `int&`, `ensures { a ≡ old b }` compares values; writing `*a` as though it were a pointer reads as the same thing. A reference to a class -- `const vector&` and the like -- stays a place, so it can be handed to functions that take one, as in `size v`. A frame condition names the place either way: `modifies { a }`.
+
 Comparisons chain as they do in mathematics. `0 ≤ k ≤ 1` means the same as `0 ≤ k × k ≤ 1`, and expands to that form with the middle term on both sides. Reading it instead as `(0 ≤ k) ≤ 1` -- a boolean compared with a number -- makes it a condition that always holds, and the contract written down then quietly says nothing. It was read that way at first, and `ensures { 0 ≤ result ≤ 10 }` was proved for a function returning 1000000. It now reads as a chain, pinned by a unit test.
 
 Functions are applied by juxtaposition: `abs x`, `max a b`, `cond (0 < x) (r ≡ x) (r ≡ 0)`. Available are `abs` / `min` / `max` / `cond`, along with `let x = e in f` and `if c then a else b`.
@@ -1809,6 +1811,12 @@ The examples are split into one directory per category. Their comments are writt
 | Example | What it covers | What happens |
 |---|---|---|
 | [`jump.cpp`](examples/43-goto/jump.cpp) | `goto` and labels | A loop written with a backward `goto` is proved from the invariant and the measure put on its label. The cleanup idiom is shown free of leaks and double releases with no contract at all; the version that mistakes its target and the one that jumps over an assignment are each refuted |
+
+### 53-reference
+
+| Example | What it covers | What happens |
+|---|---|---|
+| [`swap.cpp`](examples/53-reference/swap.cpp) | How the name of a reference reads | A parameter of type `int&` denotes the value by name alone (`*a` reads the same), so an exchange is written `a ≡ old b`; written without saving first it is refuted. A reference to a class stays a place, for use as in `size v` |
 
 ### 52-vacuous
 
