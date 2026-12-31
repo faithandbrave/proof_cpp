@@ -100,3 +100,39 @@ void cat_overflows() noexcept
     char dst[4] = "ab";
     std::strcat(dst, "cd");
 }
+
+// 終端の位置は、書き換えうる場面ではすべて捨てなければならない。捨て忘れると、
+// 書き換えたあとも古い長さを返す。経路ごとに一度ずつ確かめておく。
+// The terminator's position has to be dropped wherever it might be written over;
+// otherwise a stale length survives. Each path is checked once here.
+void opaque_write(char*) noexcept;
+
+std::size_t forgets_after_opaque() noexcept
+{
+    char buf[8] = "abc";
+    opaque_write(buf);
+    return std::strlen(buf);
+}
+
+std::size_t forgets_after_memset() noexcept
+{
+    char buf[8] = "abc";
+    std::memset(buf, 'x', 8);
+    return std::strlen(buf);
+}
+
+std::size_t forgets_after_alias() noexcept
+{
+    char buf[8] = "abc";
+    char* p = buf;
+    p[3] = 'd';
+    return std::strlen(buf);
+}
+
+std::size_t forgets_after_memcpy() noexcept
+{
+    char buf[8] = "abc";
+    char other[8] = "xyzw";
+    std::memcpy(buf, other, 5);
+    return std::strlen(buf);
+}

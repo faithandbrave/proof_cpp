@@ -1089,6 +1089,7 @@ class Verifier:
         except UnsupportedConstruct:
             sort = None
         if sort is not None:
+            state.counters.pop((place.cell, NUL_INDEX), None)
             state.data[place.cell] = z3.Array(self.fresh(f"mem.{cell.name}"), IDX, sort)
         if place.cell in state.ptr_data:
             state.ptr_data[place.cell] = {}
@@ -4386,6 +4387,10 @@ class Verifier:
             isinstance(filler.expr, z3.BitVecNumRef) and filler.expr.as_long() == 0
         )
         cell = target.expr.cell
+        # 埋めたら、終端の位置は当てにできない。0 で埋めたなら埋めた先頭が終端に
+        # なり、ほかの値ならその範囲に終端は無いが、範囲の先に残っているかも
+        # しれない。どちらも「分からない」に倒すほうが安全である。
+        state.counters.pop((cell, NUL_INDEX), None)
         if cell in state.data:
             range_sort = state.data[cell].range()
             if zeroed:
@@ -4398,6 +4403,7 @@ class Verifier:
         for member in self.with_members({cell}):
             state.init[member] = z3.K(IDX, z3.BoolVal(True))
             state.touched.add(member)
+            state.counters.pop((member, NUL_INDEX), None)
             if zeroed and member in state.data:
                 state.data[member] = z3.K(
                     IDX, z3.BitVecVal(0, state.data[member].range().size())
@@ -4447,6 +4453,7 @@ class Verifier:
                         z3.BitVecVal(number, sort.size()),
                     )
                 state.data[cell] = array
+                state.counters.pop((cell, NUL_INDEX), None)
             state.init[cell] = z3.K(IDX, z3.BoolVal(True))
             state.touched.add(cell)
         if not wrote_all:

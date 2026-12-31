@@ -314,6 +314,36 @@ CASES = [
         1,
         ["呼び出し先の事前条件"],
     ),
+    # 終端の位置を捨てる経路を、1 つずつ見張る。まとめて 1 件にすると、どれか
+    # 1 つが通るようになっても残りで失敗し続けるので気づけない。
+    (
+        "57-literal/bytes.cpp",
+        "c++23",
+        {"only": ["forgets_after_opaque"]},
+        1,
+        ["事後条件"],
+    ),
+    (
+        "57-literal/bytes.cpp",
+        "c++23",
+        {"only": ["forgets_after_memset"]},
+        1,
+        ["事後条件"],
+    ),
+    (
+        "57-literal/bytes.cpp",
+        "c++23",
+        {"only": ["forgets_after_alias"]},
+        1,
+        ["事後条件"],
+    ),
+    (
+        "57-literal/bytes.cpp",
+        "c++23",
+        {"only": ["forgets_after_memcpy"]},
+        1,
+        ["事後条件"],
+    ),
     ("56-ctor-spec/box.cpp", "c++23", {}, 0, ["証明できた"]),
     ("55-operator/user_defined.cpp", "c++23", {}, 0, ["証明できた"]),
     ("54-lambda/closure.cpp", "c++23", {}, 0, ["証明できた"]),

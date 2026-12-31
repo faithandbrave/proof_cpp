@@ -53,3 +53,25 @@ fn cat_fits () {
 fn cat_overflows () {
     throws { false }
 }
+
+-- どれも「3 のまま」とは言えない。言えてしまったら、捨てる処理が抜けている。
+-- None of these can still claim 3; if one could, a drop is missing.
+fn forgets_after_opaque () -> size_t {
+    throws  { false }
+    ensures { result ≡ 3 }
+}
+
+fn forgets_after_memset () -> size_t {
+    throws  { false }
+    ensures { result ≡ 3 }
+}
+
+fn forgets_after_alias () -> size_t {
+    throws  { false }
+    ensures { result ≡ 3 }
+}
+
+fn forgets_after_memcpy () -> size_t {
+    throws  { false }
+    ensures { result ≡ 3 }
+}
