@@ -1,0 +1,19 @@
+-- 確かめてあるので通る。
+-- Checked, so it goes through.
+fn guarded_list (l : const list&) -> int {
+    throws { false }
+}
+
+fn guarded_fl (f : const forward_list&) -> int {
+    throws { false }
+}
+
+-- 確かめていない。どちらも反例が出る。
+-- Unchecked: both are refuted.
+fn unguarded_list (l : const list&) -> int {
+    throws { false }
+}
+
+fn unguarded_back (l : const list&) -> int {
+    throws { false }
+}

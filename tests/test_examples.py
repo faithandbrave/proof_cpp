@@ -327,6 +327,21 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # 連結リストの先頭と末尾。空の列では未定義動作。
+    (
+        "68-list/front.cpp",
+        "c++23",
+        {"only": ["guarded_list", "guarded_fl"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "68-list/front.cpp",
+        "c++23",
+        {"only": ["unguarded_list", "unguarded_back"]},
+        1,
+        ["呼び出し先の事前条件"],
+    ),
     # イテレータを動かした先が終端かどうか。断じていたのをやめ、見張りで立てる。
     (
         "67-iterator/past_end.cpp",

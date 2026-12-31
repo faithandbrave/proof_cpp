@@ -1262,7 +1262,7 @@ ENTRIES: list[StdEntry] = [
     # `front` と `back` は添字が決まっているので、要素の値とも結べる。ひとつの
     # 項目にまとめていると、どちらの添字かを書けない。
     _entry(
-        rf"^_ZN{_CV}{_NS}\d*(?:vector|array|basic_string|basic_string_view|span|deque)I.*E5front",
+        rf"^_ZN{_CV}{_NS}\d*(?:vector|array|basic_string|basic_string_view|span|deque|list|forward_list)I.*E5front",
         "std::vector::front",
         [
             ("requires", "0 < size this"),
@@ -1272,7 +1272,7 @@ ENTRIES: list[StdEntry] = [
         "空の列に対しては未定義動作。返した参照は、列が変更されると無効になる",
     ),
     _entry(
-        rf"^_ZN{_CV}{_NS}\d*(?:vector|array|basic_string|basic_string_view|span|deque)I.*E4back",
+        rf"^_ZN{_CV}{_NS}\d*(?:vector|array|basic_string|basic_string_view|span|deque|list)I.*E4back",
         "std::vector::back",
         [
             ("requires", "0 < size this"),
