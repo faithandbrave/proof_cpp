@@ -203,3 +203,16 @@ int value_after_throw(int* p)
     }
     return 0;
 }
+
+// 投げうる関数にも事後条件を書ける。事後条件は正常に戻ったときの約束なので、
+// `throw` で抜けた経路には課さない（投げうることは `throws` のほうで言う）。
+// A function that may throw can carry a postcondition too: a postcondition is a
+// promise about returning normally, so it is not imposed on a path that left by
+// `throw` -- that it may throw is said by `throws`.
+int positive_or_throw(int x)
+{
+    if (x < 0) {
+        throw std::runtime_error("negative");
+    }
+    return x;
+}

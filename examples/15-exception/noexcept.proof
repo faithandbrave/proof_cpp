@@ -80,3 +80,10 @@ fn value_after_throw (p : int*) -> int {
     modifies { p }
     ensures  { result ≡ 1 ∨ result ≡ 0 }
 }
+
+-- 投げうることと、正常に戻ったときの約束を、両方書ける。
+-- Both that it may throw and what it promises on returning normally.
+fn positive_or_throw (x : int) -> int {
+    throws  { x < 0 }
+    ensures { result ≡ x }
+}

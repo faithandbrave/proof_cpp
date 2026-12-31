@@ -441,6 +441,9 @@ class State:
     in_try: int = 0
     status: str = "run"  # run / return / break / continue / goto
     retval: Value | None = None
+    # この経路が `throw` で抜けたか。抜けたなら戻り値が無いので、事後条件は
+    # 課さない（`throws` の条件のほうで、投げうることを言う）。
+    threw: bool = False
     # `goto` で跳ぶ先のラベル。status が "goto" のときだけ意味を持つ。
     goto_label: str | None = None
     # 本体に入った時点のパス条件。切れ目（ラベル）で任意の状態を作るときに、
@@ -485,6 +488,7 @@ class State:
             in_try=self.in_try,
             status=self.status,
             retval=self.retval,
+            threw=self.threw,
             goto_label=self.goto_label,
             entry_pc=list(self.entry_pc),
             cut_origin=set(self.cut_origin),
@@ -1960,9 +1964,13 @@ class Verifier:
                         )
                     )
 
-        # 事後条件を各パスで確かめる。
+        # 事後条件を各パスで確かめる。`throw` で抜けた経路には課さない。戻り値が
+        # 無いので `result` を評価できず、そもそも事後条件は正常に戻ったときの
+        # 約束である（投げうることは `throws` の条件のほうで言う）。
         if fspec:
             for st in finals:
+                if st.threw:
+                    continue
                 for clause in fspec.of_kind("ensures"):
                     self._result_names = {"result"}
                     if clause.result_name:
@@ -6274,6 +6282,7 @@ class Verifier:
             "`throw` から先（例外が飛んだあと）は検証していない"
         )
         state.status = "return"
+        state.threw = True
         # この経路は `throw` で抜ける。出口で分かる誤り（解放忘れなど）は、
         # `return` ではなくここを指す。
         state.exit_loc = getattr(op, "loc", None)
