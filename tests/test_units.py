@@ -1209,6 +1209,19 @@ class KeyMembershipTest(unittest.TestCase):
             f"代入で移していない旗がある: {sorted(missing)}",
         )
 
+    def test_the_library_only_clauses_are_not_offered_to_users(self) -> None:
+        """契約表だけが使う節を、`.proof` に書けるものとして案内しないこと。
+
+        書いても呼び出し側の置き換えにしか効かないので、一覧に出ていると
+        「書いたのに効かない」という形になる。
+        """
+        for kind in spec_mod._LIBRARY_ONLY_KINDS:
+            self.assertNotIn(kind, spec_mod._CLAUSE_KINDS, kind)
+        # 契約表はこれらを使い続けている（外したまま忘れていないこと）。
+        used = {kind for entry in stdlib.ENTRIES for kind, _ in entry.clauses}
+        for kind in spec_mod._LIBRARY_ONLY_KINDS:
+            self.assertIn(kind, used, f"`{kind}` を使っている項目が無い")
+
     def test_a_chained_comparison_reads_as_mathematics_does(self) -> None:
         """`0 ≤ k ≤ 1` が、数学と同じ意味に読まれること。
 

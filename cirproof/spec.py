@@ -424,6 +424,15 @@ _BINARY_LEVELS: list[tuple[str, ...]] = [
     ("*", "/", "%"),
 ]
 
+# 標準ライブラリの契約表だけが使う節。`.proof` に書いても呼び出し側の
+# 置き換えにしか効かないので、利用者向けの一覧には出さない。
+_LIBRARY_ONLY_KINDS = (
+    # 戻り値の旗を、条件そのものとして置く。
+    "sets_result_pred",
+    # 戻り値の旗を、分からないものとして置く。
+    "sets_result_unknown",
+)
+
 _CLAUSE_KINDS = (
     "requires",
     "ensures",
@@ -451,10 +460,7 @@ _CLAUSE_KINDS = (
     "removes",
     # 先頭と末尾のイテレータが、同じ列の正しい並びであること。
     "same_range",
-    # 戻り値の旗を、条件そのものとして置く。
-    "sets_result_pred",
-    # 戻り値の旗を、分からないものとして置く。
-    "sets_result_unknown",
+
 )
 
 
