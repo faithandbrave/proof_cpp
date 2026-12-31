@@ -142,3 +142,17 @@ void copy_into(std::optional<int>& dst, const std::optional<int>& src) noexcept
 {
     dst = src;
 }
+
+// 空にしたあとは、値を持たないことが分かる。
+// libc++ では `reset` が内部の基底クラスに置かれているので、そちらの綴りでも
+// 契約に当たるようにしてある。当たらないと、空にしたのに「持つかもしれない」
+// のままになる。
+// After clearing, it is known to hold nothing. In libc++ `reset` sits on an
+// internal base class, and the contract matches that spelling too; without it,
+// a cleared optional would still be "might hold something".
+bool empty_after_reset() noexcept
+{
+    std::optional<int> o(5);
+    o.reset();
+    return o.has_value();
+}

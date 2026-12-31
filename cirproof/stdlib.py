@@ -916,11 +916,15 @@ ENTRIES: list[StdEntry] = [
         [("clears", "engaged")],
         "値を持たない状態で構築する",
     ),
+    # `reset` は libc++ では内部の基底クラス（`__optional_destruct_base`）に
+    # 置かれている。`has_value` が `__optional_storage_base` に当たるのと同じで、
+    # そちらも見ないと、空にしたあとに「値を持たない」が言えない。
     _entry(
-        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*optionalI.*E5reset",
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*"
+        r"(?:optional|__optional_destruct_base)I.*E5reset",
         "std::optional::reset",
         [("clears", "engaged")],
-        "",
+        "値を持たない状態にする",
     ),
     # 値を持たなくする操作を先に照合する。
     _entry(

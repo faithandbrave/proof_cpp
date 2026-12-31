@@ -1,0 +1,18 @@
+-- どれも反例が出るのが正しい。証明できた日があれば、知りすぎている。
+-- A counterexample is the right answer to each. A proof means too much is known.
+
+fn twice_assigned () -> int {
+    ensures { result ≡ 3 }
+}
+
+fn swapped (a : int, b : int) -> int {
+    ensures { result ≡ a }
+}
+
+fn reset_then_has () -> bool {
+    ensures { result }
+}
+
+fn unknown_opt (o : optional) -> int {
+    ensures { result ≡ 1 }
+}

@@ -56,3 +56,8 @@ fn copy_into (dst : optional&, src : const optional&) {
     throws   { false }
     ensures  { engaged dst ≡ engaged src }
 }
+
+fn empty_after_reset () -> bool {
+    ensures { ¬ result }
+    throws  { false }
+}
