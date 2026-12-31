@@ -1,0 +1,18 @@
+
+-- 取れたかどうかを確かめてから解放している。
+-- The result is checked before unlocking.
+fn try_checked () {
+    throws { false }
+}
+
+-- 確かめずに解放している。反例が出る。
+-- Unlocked without checking. A counterexample is expected.
+fn try_unchecked () {
+    throws { false }
+}
+
+-- 取れたのに解放していない。反例が出る。
+-- Taken and not released. A counterexample is expected.
+fn try_forgotten () {
+    throws { false }
+}

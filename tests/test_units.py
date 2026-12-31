@@ -1464,6 +1464,18 @@ class ObserverContractTest(unittest.TestCase):
         self.assertIsNotNone(spec)
         self.assertEqual([c.source for c in spec.of_kind("resizes")], ["arg1"])
 
+    def test_try_lock_takes_both_paths(self) -> None:
+        """`try_lock` を、取れた道と取れなかった道の両方として扱うこと。
+
+        片方に決めると、取れていないのに解放する形か、取ったまま手放さない形の
+        どちらかを見逃す。
+        """
+        symbol = "_ZNSt3__15mutex8try_lockB11n240000qe23Ev"
+        self.assertIsNone(stdlib.unsupported_reason(symbol), "打ち切らずに扱う")
+        spec = stdlib.lookup(symbol)
+        self.assertIsNotNone(spec)
+        self.assertEqual([c.source for c in spec.of_kind("tries_acquire")], ["this"])
+
     def test_reset_is_decided_by_the_pointer_it_was_given(self) -> None:
         """`reset()` と `reset(q)` を、渡したポインタの値で見分けること。
 

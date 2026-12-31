@@ -203,13 +203,21 @@ ENTRIES: list[StdEntry] = [
     # 黙って「取らなかった」ことにすると、続く unlock を誤って咎める。
     _entry(
         rf"^_ZN{_NS}\d*(?:{_LOCKABLE}|{_RECURSIVE}|unique_lockI.*E)"
-        rf"(?:8try_lock|12try_lock_for|14try_lock_until|15try_lock_shared){_TAG}",
+        rf"(?:8try_lock|12try_lock_for|14try_lock_until){_TAG}",
         "std::mutex::try_lock",
-        [],
+        # 取れたかどうかは戻り値で決まる（[thread.mutex.requirements.mutex]）。
+        # 片方に決めず、取れた道と取れなかった道の両方を作る。
+        [("tries_acquire", "this")],
+        "取れたときだけ握る。戻り値を確かめてから unlock すること",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*(?:{_LOCKABLE}|{_RECURSIVE}|unique_lockI.*E)"
+        rf"15try_lock_shared{_TAG}",
+        "std::mutex::try_lock_shared",
+        [("tries_acquire", "this")],
+        "取れたときだけ握る。戻り値を確かめてから unlock すること",
         "",
-        "",
-        "",
-        "try_lock は取得できたかどうかが戻り値で決まるため、まだ扱えない",
+        "[共有]",
     ),
     # unique_lock::release は所有を外すだけで、ロックは解放しない
     # （[thread.lock.unique.mod]）。解放したと記録すると、解放忘れを見逃す。

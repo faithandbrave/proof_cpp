@@ -1103,7 +1103,8 @@ Standard library functions carry no annotations. Their bodies are not part of wh
 |---------|----------|
 | `std::mutex::lock` / `unlock` (including `shared_mutex` and friends) | Acquire and release; acquiring twice is self-deadlock |
 | `std::shared_mutex::lock_shared` / `unlock_shared` | A read lock, taken and released |
-| `std::mutex::try_lock` / `std::unique_lock::release` | Whether the lock was taken is decided by the return value, and release drops ownership without unlocking, so verification stops there |
+| `std::mutex::try_lock` | Both the path where the lock was taken and the one where it was not are built. Only checking the result before unlocking goes through: unlocking without checking is reported as unlocking a lock not held, and taking it without releasing as a resource not let go |
+| `std::unique_lock::release` | It drops ownership without unlocking, so verification stops there |
 | `at` / `operator[]` / `find` on `std::map` and `unordered_map` | at throws out_of_range when the element is absent, which is defined behaviour; operator[] inserts; find returns end() when nothing matches |
 | Alignment | When a pointer reinterpreted as `char*` and advanced lands off the element boundary, reading or writing there as the original type is refuted ([basic.align]/1). Reading it a byte at a time is fine anywhere |
 | An unsigned integer wrapping around | The wrap is defined as a modulo of a power of two ([basic.fundamental]/2), so it is not reported by itself. A `v.size() - i` is caught only once a postcondition such as `ensures { result ≤ size v }` is written down |

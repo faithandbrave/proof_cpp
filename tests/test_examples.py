@@ -623,9 +623,28 @@ CASES = [
     (
         "06-concurrency/unique_lock.cpp",
         "c++17",
-        {"only": ["deferred_then_locked", "locked_at_construction"], "check_all": True},
+        {
+            "only": ["deferred_then_locked", "locked_at_construction", "try_checked"],
+            "check_all": True,
+        },
         0,
         ["証明できた"],
+    ),
+    # try_lock は取れた道と取れなかった道の両方を見る。片方に決めると、
+    # 握っていないものの解放か、握ったままの取りこぼしを見逃す。
+    (
+        "06-concurrency/unique_lock.cpp",
+        "c++17",
+        {"only": ["try_unchecked"], "check_all": True},
+        1,
+        ["保持していないロックの解放"],
+    ),
+    (
+        "06-concurrency/unique_lock.cpp",
+        "c++17",
+        {"only": ["try_forgotten"], "check_all": True},
+        1,
+        ["資源の手放し忘れ"],
     ),
     (
         "06-concurrency/unique_lock.cpp",

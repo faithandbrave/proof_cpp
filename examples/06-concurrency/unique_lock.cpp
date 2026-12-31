@@ -34,3 +34,33 @@ void locked_at_construction()
     std::unique_lock<std::mutex> lk(m);
     shared_counter = 1;
 }
+
+// try_lock は取れたかどうかが戻り値で決まる。取れた道と取れなかった道の両方を
+// 見るので、戻り値を確かめてから解放する形だけが通る。
+// Whether a `try_lock` succeeded is decided by its result. Both the path where
+// it did and the path where it did not are examined, so only checking the
+// result before unlocking goes through.
+void try_checked() noexcept
+{
+    if (m.try_lock()) {
+        m.unlock();
+    }
+}
+
+// 取れたかどうかを見ずに解放している。取れていなければ、握っていないものを
+// 解放することになる。
+// Unlocked without checking: on the path where it was not taken, this unlocks
+// something not held.
+void try_unchecked() noexcept
+{
+    m.try_lock();
+    m.unlock();
+}
+
+// 取れたのに解放していない。
+// Taken and not released.
+void try_forgotten() noexcept
+{
+    if (m.try_lock()) {
+    }
+}

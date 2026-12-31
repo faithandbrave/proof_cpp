@@ -1358,7 +1358,8 @@ void free_int(int* p) frees(p);
 | `std::mutex::lock` / `unlock`（`shared_mutex` などを含む） | 取得と解放。二重取得は自己デッドロック |
 | `std::recursive_mutex` | 段を重ねて取得でき、取得した段数だけ解放が要る |
 | `std::shared_mutex::lock_shared` / `unlock_shared` | 読み取りロックの取得と解放 |
-| `std::mutex::try_lock` / `std::unique_lock::release` | 取得できたかどうかが戻り値で決まる、あるいは所有だけ外すため、未対応として打ち切る |
+| `std::mutex::try_lock` | 取れた道と取れなかった道の両方を作る。戻り値を確かめてから解放する形だけが通り、確かめずに解放する形は「保持していないロックの解放」、取れたのに手放さない形は「資源の手放し忘れ」になる |
+| `std::unique_lock::release` | ロックを解放せずに所有だけ外すため、未対応として打ち切る |
 | `std::lock_guard` / `std::unique_lock` / `std::scoped_lock` | 構築で取得し、破棄で解放する。`defer_lock` は取らず、`adopt_lock` は引き継ぎ、`try_to_lock` は未対応として打ち切る |
 | `operator new` / `operator delete` | 確保と解放 |
 | `std::unique_ptr` / `std::shared_ptr` | 受け取ったポインタを握り、破棄で解放する。空のときの `operator*` は未定義動作 |

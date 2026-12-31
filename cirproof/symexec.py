@@ -6762,6 +6762,38 @@ class Verifier:
 
         self.assumed_calls.append(callee_spec.name)
 
+        # 取れたかどうかが戻り値で決まる操作（try_lock）。取れた道と取れなかった
+        # 道の両方を作る。どちらか一方に決めてしまうと、続く unlock を誤って
+        # 咎めるか、取れていないのに握っていることにしてしまう。
+        tries = callee_spec.of_kind("tries_acquire")
+        if tries and op.results and result is not None:
+            taken = state
+            missed = state.fork()
+            for clause in tries:
+                try:
+                    target = self._resource_target(clause, args, bindings, result)
+                except UnsupportedConstruct:
+                    target = None
+                if target is None:
+                    continue
+                if target in taken.held:
+                    # すでに握っているものを try_lock すると、再帰でなければ
+                    # 動作は未定義である（[thread.mutex.requirements.mutex]）。
+                    self.require(
+                        taken,
+                        z3.BoolVal(False),
+                        "double-lock",
+                        f"`{self.lock_decls.get(target, target)}` をすでに握った"
+                        "まま try_lock している",
+                        op.header.strip(),
+                    )
+                else:
+                    taken.held[target] = f"lock{clause.qualifier}"
+                    self.lock_summary.add(self.lock_decls.get(target, target))
+            taken.vals[op.results[0]] = Value(result.ty, z3.BoolVal(True))
+            missed.vals[op.results[0]] = Value(result.ty, z3.BoolVal(False))
+            return [taken, missed]
+
         # 失敗して null を返しうる関数（malloc、fopen など）。呼び出し元が
         # 戻り値を確かめているかどうかを見るため、null のパスも作る。
         if (
