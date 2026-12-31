@@ -1360,13 +1360,23 @@ class Verifier:
             bv = z3.Extract(self.spec_width - 1, 0, bv)
         return bv * z3.BitVecVal(width, self.spec_width)
 
-    def check_bounds(self, state: State, place: Place, op: Op) -> None:
+    def check_bounds(
+        self, state: State, place: Place, op: Op, access: Type | None = None
+    ) -> None:
         cell = self.cells[place.cell]
         limit = self.element_count(state, place.cell)
         if limit is None:
             # 大きさが分からない。契約に `size p` を書けば検査できる。
             return
         bound, described = limit
+        # バイト列として覗いているなら、添字はバイトを数えている。オブジェクトは
+        # その大きさだけのバイトの並びとして触れてよいので（[basic.types]/4）、
+        # 要素数で区切ると正しいコードを咎めることになる。
+        if isinstance(access, IntType) and access.width == 8:
+            size = self._element_bytes(cell.elem_ty)
+            if size > 1:
+                bound = bound * z3.BitVecVal(size, 64)
+                described = f"{described} × {size} バイト"
         off = place.offset
         in_range = z3.And(z3.UGE(off, z3.BitVecVal(0, 64)), z3.ULT(off, bound))
         self.require(
@@ -2610,20 +2620,24 @@ class Verifier:
             self._put_unknown(op, state)
             return None
         cell = self.cells[place.cell]
-        self.check_bounds(state, place, op)
 
         # 型を読み替えた読み出し。読めたことにすると、以後の計算が別の型の値を
         # 持ち回ることになるので、未知の値を置いて先へ進む。
         m = re.search(r",\s*(\S+)\s*$", op.header.strip())
         access = self.ty(m.group(1)) if m is not None else None
+        self.check_bounds(state, place, op, access)
         if access is not None and not self._check_type_punning(
             state, place, access, op, "読み出している"
         ):
             self._put_unknown(op, state)
             return None
         if access is not None and not self._same_access(cell.elem_ty, access):
-            # 許されるが、中身を追えないアクセス。バイトとしての読み出しが
-            # これにあたる（`unsigned char` で覗く形）。値は未知として進む。
+            # 許されるが、同じ型としては読めないアクセス。`unsigned char` で
+            # 覗く形がこれにあたる。先頭のバイトなら値が決まるので、取り出す。
+            byte = self._byte_of(state, place, cell, access, op)
+            if byte is not None:
+                state.vals[op.results[0]] = byte
+                return None
             self.gaps.append(
                 f"`{cell.name}`（`{cell.elem_ty}`）を `{access}` として読み出して"
                 "いる。規格上は許されるが、読めた値までは追っていない"
@@ -2798,6 +2812,35 @@ class Verifier:
             "!cir.ptr<!void>",
             "!cir.vptr",
         )
+
+    def _byte_of(
+        self, state: State, place: Place, cell: Cell, access: Type, op: Op
+    ) -> Value | None:
+        """オブジェクトを `unsigned char` で覗いた値。読めなければ None。
+
+        添字でバイトを数えられるのは先頭だけである。記憶域の添字は要素を数えて
+        いるので、`p[1]` は「2 バイト目」ではなく「2 つめの要素」を指してしまう。
+        下位バイトがどちらの端にあるかはエンディアンで決まる。
+        """
+        if not isinstance(access, IntType) or access.width != 8:
+            return None
+        if self._offset_key(place.offset) != 0:
+            return None
+        if not isinstance(cell.elem_ty, (IntType, BoolType)):
+            # 浮動小数点はビット列として取り出す経路がまだない。
+            return None
+        value = self.load_mem(state, place, cell.elem_ty)
+        raw = value.expr
+        if isinstance(raw, z3.BoolRef) or not z3.is_bv(raw):
+            return None
+        width = raw.size()
+        if width < 8:
+            return None
+        if self.env.target.endianness == "little":
+            bits = z3.Extract(7, 0, raw)
+        else:
+            bits = z3.Extract(width - 1, width - 8, raw)
+        return Value(access, bits)
 
     def _uninitialized_kind(self, cell: Cell | None = None) -> str:
         """不定値の読み出しをどう呼ぶか。
@@ -3771,6 +3814,14 @@ class Verifier:
         limit = None if moved.is_null else self.element_count(state, moved.cell)
         if cell is not None and limit is not None:
             bound, described = limit
+            # バイト列として進めているなら、添字はバイトを数えている。
+            # オブジェクトはその大きさだけのバイトの並びとして触れてよい。
+            pointee = base.ty.pointee if isinstance(base.ty, PtrType) else None
+            if isinstance(pointee, IntType) and pointee.width == 8:
+                size = self._element_bytes(cell.elem_ty)
+                if size > 1:
+                    bound = bound * z3.BitVecVal(size, 64)
+                    described = f"{described} × {size} バイト"
             self.require(
                 state,
                 z3.And(z3.UGE(moved.offset, z3.BitVecVal(0, 64)), z3.ULE(moved.offset, bound)),

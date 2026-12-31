@@ -593,7 +593,7 @@ int read_as_int(float f)
          `f` is an object of `!cir.float`, read as `!s32i` ([basic.lval]/11)
 ```
 
-What is allowed is the type of the object itself, the same type differing only in signedness, and access as `char`, `unsigned char` or `std::byte`. Viewing an object as bytes is allowed by the standard and is let through, but the value read is not followed, and a note says so.
+What is allowed is the type of the object itself, the same type differing only in signedness, and access as `char`, `unsigned char` or `std::byte`. When an object is viewed as bytes it may be touched as a sequence of as many bytes as it is wide ([basic.types.general]/4), so anything inside `sizeof` is not out of bounds. On a little-endian target the first byte is the low eight bits, and there the value is settled. For a byte other than the first, storage indexed by element cannot point at which byte it is, so the bounds are checked and the value is left unknown, with a note saying so.
 
 Access to an object placed in a byte array is let through. What is built with placement new lands there, and reporting it would hold correct code at fault. Because it leans that way, a shape that really is undefined behaviour — writing an `int` into `char buf[4]` — is missed.
 
@@ -1742,7 +1742,7 @@ The examples are split into one directory per category. Their comments are writt
 
 | Example | What it covers | What happens |
 |---|---|---|
-| [`punning.cpp`](examples/46-aliasing/punning.cpp) | [basic.lval]/11 | Reading or writing an object that is a `float` as an `int` is refuted. Access through the same type differing only in signedness, and copying the bits with `memcpy`, go through |
+| [`punning.cpp`](examples/46-aliasing/punning.cpp) | [basic.lval]/11 | Reading or writing an object that is a `float` as an `int` is refuted. Access through the same type differing only in signedness, and copying the bits with `memcpy`, go through. Viewing an object as bytes stays inside `sizeof`, and the first byte's value is settled |
 
 ### 45-ctor
 
@@ -1874,7 +1874,7 @@ Not impossible in principle, but outside this design, which symbolically execute
 
 - Virtual inheritance (a base marked `virtual`: where the base sits is decided at run time, so which slot of which table is not settled statically)
 - A pointer to member function that points at a virtual function (it walks the virtual table from `this` as raw bytes)
-- What is seen when an object is viewed as bytes (the access itself is let through as allowed; the value read is not followed)
+- The value of a byte other than the first when an object is viewed as bytes (storage is indexed by element, so only the first byte can be pointed at)
 - Unwinding after a `throw` (the path is read up to the `throw` and stops there)
 - The body of a destructor that does not declare `frees(owned)` (without that declaration, what it was holding is unknown)
 - What is held at the point of a throw, as seen from the side that caught it (the catch is verified, but what is held is taken from before the try)

@@ -46,3 +46,30 @@ int by_memcpy(float f)
     std::memcpy(&out, &f, sizeof(out));
     return out;
 }
+
+// オブジェクトをバイト列として覗く。その大きさだけのバイトの並びとして触れて
+// よいので（[basic.types.general]/4）、`sizeof` の中なら範囲外にならない。
+// Viewing an object as bytes. It may be touched as a sequence of as many bytes
+// as it is wide ([basic.types.general]/4), so anything inside `sizeof` is not
+// out of bounds.
+unsigned char first_byte(unsigned v)
+{
+    return *reinterpret_cast<unsigned char*>(&v);
+}
+
+// 先頭以外のバイト。記憶域の添字は要素を数えているので、何バイト目かを値として
+// 取り出せるのは先頭だけである。範囲の検査は通り、値だけが未知として残る。
+// A byte other than the first. Storage is indexed by element, so the only byte
+// whose value can be taken out is the first; the bounds go through and only the
+// value is left unknown.
+unsigned char second_byte(unsigned v)
+{
+    return reinterpret_cast<unsigned char*>(&v)[1];
+}
+
+// 大きさを越えたバイト。これは範囲外である。
+// A byte past the width: this is out of bounds.
+unsigned char past_the_end(unsigned v)
+{
+    return reinterpret_cast<unsigned char*>(&v)[4];
+}

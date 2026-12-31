@@ -1445,9 +1445,25 @@ CASES = [
     (
         "46-aliasing/punning.cpp",
         "c++17",
-        {"only": ["as_signed", "by_memcpy"]},
+        {"only": ["as_signed", "by_memcpy", "first_byte"]},
         0,
         [],
+    ),
+    # バイト列として覗く。`sizeof` の中なら範囲外にならず、先頭のバイトは
+    # 値まで決まる。
+    (
+        "46-aliasing/punning.cpp",
+        "c++17",
+        {"only": ["second_byte"]},
+        1,
+        ["読めた値までは追っていない"],
+    ),
+    (
+        "46-aliasing/punning.cpp",
+        "c++17",
+        {"only": ["past_the_end"]},
+        1,
+        ["要素数 1 × 4 バイト"],
     ),
     (
         "46-aliasing/punning.cpp",

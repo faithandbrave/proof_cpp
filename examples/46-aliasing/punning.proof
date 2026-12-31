@@ -12,3 +12,15 @@ fn as_signed (u : unsigned int) -> int {
 
 fn by_memcpy (f : float) -> int {
 }
+
+-- リトルエンディアンの環境では、先頭のバイトは下位 8 ビットである。
+-- On a little-endian target the first byte is the low eight bits.
+fn first_byte (v : unsigned int) -> unsigned char {
+    ensures { result ≡ v - (v / 256) * 256 }
+}
+
+fn second_byte (v : unsigned int) -> unsigned char {
+}
+
+fn past_the_end (v : unsigned int) -> unsigned char {
+}
