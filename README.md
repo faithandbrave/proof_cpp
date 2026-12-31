@@ -160,6 +160,7 @@ target_link_libraries(geometry PUBLIC proof_cpp::contract)
 ./verify foo.cpp --only f --only g          # restrict to certain functions
 ./verify foo.cpp --unroll 16                # unroll a loop instead of giving an invariant
 ./verify foo.cpp --emit-llvm foo.ll         # emit LLVM IR only if the proof succeeds
+./verify foo.cpp --instantiate 'Ring<int, 4>'  # instantiate a template, then verify it
 ./verify foo.cpp --emit-proof proof/        # write the proof artifact out as SMT-LIB2
 ./verify --recheck proof/                   # solve the written proof again, on its own
 ```
@@ -430,7 +431,44 @@ instantiation.
 template class Ring<int, 4>;   // every member function appears in ClangIR
 ```
 
+To leave the source alone, name it with `--instantiate`: the verifier assembles
+a translation unit that includes the source and does nothing but instantiate.
+Locations in the report come from the included file, so they point at the lines
+of the source as they are.
+
+```sh
+./verify foo.cpp --instantiate 'Ring<long, 2>'    # a class template
+./verify foo.cpp --instantiate 'twice<short>'     # a function template
+```
+
+**Which instantiation is verified bears on what the proof means.** The contract
+of `twice` (`ensures result ≡ 2 * v`) goes through at int and at long, but
+adding `--instantiate 'twice<short>'` produces a counterexample: `short + short`
+is promoted to `int` before the addition, and converting the result back to
+`short` truncates it. A contract can hold for every instantiation in use and
+break the moment the template is instantiated at another type.
+
 The whole of it is in [`examples/36-template/`](examples/36-template/).
+
+### Why the template itself cannot be proved
+
+That ClangIR holds only instantiations is not an accident of implementation but
+a consequence of what C++ templates are. The meaning of a template's body is
+not fixed until its arguments are: name lookup of dependent names (two-phase
+lookup), overload resolution, `if constexpr`, `sizeof`, and above all
+**specialisation** -- `vector<bool>`, where one argument makes the body another
+thing entirely. Anything proved of a template once is false as soon as one
+specialisation exists.
+
+The code generator stops at the same place: a declaration with a dependent type
+is dropped (`CIRGenTypes.cpp` returns on `isDependentType()`). Emitting CIR with
+parameterised types would mean adding type parameters to the CIR types
+themselves and a generation path over dependent ASTs -- and then, to fix the
+meaning of a body without its arguments, a mechanism that constrains the
+interface completely, the way Rust's trait bounds do. A C++ concept constrains
+syntax, not meaning. This is not something a compiler option adds; it is another
+language. Rattle and Rust can prove things about generics as generics because
+their languages bind that down.
 
 ## Verification across function boundaries
 

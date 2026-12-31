@@ -151,6 +151,7 @@ target_link_libraries(geometry PUBLIC proof_cpp::contract)
 ./verify examples/01-integer/shift.cpp --std c++20     # 言語バージョンを変える
 ./verify examples/01-integer/undefined_behavior.cpp --all   # 契約が無い関数も UB 検査する
 ./verify foo.cpp --emit-llvm foo.ll         # 証明が通ったときだけ LLVM IR を出す
+./verify foo.cpp --instantiate 'Ring<int, 4>'  # テンプレートを実体化してから検証する
 ./verify foo.cpp --emit-proof proof/        # 証明の成果物（SMT-LIB2）を書き出す
 ./verify --recheck proof/                   # 書き出した証明を別経路で解き直す
 ./verify foo.cpp -X=-Iinclude               # コンパイラへ引数を渡す（1 つずつ `=` で繋ぐ）
@@ -400,7 +401,35 @@ fn twice (v : auto) -> auto {
 template class Ring<int, 4>;   // メンバ関数がすべて ClangIR に現れる
 ```
 
+ソースを書き換えたくないときは `--instantiate` で指定する。
+検証器が、ソースを取り込んで実体化だけを書いた翻訳単位を組み立てる。
+報告に出る位置は取り込んだ先のものなので、ソースの行がそのまま指される。
+
+```sh
+./verify foo.cpp --instantiate 'Ring<long, 2>'    # クラステンプレート
+./verify foo.cpp --instantiate 'twice<short>'     # 関数テンプレート
+```
+
+**どの実体で検証するかは、証明の意味に効く。**
+`twice` の契約（`ensures result ≡ 2 * v`）は int と long の実体では通るが、`--instantiate 'twice<short>'` を足すと反例が出る。
+`short + short` は `int` へ昇格してから計算され、結果を `short` へ戻すところで切り詰められるためである。
+実際に使っている実体が通っても、別の型で実体化した瞬間に破れる契約がある、ということが見える。
+
 全体は [`examples/36-template/`](examples/36-template/) にある。
+
+### なぜ「テンプレートそのもの」を証明できないのか
+
+ClangIR に実体化したものしか現れないのは、実装の都合ではなく C++ の仕様の帰結である。
+テンプレートの本体の意味は、実引数が決まるまで定まらない。
+依存名の名前解決（二段階名前検索）、オーバーロード解決、`if constexpr`、`sizeof`、そして何より**特殊化**（`vector<bool>` のように、ある実引数だけ中身が別物になる）があるためである。
+テンプレートについて一度証明したことは、特殊化が 1 つあるだけで偽になる。
+
+ClangIR の生成側でも、依存型に出会った宣言はそこで打ち切られる（`CIRGenTypes.cpp` で `isDependentType()` を見て戻る）。
+パラメタライズドタイプを持つ CIR を出すには、CIR の型そのものに型引数を足し、依存した AST に対する生成経路を作ることになる。
+そのうえで本体の意味を実引数なしに決めるには、インターフェースを完全に縛る仕組み（Rust のトレイト境界のようなもの）が要る。
+C++ のコンセプトは構文的な制約であって、意味を縛るものではない。
+つまりこれは、コンパイルオプションで足せる範囲ではなく、別の言語を用意する話になる。
+Rattle や Rust が「ジェネリクスのまま証明できる」のは、言語の側でそこを縛っているからである。
 
 ## 関数をまたいだ検証
 

@@ -98,10 +98,12 @@ class Module:
 
 
 _LOC_RE = re.compile(r"\s+loc\((?:[^()\[\]]|\[[^\]]*\])*\)")
-_ALIAS_RE = re.compile(r"^(![A-Za-z_][\w.]*)\s*=\s*(.+)$")
+# 型の別名。負の非型テンプレート引数があると、別名そのものに `-` が入る
+# （`!rec_proof3A3Aranged3Cint2C_-52C_53E`）。
+_ALIAS_RE = re.compile(r"^(![A-Za-z_][\w.$-]*)\s*=\s*(.+)$")
 # 属性の別名。ビットフィールドの情報（`#bfi_a = #cir.bitfield_info<...>`）が
 # モジュールの先頭にまとめて置かれ、演算からは名前で参照される。
-_ATTR_ALIAS_RE = re.compile(r"^(#[A-Za-z_][\w.]*)\s*=\s*(.+)$")
+_ATTR_ALIAS_RE = re.compile(r"^(#[A-Za-z_][\w.$-]*)\s*=\s*(.+)$")
 _SSA_RE = re.compile(r"%[\w.]+")
 _RESULT_RE = re.compile(r"^((?:%[\w.]+\s*,\s*)*%[\w.]+)\s*=\s*(.*)$")
 _OPNAME_RE = re.compile(r"^([a-z_][\w.]*)")

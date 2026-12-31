@@ -15,6 +15,7 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 import traceback
 from dataclasses import dataclass
 from pathlib import Path
@@ -65,6 +66,72 @@ CONTRACT_HEADER = Path(__file__).resolve().parent.parent / "include" / "proof_cp
 
 
 # --- ClangIR の生成 --------------------------------------------------------
+
+
+def instantiation_unit(source: Path, wanted: list[str], *, as_class: bool) -> str:
+    """名指しされたテンプレートを実体化するだけの翻訳単位を組み立てる。
+
+    ClangIR に現れるのは実体化されたものだけなので、ソースのどこにも使われて
+    いないテンプレートは検証の対象にならない。ソースへ明示的実体化を書き足す
+    代わりに、ソースを取り込んだうえで実体化だけを書いた翻訳単位を作る。報告に
+    出る位置は取り込んだ先のものなので、ソースの行がそのまま指される。
+
+    クラステンプレートは明示的実体化で全メンバを、関数テンプレートは外部結合の
+    関数の中でアドレスを取ることで定義を要求する。
+    """
+    lines = [
+        "// proof_cpp が検証のために組み立てた翻訳単位。",
+        "// A translation unit the verifier assembled in order to verify.",
+        f'#include "{source.resolve()}"',
+        "",
+    ]
+    for index, name in enumerate(wanted):
+        if as_class:
+            lines.append(f"template class {name};")
+        else:
+            # 関数テンプレートは、外部結合の関数の中でアドレスを取って定義を
+            # 要求する。名前空間スコープの `static` 変数に入れると、その変数
+            # ごと出力から落ちることがあり、実体が CIR に現れない。
+            lines.append(
+                f"void proof_cpp_instantiate_{index}()"
+                f" {{ (void)&{name}; }}"
+            )
+    return "\n".join(lines) + "\n"
+
+
+def emit_cir_with_instantiations(
+    source: Path,
+    wanted: list[str],
+    std: str,
+    clang: str,
+    extra_args: list[str] | None = None,
+) -> tuple[str, str]:
+    """名指しされたテンプレートを実体化したうえで ClangIR を得る。
+
+    クラステンプレートと関数テンプレートで書き方が違い、名前だけではどちらか
+    分からない。クラスとして試し、通らなければ関数として試す。どちらも通らな
+    ければ、両方の誤りを添えて止める。
+    """
+    errors: list[str] = []
+    with tempfile.TemporaryDirectory() as tmp:
+        for as_class in (True, False):
+            unit = Path(tmp) / ("as_class.cpp" if as_class else "as_function.cpp")
+            unit.write_text(
+                instantiation_unit(source, wanted, as_class=as_class), encoding="utf-8"
+            )
+            try:
+                text = emit_cir(unit, std, clang, extra_args)
+            except SystemExit as exc:
+                errors.append(f"{'クラス' if as_class else '関数'}として: {exc}")
+                continue
+            kind = "クラステンプレート" if as_class else "関数テンプレート"
+            return text, kind
+    raise SystemExit(
+        "名指しされたテンプレートを実体化できなかった: "
+        + "、".join(wanted)
+        + "\n"
+        + "\n".join(errors)
+    )
 
 
 def emit_cir(source: Path, std: str, clang: str, extra_args: list[str] | None = None) -> str:
@@ -638,8 +705,19 @@ def verify_file(
     fail_on: str = "any",
     json_out: Path | None = None,
     certificate: cert_mod.Certificate | None = None,
+    instantiate: list[str] | None = None,
 ) -> int:
-    cir_text = emit_cir(source, std, clang, extra_args)
+    if instantiate:
+        cir_text, kind = emit_cir_with_instantiations(
+            source, instantiate, std, clang, extra_args
+        )
+        print(
+            f"実体化して検証する（{kind}）: "
+            + "、".join(f"`{name}`" for name in instantiate)
+        )
+        print()
+    else:
+        cir_text = emit_cir(source, std, clang, extra_args)
     if show_cir:
         print(cir_text)
 
@@ -1927,6 +2005,14 @@ def main(argv: list[str] | None = None) -> int:
         help="浮動小数点の結果が NaN や無限大にならないことも確かめる",
     )
     parser.add_argument(
+        "--instantiate",
+        action="append",
+        default=None,
+        metavar="NAME",
+        help="このテンプレートを実体化してから検証する（例: --instantiate 'Ring<int, 4>'）。"
+        "ソースに明示的実体化を書き足さずに、使われていない実体を検証できる",
+    )
+    parser.add_argument(
         "--emit-proof",
         type=Path,
         default=None,
@@ -2084,6 +2170,7 @@ def main(argv: list[str] | None = None) -> int:
         fail_on=args.fail_on,
         json_out=args.json_out,
         certificate=certificate,
+        instantiate=args.instantiate,
     )
 
     manifest_sha = ""

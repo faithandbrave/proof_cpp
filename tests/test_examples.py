@@ -1214,6 +1214,33 @@ CASES = [
         1,
         ["活性でないメンバ `i` を読み出している"],
     ),
+    # 使われていない実体を、ソースを書き換えずに実体化して検証する。short で
+    # 実体化すると、整数昇格のあとで切り詰められるので契約が破れる。
+    (
+        "36-template/generic.cpp",
+        "c++17",
+        {"instantiate": ["twice<short>"], "only": ["twice"]},
+        1,
+        ["実体化して検証する（関数テンプレート）", "twice<short>"],
+    ),
+    # クラステンプレートの新しい実体を、契約を 1 行も足さずに検証する。処理系が
+    # 知っている型なら、実体ごとの契約もそのたびに組み立てられる。
+    (
+        "38-dependent/dependent.cpp",
+        "c++17",
+        {
+            "extra_args": ["-Iinclude"],
+            "instantiate": ["proof::ranged<int, -5, 5>"],
+            "check_all": True,
+            "only": ["proof::ranged<int, -5, 5>::add"],
+        },
+        0,
+        [
+            "実体化して検証する（クラステンプレート）",
+            "proof::ranged<int, -5, 5>",
+            "中身は -5 以上 5 以下の int である",
+        ],
+    ),
     # 空でない列・null でないポインタ・0 でない除数。検査が型へ移る。
     (
         "41-nonempty/head.cpp",
@@ -1258,6 +1285,7 @@ def run_case(name: str, std: str, options: dict) -> tuple[int, str]:
             check_all=options.get("check_all", False),
             check_nan=options.get("check_nan", False),
             extra_args=options.get("extra_args"),
+            instantiate=options.get("instantiate"),
         )
     return code, buffer.getvalue()
 
