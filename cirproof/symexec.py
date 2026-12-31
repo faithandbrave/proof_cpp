@@ -3181,6 +3181,142 @@ class Verifier:
             state.vals[op.results[1]] = Value(BoolType(), z3.Not(no_overflow))
         return None
 
+    # ---- ビットフィールド -------------------------------------------------
+    #
+    # `f.a` は `cir.get_member` で記憶域の単位を指すポインタを取り、そこから
+    # `cir.get_bitfield` で切り出す形になる。幅と位置は `#cir.bitfield_info` に
+    # 入っていて、演算からは `#bfi_a` のような名前で参照される。
+    # 位置は記憶域の単位の下位ビットから数える（リトルエンディアンを前提とする。
+    # ビットフィールドの割り付けは処理系定義であり [class.bit]/1、ここでは
+    # ClangIR が出した位置をそのまま使う）。
+
+    _BITFIELD_RE = re.compile(
+        r"bitfield_info<name\s*=\s*\"(?P<name>[^\"]*)\",\s*"
+        r"storage_type\s*=\s*(?P<storage>![\w.]+),\s*"
+        r"size\s*=\s*(?P<size>\d+),\s*offset\s*=\s*(?P<offset>\d+),\s*"
+        r"is_signed\s*=\s*(?P<signed>true|false)"
+    )
+
+    def _bitfield_info(self, text: str) -> tuple[str, int, int, int, bool]:
+        """`#cir.bitfield_info<...>` を (名前, 記憶域の幅, 幅, 位置, 符号付き) に読む。"""
+        body = text.strip()
+        if not body.startswith("#cir."):
+            body = self.module.attr_aliases.get(body, body)
+        m = self._BITFIELD_RE.search(body)
+        if m is None:
+            raise UnsupportedConstruct(f"読み取れないビットフィールドの情報: {text}")
+        storage = self.ty(m.group("storage"))
+        if not isinstance(storage, IntType):
+            raise UnsupportedConstruct(f"ビットフィールドの記憶域の型が読めない: {text}")
+        return (
+            m.group("name"),
+            storage.width,
+            int(m.group("size")),
+            int(m.group("offset")),
+            m.group("signed") == "true",
+        )
+
+    def _bitfield_storage(self, state: State, place: Place, width: int):
+        """ビットフィールドが入っている記憶域の単位を、幅をそろえて読む。"""
+        cell = self.cells[place.cell]
+        value = self.load_mem(state, place, cell.elem_ty)
+        raw = value.expr
+        if not z3.is_bv(raw):
+            raise UnsupportedConstruct("ビットフィールドの記憶域が値として読めない")
+        if raw.size() < width:
+            raw = z3.ZeroExt(width - raw.size(), raw)
+        elif raw.size() > width:
+            raw = z3.Extract(width - 1, 0, raw)
+        return raw
+
+    def op_cir_get_bitfield(self, op: Op, state: State):
+        m = re.search(
+            r"cir\.get_bitfield(?:\s+align\(\d+\))?\s*\(\s*(?P<info>#[^,]+),\s*"
+            r"(?P<ptr>%[\w.]+)\s*:.*?->\s*(?P<result>![\w.<>, ]+?)\s*$",
+            op.header.strip(),
+        )
+        if m is None:
+            raise UnsupportedConstruct(f"読み取れない get_bitfield: {op.header.strip()}")
+        name, storage_width, size, offset, _ = self._bitfield_info(m.group("info"))
+        ptr = self.value_of(state, m.group("ptr"))
+        if not isinstance(ptr.expr, Place) or ptr.expr.is_null:
+            raise UnsupportedConstruct("ビットフィールドの読み出し先が記憶域を指していない")
+        if not self.check_access(state, ptr.expr, op, "読み出し"):
+            self._put_unknown(op, state)
+            return None
+        ty = self.ty(m.group("result"))
+        if not isinstance(ty, IntType):
+            raise UnsupportedConstruct(f"ビットフィールドの型が読めない: {op.header.strip()}")
+        raw = self._bitfield_storage(state, ptr.expr, storage_width)
+        field = z3.Extract(offset + size - 1, offset, raw)
+        if ty.width > size:
+            field = (
+                z3.SignExt(ty.width - size, field)
+                if ty.signed
+                else z3.ZeroExt(ty.width - size, field)
+            )
+        elif ty.width < size:
+            field = z3.Extract(ty.width - 1, 0, field)
+        state.vals[op.results[0]] = Value(ty, z3.simplify(field))
+        del name
+        return None
+
+    def op_cir_set_bitfield(self, op: Op, state: State):
+        m = re.search(
+            r"cir\.set_bitfield(?:\s+align\(\d+\))?\s*\(\s*(?P<info>#[^,]+),\s*"
+            r"(?P<ptr>%[\w.]+)\s*:[^,]+,\s*(?P<value>%[\w.]+)\s*:.*?"
+            r"->\s*(?P<result>![\w.<>, ]+?)\s*$",
+            op.header.strip(),
+        )
+        if m is None:
+            raise UnsupportedConstruct(f"読み取れない set_bitfield: {op.header.strip()}")
+        _, storage_width, size, offset, is_signed = self._bitfield_info(m.group("info"))
+        ptr = self.value_of(state, m.group("ptr"))
+        if not isinstance(ptr.expr, Place) or ptr.expr.is_null:
+            raise UnsupportedConstruct("ビットフィールドの書き込み先が記憶域を指していない")
+        if not self.check_access(state, ptr.expr, op, "書き込み", writing=True):
+            return None
+        written = self.value_of(state, m.group("value"))
+        if not z3.is_bv(written.expr):
+            raise UnsupportedConstruct("ビットフィールドへ書く値が読めない")
+
+        raw = self._bitfield_storage(state, ptr.expr, storage_width)
+        narrow = written.expr
+        if narrow.size() > size:
+            narrow = z3.Extract(size - 1, 0, narrow)
+        elif narrow.size() < size:
+            narrow = z3.ZeroExt(size - narrow.size(), narrow)
+        # 入る幅だけを残して、記憶域の単位のその位置へ置き直す。幅に収まらない
+        # 値は切り捨てられる（C++20 以降は符号付きでも 2 の補数での切り捨て、
+        # [conv.integral]/3）。未定義動作ではないので、そのまま写す。
+        mask = ((1 << size) - 1) << offset
+        keep = raw & z3.BitVecVal(~mask & ((1 << storage_width) - 1), storage_width)
+        placed = z3.ZeroExt(storage_width - size, narrow) << offset
+        cell = self.cells[ptr.expr.cell]
+        updated = keep | placed
+        elem_width = self.bv_sort(cell.elem_ty).size()
+        if elem_width < storage_width:
+            updated = z3.Extract(elem_width - 1, 0, updated)
+        elif elem_width > storage_width:
+            updated = z3.ZeroExt(elem_width - storage_width, updated)
+        self.store_mem(state, ptr.expr, Value(cell.elem_ty, z3.simplify(updated)))
+
+        if op.results:
+            ty = self.ty(m.group("result"))
+            if not isinstance(ty, IntType):
+                raise UnsupportedConstruct(f"ビットフィールドの型が読めない: {op.header.strip()}")
+            back = narrow
+            if ty.width > size:
+                back = (
+                    z3.SignExt(ty.width - size, back)
+                    if is_signed
+                    else z3.ZeroExt(ty.width - size, back)
+                )
+            elif ty.width < size:
+                back = z3.Extract(ty.width - 1, 0, back)
+            state.vals[op.results[0]] = Value(ty, z3.simplify(back))
+        return None
+
     def op_cir_get_member(self, op: Op, state: State):
         """構造体のメンバを指すポインタ。
 

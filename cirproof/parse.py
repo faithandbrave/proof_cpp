@@ -86,6 +86,8 @@ class Global:
 @dataclass
 class Module:
     aliases: dict[str, str]
+    # 属性の別名。`#bfi_a` のような名前から、その本文を引く。
+    attr_aliases: dict[str, str]
     attributes: str
     funcs: dict[str, Func]
     globals: dict[str, Global] = field(default_factory=dict)
@@ -97,6 +99,9 @@ class Module:
 
 _LOC_RE = re.compile(r"\s+loc\((?:[^()\[\]]|\[[^\]]*\])*\)")
 _ALIAS_RE = re.compile(r"^(![A-Za-z_][\w.]*)\s*=\s*(.+)$")
+# 属性の別名。ビットフィールドの情報（`#bfi_a = #cir.bitfield_info<...>`）が
+# モジュールの先頭にまとめて置かれ、演算からは名前で参照される。
+_ATTR_ALIAS_RE = re.compile(r"^(#[A-Za-z_][\w.]*)\s*=\s*(.+)$")
 _SSA_RE = re.compile(r"%[\w.]+")
 _RESULT_RE = re.compile(r"^((?:%[\w.]+\s*,\s*)*%[\w.]+)\s*=\s*(.*)$")
 _OPNAME_RE = re.compile(r"^([a-z_][\w.]*)")
@@ -541,6 +546,7 @@ def parse_module(text: str) -> Module:
     lines = text.splitlines()
 
     aliases: dict[str, str] = {}
+    attr_aliases: dict[str, str] = {}
     attributes = ""
     funcs: dict[str, Func] = {}
     globals_: dict[str, Global] = {}
@@ -564,6 +570,13 @@ def parse_module(text: str) -> Module:
                 i += 1
                 continue
 
+        if stripped.startswith("#"):
+            m = _ATTR_ALIAS_RE.match(stripped)
+            if m:
+                attr_aliases[m.group(1)] = m.group(2).rstrip()
+                i += 1
+                continue
+
         if stripped.startswith("cir.func") or stripped.startswith("cir.global"):
             block, i = _take_block(lines, i)
             head = block[0].strip()
@@ -583,6 +596,7 @@ def parse_module(text: str) -> Module:
 
     return Module(
         aliases=aliases,
+        attr_aliases=attr_aliases,
         attributes=attributes,
         funcs=funcs,
         globals=globals_,

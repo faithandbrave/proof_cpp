@@ -1191,6 +1191,14 @@ CASES = [
         1,
         ["`proof::ranged<int, 0, 100>::ranged` の事前条件"],
     ),
+    # ビットフィールド。幅から決まる値域、切り捨て、隣の欄が変わらないこと。
+    (
+        "39-bitfield/flags.cpp",
+        "c++17",
+        {},
+        0,
+        ["red_of", "neighbour_kept", "signed_range"],
+    ),
 ]
 
 

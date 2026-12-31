@@ -1,0 +1,31 @@
+-- 幅 5 ビットの符号なしなので、読み出した値は 0 以上 32 未満である。
+-- Five unsigned bits, so a value read lies between 0 and 31.
+fn red_of (c : Rgb) -> unsigned int {
+    ensures { result < 32 }
+}
+
+-- 収まる値を書けば、そのまま読み出せる。
+-- A value that fits comes back unchanged.
+fn set_then_get (v : unsigned int) -> unsigned int {
+    requires { v < 32 }
+    ensures  { result ≡ v }
+}
+
+-- 記憶域の単位を共有していても、隣の欄は変わらない。
+-- The neighbouring field is untouched, shared storage unit or not.
+fn neighbour_kept (v : unsigned int) -> unsigned int {
+    requires { v < 32 }
+    ensures  { result ≡ 9 }
+}
+
+-- 収まらない値は切り捨てられる。
+-- A value too wide is truncated.
+fn truncated () -> unsigned int {
+    ensures { result ≡ 0 }
+}
+
+-- 符号付き 4 ビットの値域。
+-- The range of four signed bits.
+fn signed_range (s : Signed) -> int {
+    ensures { -8 ≤ result × result ≤ 7 }
+}
