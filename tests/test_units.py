@@ -492,6 +492,32 @@ class StdlibTest(unittest.TestCase):
         self.assertEqual([c.source for c in spec.of_kind("tries_acquire")], ["arg1"])
         self.assertEqual([c.source for c in spec.of_kind("owns")], ["arg1"])
 
+    def test_a_destructor_that_releases_keeps_its_own_contract(self) -> None:
+        """資源を手放す破棄が、受け皿の項目に隠されていないこと。
+
+        破棄一般に「自分の持ち物を手放すだけ」という受け皿を置いた。先に当たった
+        ほうが使われるので、`unique_ptr` や `lock_guard` のように資源を解放する
+        破棄は、それより前に自分の契約を持っていなければならない。隠されると
+        解放忘れを見逃す。
+        """
+        releasing = {
+            "_ZNSt3__110unique_ptrIiNS_14default_deleteIiEEED1B11n240000qe23Ev": "frees",
+            "_ZNSt3__110lock_guardINS_5mutexEED1B11n240000qe23Ev": "releases",
+        }
+        for symbol, kind in releasing.items():
+            spec = stdlib.lookup(symbol)
+            self.assertIsNotNone(spec, symbol)
+            self.assertTrue(
+                spec.of_kind(kind),
+                f"{symbol} が受け皿に落ちている（{spec.name}）",
+            )
+        # 受け皿そのものは、ほかに当たらない破棄を拾う。
+        fallback = stdlib.lookup("_ZNSt3__18optionalIiED1B11n240000qe23Ev")
+        self.assertIsNotNone(fallback)
+        self.assertEqual(
+            [c.source for c in fallback.of_kind("invalidates")], ["this"]
+        )
+
     def test_copying_a_state_ties_it_even_when_unknown(self) -> None:
         """相手の状態が分からなくても、代入で同じ記号に結ぶこと。
 
