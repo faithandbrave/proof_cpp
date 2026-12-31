@@ -52,8 +52,9 @@ int unchecked_percent(int v)
 // 消えるのは、型が値への依存を持っているからである。
 // The index type carries the range, so `at` needs no precondition: the bound
 // check disappears because the type depends on the value.
-int third_element(proof::vec<int, 4> a)
+int third_element()
 {
+    proof::vec<int, 4> a{{10, 20, 30, 40}};
     proof::fin<4> k(2);
     return a.at(k);
 }

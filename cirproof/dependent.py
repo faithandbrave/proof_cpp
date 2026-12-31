@@ -157,17 +157,16 @@ def _vec(inst: Instance) -> list[str]:
     name = inst.name
     # 添字の型。長さが同じ `fin` だけを受け取るので、境界は型で決まる。
     index = f"{NAMESPACE}::fin<{count}>"
-    # `at` と `put` に契約は要らない。添字が範囲内であることは `fin` の型が
-    # 持っているので、境界は本体の中で証明できる。
-    #
-    # 読み出した要素が「その添字の要素である」ことまでは、まだ呼び出し側へ渡せ
-    # ない。事後条件に `result ≡ this.data_[i.i_]` と書くことはできるが、呼び
-    # 出し側でその式が実引数の配列と結びつかないためである。要素の値を使う検証
-    # は、いまのところ `proof::sized` のように添字を直に渡す形で書くことになる。
-    del index
+    # `at` に事前条件は要らない。添字が範囲内であることは `fin` の型が持って
+    # いるので、境界は本体の中で証明できる。事後条件は、読み出した要素がその
+    # 添字の要素であることを呼び出し側へ渡すために置く。
     return [
         f"-- 長さ {count} を型に持つ {element} の配列。",
         f"-- `at` は `fin<{count}>` を受け取るので事前条件が要らない。",
+        f"fn {name}::at (this : {name}*) (i : {index}) const -> {element} {{",
+        "    ensures { result ≡ this.data_[i.i_] }",
+        "}",
+        "",
         f"fn {name}::size () -> {INDEX_TYPE} {{",
         f"    ensures {{ result ≡ {count} }}",
         "}",

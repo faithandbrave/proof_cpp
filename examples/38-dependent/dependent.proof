@@ -25,18 +25,20 @@ fn sum_of_two (a : int) (b : int) -> int {
 fn unchecked_percent (v : int) -> int {
 }
 
--- 添字は定数なので、呼び出し側は何も確かめなくてよい。事前条件が 1 件も立た
--- ないまま、範囲外アクセスが起きないことだけが証明される。
--- The index is a constant, so the caller has nothing to check: not one
--- precondition is raised, and freedom from out-of-bounds access is all that is
--- proved.
-fn third_element (a : proof::vec<int, 4>) -> int {
+-- 添字は定数なので、呼び出し側は範囲について何も確かめなくてよい。読み出した
+-- 値が 3 番目の要素であることは、`at` の事後条件から出る。
+-- The index is a constant, so the caller has nothing to check about the range;
+-- that the value read is the third element follows from the postcondition of
+-- `at`.
+fn third_element () -> int {
+    ensures { result ≡ 30 }
 }
 
 -- 添字を作るところで範囲を確かめる義務が生じる。
 -- The duty to check the range arises where the index is built.
 fn element_at (a : proof::vec<int, 4>) (i : unsigned long) -> int {
     requires { i < 4 }
+    ensures  { result ≡ a.data_[i] }
 }
 
 fn first_of (p : int*) (n : unsigned long) -> int {

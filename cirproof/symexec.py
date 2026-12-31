@@ -2906,12 +2906,19 @@ class Verifier:
         if not isinstance(target.expr, Place) or target.expr.is_null:
             raise UnsupportedConstruct("コピー先がオブジェクトを指していない")
 
-        members = self._constant_record(source)
+        members = self._constant_member_values(source)
         if members is not None:
             self._write_constant_members(state, target.expr, members)
             return None
 
         values = self._constant_initialiser(source)
+        if values is None and isinstance(source.expr, Place) and not source.expr.is_null:
+            # 定数ではなく、追えているオブジェクトどうしのコピー。値渡しの実引数
+            # は、いったん一時オブジェクトへ写してから渡す形で現れるので、ここを
+            # 写さないと呼び出し先の契約が実引数の中身を読めない。
+            if self._copy_object(state, target.expr, source.expr):
+                return None
+
         cell = self.cell_of(target.expr)
         if values is not None and cell is not None and target.expr.cell in state.data:
             array = state.data[target.expr.cell]
@@ -2977,12 +2984,13 @@ class Verifier:
         return None
 
     def _write_constant_members(
-        self, state: State, place: Place, values: list[int]
+        self, state: State, place: Place, values: list[list[int]]
     ) -> None:
         """集成体の定数初期値を、メンバの記憶域へ順に書き込む。
 
         メンバは親とは別の記憶域として持っているので、親の配列へ並べても読めない。
-        並び順は控えてある並び（`member_layout`）から引く。
+        並び順は控えてある並び（`member_layout`）から引く。メンバが配列なら、その
+        記憶域の添字 0 から順に並べる。
         """
         parent = self.cells.get(place.cell)
         names: dict[int, str] = {}
@@ -2991,7 +2999,7 @@ class Verifier:
                 if record == str(parent.declared_ty or parent.elem_ty):
                     names[index] = name
         wrote_all = len(names) >= len(values)
-        for index, number in enumerate(values):
+        for index, numbers in enumerate(values):
             name = names.get(index)
             if name is None:
                 wrote_all = False
@@ -3006,12 +3014,18 @@ class Verifier:
             except UnsupportedConstruct:
                 wrote_all = False
                 continue
+            if info.count is not None and len(numbers) > info.count:
+                wrote_all = False
+                continue
             if cell in state.data:
-                state.data[cell] = z3.Store(
-                    state.data[cell],
-                    z3.BitVecVal(0, 64),
-                    z3.BitVecVal(number, sort.size()),
-                )
+                array = state.data[cell]
+                for at, number in enumerate(numbers):
+                    array = z3.Store(
+                        array,
+                        z3.BitVecVal(at, 64),
+                        z3.BitVecVal(number, sort.size()),
+                    )
+                state.data[cell] = array
             state.init[cell] = z3.K(IDX, z3.BoolVal(True))
             state.touched.add(cell)
         if not wrote_all:
@@ -3032,12 +3046,72 @@ class Verifier:
             return None
         return [int(number) for number in re.findall(r"#cir\.int<(-?\d+)>", declared.init_text)]
 
-    def _constant_record(self, source: Value) -> list[int] | None:
-        """コピー元が集成体の定数なら、メンバごとの初期値を並べて返す。
+    def _copy_object(self, state: State, target: Place, source: Place) -> bool:
+        """オブジェクトを丸ごと写す。写せたら True。
 
-        `P p{1, 2}` のような集成体の初期化は、定数をグローバルに置いて
-        `cir.copy` で写す形で現れる。読まないと、初期化したばかりのメンバの値が
-        呼び出し側で未知になり、`p.x + p.y` に偽の桁あふれが出る。
+        メンバは親とは別の記憶域として持っているので、メンバごとに名前で対応を
+        とって写す。写せないメンバが 1 つでもあれば、中途半端な状態を残さない
+        ように False を返し、呼び出し元が「中身は未知、初期化済み」として扱う。
+        """
+        info = self.cells.get(source.cell)
+        if info is None or source.cell in state.dead:
+            return False
+        record = str(info.declared_ty or info.elem_ty)
+        names = [name for (owner, name) in self.member_layout if owner == record]
+        if not names:
+            # メンバの並びが分からない。親の記憶域だけで表せるならそれを写す。
+            if source.cell in state.data and target.cell in state.data:
+                if state.data[source.cell].range() != state.data[target.cell].range():
+                    return False
+                state.data[target.cell] = state.data[source.cell]
+                state.init[target.cell] = state.init[source.cell]
+                state.touched.add(target.cell)
+                return True
+            return False
+        for name in names:
+            src = self.member_cell_for(state, source, name)
+            dst = self.member_cell_for(state, target, name)
+            if src is None or dst is None:
+                return False
+            if src in state.ptr_data:
+                state.ptr_data[dst] = dict(state.ptr_data[src])
+            elif src in state.data and dst in state.data:
+                if state.data[src].range() != state.data[dst].range():
+                    return False
+                state.data[dst] = state.data[src]
+            else:
+                return False
+            state.init[dst] = state.init.get(src, z3.K(IDX, z3.BoolVal(True)))
+            state.touched.add(dst)
+        state.init[target.cell] = z3.K(IDX, z3.BoolVal(True))
+        state.touched.add(target.cell)
+        return True
+
+    @staticmethod
+    def _split_initialiser(text: str) -> list[str]:
+        """集成体の定数の、メンバごとの表記に分ける。入れ子の深さを見る。"""
+        out: list[str] = []
+        depth = 0
+        current = ""
+        for ch in text:
+            if ch in "<[{(":
+                depth += 1
+            elif ch in ">]})":
+                depth -= 1
+            if ch == "," and depth == 0:
+                out.append(current.strip())
+                current = ""
+                continue
+            current += ch
+        if current.strip():
+            out.append(current.strip())
+        return out
+
+    def _constant_member_values(self, source: Value) -> list[list[int]] | None:
+        """コピー元が集成体の定数なら、メンバごとの初期値を構造のまま返す。
+
+        配列のメンバを持つ集成体（`struct Box { int data_[4]; }`）では、メンバ 1 つ
+        に値が並ぶ。整数を平らに並べて数えると、メンバの並びとずれる。
         """
         if not isinstance(source.expr, Place):
             return None
@@ -3045,11 +3119,28 @@ class Verifier:
         if info is None:
             return None
         declared = self.module.globals.get(info.name)
-        if declared is None or "const_record" not in declared.init_text:
+        if declared is None:
             return None
-        return [
-            int(number) for number in re.findall(r"#cir\.int<(-?\d+)>", declared.init_text)
-        ]
+        m = re.search(r"#cir\.const_record<\{(.*)\}>", declared.init_text, re.S)
+        if m is None:
+            return None
+        out: list[list[int]] = []
+        for piece in self._split_initialiser(m.group(1)):
+            if "const_record" in piece:
+                # 入れ子の集成体。メンバの記憶域も入れ子になるので、ここでは
+                # 読まずに未知として扱う（安全側）。
+                return None
+            if "const_array" in piece:
+                out.append([int(n) for n in re.findall(r"#cir\.int<(-?\d+)>", piece)])
+                continue
+            found = re.findall(r"#cir\.int<(-?\d+)>", piece)
+            if len(found) == 1:
+                out.append([int(found[0])])
+            elif "#cir.zero" in piece or "#cir.int<0>" in piece:
+                out.append([0])
+            else:
+                return None
+        return out
 
     def op_cir_select(self, op: Op, state: State):
         """`cir.select if %c then %a else %b`。分岐せずに値を選ぶ。"""

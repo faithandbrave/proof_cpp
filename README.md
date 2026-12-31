@@ -1336,13 +1336,20 @@ int first_of(int* p, unsigned long n)
 }
 ```
 
-The whole of it is in [`examples/38-dependent/`](examples/38-dependent/).
+The value of the element reaches the caller as well: the postcondition of `at`
+is `result ≡ this.data_[i.i_]`, so the value of an element can be stated while
+the index keeps its type.
 
-What is out of reach for now is passing the **value** of an element back to the
-caller. The postcondition `result ≡ this.data_[i.i_]` can be written on `at`,
-but at the call site that expression does not connect to the array that was
-passed. Verification that uses the values of elements is written with an index
-passed directly, as `proof::sized` does.
+```cpp
+int third_element()
+{
+    proof::vec<int, 4> a{{10, 20, 30, 40}};
+    proof::fin<4> k(2);
+    return a.at(k);        // result ≡ 30 is proved
+}
+```
+
+The whole of it is in [`examples/38-dependent/`](examples/38-dependent/).
 
 ### Inside the body (proof_assert / proof_assume)
 
@@ -1726,7 +1733,7 @@ Their comments are written in both Japanese and English.
 
 | Example | Subject | Result |
 |---------|---------|--------|
-| [`dependent.cpp`](examples/38-dependent/dependent.cpp) | Refinement types and a dependent pair | Proved without a line of contract about the library's types. `at`, taking a `fin<4>`, proves its bound with no precondition. Putting an unchecked value into a `ranged` is refuted by the precondition of construction |
+| [`dependent.cpp`](examples/38-dependent/dependent.cpp) | Refinement types and a dependent pair | Proved without a line of contract about the library's types. `at`, taking a `fin<4>`, proves its bound with no precondition and hands the element's value back. Putting an unchecked value into a `ranged` is refuted by the precondition of construction |
 
 Tests:
 
@@ -1937,7 +1944,7 @@ sets these out in three groups.
   inversion, a template as opposed to an instantiation). Outside this design,
   but a different design reaches them
 - **Merely unimplemented** (the target of a virtual call, unions, bit-fields,
-  `goto`, aggregate initialisation from a constant). Work puts them in
+  `goto`). Work puts them in
 
 The limit of expressive power belongs to the second group. Widening what can be
 quantified over means leaving this decidable fragment, and at that moment the
