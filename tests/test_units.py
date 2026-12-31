@@ -515,6 +515,26 @@ class StdlibTest(unittest.TestCase):
         wrapper = "_Z6strchrB11n240000qe23Ua9enable_ifILb1EEPKci"
         self.assertIsNotNone(stdlib.lookup(wrapper))
 
+    def test_both_readmes_state_the_same_number_of_kinds(self) -> None:
+        """往復できる種別の数が、日英の README で揃っていること。
+
+        この数は、全例を書き出して解き直す掃き出し（`--emit-proof` と
+        `--recheck`）で数えたものである。片方だけ直すと食い違うので、ここで
+        突き合わせる。`KIND_LABEL` の総数（報告に出しうる種別）とは別で、
+        そちらには例の無い種別も含まれる。
+        """
+        root = Path(__file__).resolve().parent.parent
+        ja = (root / "README.ja.md").read_text(encoding="utf-8")
+        en = (root / "README.md").read_text(encoding="utf-8")
+        found = re.search(r"(\d+) 種別の検証条件がすべて解き直せた", ja)
+        self.assertIsNotNone(found, "日本語の README に種別数が無い")
+        total = found.group(1)
+        self.assertIn(
+            f"every one of the {total} kinds of verification condition",
+            en,
+            f"英語の README の種別数が揃っていない（日本語は {total}）",
+        )
+
     def test_nothing_is_left_unsupported(self) -> None:
         """契約表に、打ち切っている項目が無いこと。
 
