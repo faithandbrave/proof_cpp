@@ -5904,6 +5904,63 @@ class Verifier:
             )
         return None
 
+    def op_cir_resume(self, op: Op, state: State):
+        """捕まえなかった例外を、そのまま外へ流す。
+
+        `catch` の型に当たらなかったときや、後始末だけして投げ直すときにこの形で
+        現れる。この経路は正常には戻らないので、`throw` と同じく止める。
+
+        ここで「投げないと宣言したのに出ていく」とは報告しない。どの `catch` が
+        当たるかを見ていないので、この経路に到達するかどうかが分からないため
+        である。報告すれば `try { f(); } catch (const std::exception&) { }` の
+        ように正しく捕まえている形まで反例になる。到達するかどうかを確かめて
+        いないことだけを伝える。
+        """
+        self.gaps.append(
+            "どの catch が当たるかを見ていないため、捕まえなかった例外が"
+            "出ていく経路に到達するかどうかを確かめていない"
+        )
+        state.status = "return"
+        state.threw = True
+        state.exit_loc = getattr(op, "loc", None)
+        return [state]
+
+    def op_cir_init_catch_param(self, op: Op, state: State):
+        """捕まえた例外を、catch 節の引数に結び付ける。
+
+        `catch (const std::exception& e)` はこの形で現れる。例外オブジェクトの
+        中身は分からないので、引数の記憶域は「初期化済みで中身は未知」として
+        置く。参照で受けるなら、例外の記憶域を指すポインタを入れる。
+
+        中身を未知にしておけば、`e.what()` のような呼び出しは契約の無い関数と
+        して扱われ、捕まえたあとの処理そのものは検証できる。
+        """
+        m = re.search(
+            r"cir\.init_catch_param\s+(\w+)?\s*(%[\w.]+)\s+to\s+(%[\w.]+)",
+            op.header,
+        )
+        if m is None:
+            raise UnsupportedConstruct(
+                f"読み取れない init_catch_param: {op.header.strip()}"
+            )
+        kind, source_name, target_name = m.groups()
+        target = self.value_of(state, target_name)
+        if not isinstance(target.expr, Place) or target.expr.is_null:
+            raise UnsupportedConstruct("catch の引数がオブジェクトを指していない")
+        source = self.value_of(state, source_name)
+        if kind == "reference" and isinstance(source.expr, Place):
+            # 参照で受ける形。例外の記憶域を指すポインタをそのまま入れる。
+            key = self._offset_key(target.expr.offset)
+            if key is None:
+                raise UnsupportedConstruct("catch の引数の位置が記号になっている")
+            state.ptr_data.setdefault(target.expr.cell, {})[key] = source.expr
+        else:
+            # 値で受ける形。中身は分からないが、初期化はされている。
+            self.reset_storage(state, target.expr)
+        state.init[target.expr.cell] = z3.K(IDX, z3.BoolVal(True))
+        state.touched.add(target.expr.cell)
+        return None
+
     def op_cir_end_catch(self, op: Op, state: State):
         return None
 

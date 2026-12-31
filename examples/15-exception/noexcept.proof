@@ -87,3 +87,11 @@ fn positive_or_throw (x : int) -> int {
     throws  { x < 0 }
     ensures { result ≡ x }
 }
+
+-- 捕まえているが、どの catch が当たるかは見ていないので「証明しきれていない」
+-- になる。反例にはしない（捕まえている形まで咎めることになるため）。
+-- It is caught, but which catch matches is not examined, so the report says the
+-- proof is incomplete rather than giving a counterexample.
+fn fallback_on_throw (x : int) -> int {
+    throws { false }
+}

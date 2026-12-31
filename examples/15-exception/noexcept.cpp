@@ -216,3 +216,17 @@ int positive_or_throw(int x)
     }
     return x;
 }
+
+// catch 節で受けた例外オブジェクトは、中身を追わない。参照で受ける形
+// （`catch (const std::exception&)`）も扱えるので、捕まえたあとの処理そのものは
+// 検証できる。
+// The exception object a catch clause receives is not followed. Catching by
+// reference is handled, so what happens after catching can still be verified.
+int fallback_on_throw(int x) noexcept
+{
+    try {
+        return positive_or_throw(x);
+    } catch (const std::exception&) {
+        return 0;
+    }
+}
