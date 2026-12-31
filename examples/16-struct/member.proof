@@ -4,3 +4,12 @@ fn fully_initialised () -> int {
 
 fn from_reference (p : Point*) -> int {
 }
+
+-- 値で受け取ったメンバの範囲を、呼び出し側の責任として書く。
+-- The range of the members received by value is the caller's duty.
+fn sum_members (q : Pair) -> int {
+    requires { -1000 ≤ q.a × q.a ≤ 1000 }
+    requires { -1000 ≤ q.b × q.b ≤ 1000 }
+    ensures  { result ≡ q.a + q.b }
+    throws   { false }
+}

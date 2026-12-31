@@ -1893,6 +1893,14 @@ class Verifier:
                         continue
                     st.pc.append(self._to_bool(cond))
 
+        # 値渡しの構造体は、本体の先頭で局所変数へ写される。写す前に事前条件を
+        # 評価すると、写し先がまだ無いので `q.a` と書けない。前置き（alloca と
+        # 引数の格納だけ）をここで流してから事前条件を仮定する。前置きには
+        # 証明義務が無いので、仮定を置く位置を後ろへずらしても穴は開かない。
+        prologue = self._prologue_length(func)
+        if prologue:
+            states = self.exec_body(func.body[:prologue], states)
+
         # 事前条件を仮定する。
         if fspec:
             kept: list[State] = []
@@ -1936,7 +1944,7 @@ class Verifier:
 
         for st in states:
             st.entry_pc = list(st.pc)
-        finals = self.exec_body(func.body, states)
+        finals = self.exec_body(func.body[prologue:], states)
 
         # `modifies` に挙げていない記憶域が変わっていないかを確かめる。契約を
         # 持つ関数の本体は、宣言した範囲の外を書き換えてはならない。
@@ -2218,6 +2226,36 @@ class Verifier:
                 next_states.extend(self.exec_op(op, st))
             states = next_states
         return states
+
+    def _prologue_length(self, func: Func) -> int:
+        """本体の先頭にある「前置き」の演算の数。
+
+        `cir.alloca` と、引数をその場所へ写す `cir.store` だけを数える。
+        値渡しの構造体はここで局所変数へ写されるので、事前条件を評価する前に
+        流しておかないと、写し先のメンバを契約から名指しできない。
+
+        証明義務を生む演算（読み書き、算術、呼び出し）が来たら、そこで止める。
+        仮定を置く位置を後ろへずらしてよいのは、前置きに義務が無いからである。
+        """
+        entry_ssa = set(self.entry_ssa.values())
+        count = 0
+        stored: set[str] = set()
+        for op in func.body:
+            if op.name == "cir.alloca":
+                count += 1
+                continue
+            if op.name == "cir.store" and op.operands and op.operands[0] in entry_ssa:
+                stored.add(op.operands[0])
+                count += 1
+                continue
+            break
+        # 格納まで含んでいなければ、分けない。alloca だけ先に流すと、契約に
+        # 書いた引数名が「中身の無い写し先」に当たり、入口の値とつながらなく
+        # なる。例外を投げうる関数では格納が `cir.try` の中に入るので、この
+        # 形になる。
+        if stored != entry_ssa:
+            return 0
+        return count
 
     def exec_body(self, ops: list[Op], states: list[State]) -> list[State]:
         """関数の本体を実行する。

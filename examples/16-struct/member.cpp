@@ -47,3 +47,25 @@ int* member_of_local()
     p.y = 2;
     return &p.x;
 }
+
+// 値渡しの構造体のメンバを、事前条件から名指しする。
+//
+// 値渡しの構造体は本体の先頭で局所変数へ写される。事前条件は入口の状態で
+// 評価するので、素朴にやると写し先がまだ無い。写しは alloca と格納だけででき
+// ていて証明義務を生まないので、そこまで流してから事前条件を仮定している。
+//
+// Naming a member of a by-value struct from a precondition.
+//
+// Such a struct is copied into a local at the head of the body, and a
+// precondition is evaluated in the entry state, where that copy does not yet
+// exist. The copy is nothing but an alloca and a store, which carry no proof
+// obligation, so those are run first and the precondition assumed after.
+struct Pair {
+    int a;
+    int b;
+};
+
+int sum_members(Pair q)
+{
+    return q.a + q.b;
+}

@@ -143,7 +143,10 @@ CASES = [
     (
         "16-struct/member.cpp",
         "c++17",
-        {"only": ["fully_initialised", "from_reference"], "check_all": True},
+        {
+            "only": ["fully_initialised", "from_reference", "sum_members"],
+            "check_all": True,
+        },
         0,
         ["証明できた"],
     ),
