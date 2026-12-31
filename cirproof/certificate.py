@@ -306,6 +306,29 @@ def recheck(directory: Path, *, timeout_ms: int = 10000) -> list[RecheckResult]:
                 )
             )
             continue
+        # 問いの見出しには、どの関数のどの検査かが書いてある。目録の項目と
+        # 食い違っていれば、項目の指す先が差し替えられている。難しい義務に
+        # 易しい問いを差すのがいちばん効く改竄なので、ここを突き合わせる。
+        head = dict(
+            line[2:].split(": ", 1)
+            for line in text.splitlines()[:8]
+            if line.startswith("; ") and ": " in line
+        )
+        mismatch = [
+            f"{field}（見出し `{head[field]}` ／ 目録 `{entry.get(key)}`）"
+            for field, key in (("function", "owner"), ("symbol", "symbol"))
+            if field in head and entry.get(key) and head[field] != entry[key]
+        ]
+        if mismatch:
+            results.append(
+                RecheckResult(
+                    entry,
+                    "tampered",
+                    False,
+                    "問いの見出しと目録が食い違っている: " + "、".join(mismatch),
+                )
+            )
+            continue
         solver = z3.Solver()
         solver.set("timeout", timeout_ms)
         solver.add(z3.parse_smt2_file(str(path)))
