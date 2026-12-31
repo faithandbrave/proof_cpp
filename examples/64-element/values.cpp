@@ -88,3 +88,20 @@ int one_element(const std::vector<int>& v)
 {
     return v.front() - v.back();
 }
+
+// 足した要素の値は分かる。ほかの添字は、足すときに捨てるので分からない。
+// 捨てたうえで足したところだけを置き直すので、`v[0]` の値は言えない。
+// The value just appended is known; the other indices are not, having been
+// forgotten by the append. Only the place appended to is put back, so nothing
+// can be said about `v[0]`.
+int push_then_back(std::vector<int>& v, int x)
+{
+    v.push_back(x);
+    return v.back();
+}
+
+int push_then_front(std::vector<int>& v, int x)
+{
+    v.push_back(x);
+    return v[0];
+}

@@ -52,3 +52,18 @@ fn one_element (v : const vector&) -> int {
     ensures  { result ≡ 0 }
     throws   { false }
 }
+
+-- 足した要素を読み直せる。
+-- The appended element can be read back.
+fn push_then_back (v : vector&, x : int) -> int {
+    requires { size v ≤ 100 }
+    ensures  { result ≡ x }
+}
+
+-- 足す前に 0 番目が 5 だったとしても、足したあとは言えない。反例が出る。
+-- Even with index 0 known to be 5 beforehand, it cannot be said afterwards.
+fn push_then_front (v : vector&, x : int) -> int {
+    requires { 1 ≤ size v × size v ≤ 100 }
+    requires { elem v 0 ≡ 5 }
+    ensures  { result ≡ 5 }
+}

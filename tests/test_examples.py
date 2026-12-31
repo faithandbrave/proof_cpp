@@ -331,7 +331,7 @@ CASES = [
     (
         "64-element/values.cpp",
         "c++23",
-        {"only": ["first_two", "first_two_at", "one_element"]},
+        {"only": ["first_two", "first_two_at", "one_element", "push_then_back"]},
         0,
         ["証明できた"],
     ),
@@ -345,6 +345,7 @@ CASES = [
                 "after_assign",
                 "after_sort",
                 "ends_differ",
+                "push_then_front",
             ]
         },
         1,
