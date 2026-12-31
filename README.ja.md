@@ -1359,6 +1359,7 @@ void free_int(int* p) frees(p);
 | `std::recursive_mutex` | 段を重ねて取得でき、取得した段数だけ解放が要る |
 | `std::shared_mutex::lock_shared` / `unlock_shared` | 読み取りロックの取得と解放 |
 | `std::mutex::try_lock` | 取れた道と取れなかった道の両方を作る。戻り値を確かめてから解放する形だけが通り、確かめずに解放する形は「保持していないロックの解放」、取れたのに手放さない形は「資源の手放し忘れ」になる |
+| `realloc` | 成功したときだけ元の記憶域を解放し、新しい記憶域を返す。失敗すれば null を返して元の記憶域は残る。両方の道を作るので、失敗したときに元のポインタを捨てる形は漏れとして捕まり、成功したあとに元のポインタへ触る形は解放済みのアクセスとして捕まる |
 | `std::unique_lock`（try_to_lock） | 取れた道と取れなかった道の両方を作る。`owns_lock()` がどちらの道かを返すので、確かめてから共有データを触る形だけが通る |
 | `std::unique_lock::release` | ロックを解放せずに所有だけ外すため、未対応として打ち切る |
 | `std::lock_guard` / `std::unique_lock` / `std::scoped_lock` | 構築で取得し、破棄で解放する。`defer_lock` は取らず、`adopt_lock` は引き継ぎ、`try_to_lock` は未対応として打ち切る |

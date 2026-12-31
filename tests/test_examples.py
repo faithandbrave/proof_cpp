@@ -150,6 +150,22 @@ CASES = [
     (
         "18-cmemory/malloc.cpp",
         "c++17",
+        {"only": ["realloc_keeps_on_failure"]},
+        0,
+        ["証明できた"],
+    ),
+    # realloc は成功したときだけ解放する。片方に決めると、失敗したときの
+    # 漏れか、成功したあとの解放済みアクセスのどちらかを見逃す。
+    (
+        "18-cmemory/malloc.cpp",
+        "c++17",
+        {"only": ["realloc_loses_on_failure"]},
+        1,
+        ["資源の解放忘れ"],
+    ),
+    (
+        "18-cmemory/malloc.cpp",
+        "c++17",
         {"only": ["unchecked", "leaked_on_error", "mismatched"]},
         1,
         [

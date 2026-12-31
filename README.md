@@ -1104,6 +1104,7 @@ Standard library functions carry no annotations. Their bodies are not part of wh
 | `std::mutex::lock` / `unlock` (including `shared_mutex` and friends) | Acquire and release; acquiring twice is self-deadlock |
 | `std::shared_mutex::lock_shared` / `unlock_shared` | A read lock, taken and released |
 | `std::mutex::try_lock` | Both the path where the lock was taken and the one where it was not are built. Only checking the result before unlocking goes through: unlocking without checking is reported as unlocking a lock not held, and taking it without releasing as a resource not let go |
+| `realloc` | Only on success does it free the original and return new storage; on failure it returns null and the original is still there. Both paths are built, so dropping the original when it fails is caught as a leak, and touching it after success as an access to freed storage |
 | `std::unique_lock` with `try_to_lock` | Both the path where the lock was taken and the one where it was not are built. `owns_lock()` says which path it is, so only checking it before touching the shared data goes through |
 | `std::unique_lock::release` | It drops ownership without unlocking, so verification stops there |
 | `at` / `operator[]` / `find` on `std::map` and `unordered_map` | at throws out_of_range when the element is absent, which is defined behaviour; operator[] inserts; find returns end() when nothing matches |

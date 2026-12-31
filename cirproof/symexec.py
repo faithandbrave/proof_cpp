@@ -6831,6 +6831,19 @@ class Verifier:
             failed.pc.append(z3.Bool(f"null.{callee_spec.name}() の戻り値"))
             # 失敗したのだから、資源は確保されていない。
             failed.held.pop(label, None)
+            # 失敗したのだから、元の記憶域も解放されていない（realloc）。
+            # 成功したときだけ解放する、という形をここで表す。
+            for clause in callee_spec.of_kind("frees"):
+                try:
+                    target, place = self._resource_target(
+                        clause, args, bindings, result, with_place=True
+                    )
+                except UnsupportedConstruct:
+                    continue
+                if target in before_call.held:
+                    failed.held[target] = before_call.held[target]
+                if place is not None and not place.is_null:
+                    failed.dead.discard(place.cell)
             return [state, failed]
 
         return None

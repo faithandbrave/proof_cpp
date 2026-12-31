@@ -1481,6 +1481,20 @@ class ObserverContractTest(unittest.TestCase):
         self.assertIsNotNone(spec)
         self.assertEqual([c.source for c in spec.of_kind("resizes")], ["arg1"])
 
+    def test_only_realloc_both_frees_and_may_return_null(self) -> None:
+        """「失敗したら解放しなかったことにする」扱いは realloc だけであること。
+
+        null を返す道で解放を取り消すのは realloc の規定（成功したときだけ元の
+        記憶域を解放する）に合わせたものである。失敗したときにも解放する関数を
+        同じ形で書くと、解放済みの記憶域を生きているものとして扱ってしまう。
+        """
+        pairs = [
+            entry.name
+            for entry in stdlib.ENTRIES
+            if {"frees", "may_return_null"} <= {kind for kind, _ in entry.clauses}
+        ]
+        self.assertEqual(pairs, ["realloc"], f"この組を持つ項目が増えている: {pairs}")
+
     def test_try_lock_takes_both_paths(self) -> None:
         """`try_lock` を、取れた道と取れなかった道の両方として扱うこと。
 

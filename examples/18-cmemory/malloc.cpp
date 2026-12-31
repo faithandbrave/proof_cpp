@@ -61,3 +61,38 @@ int mismatched(unsigned long n)
     delete p;
     return 0;
 }
+
+// realloc は成功したときだけ元の記憶域を解放する。失敗すれば null を返し、元の
+// 記憶域はそのまま残る。両方の道を見るので、失敗したときに元のポインタを捨てる
+// 形は漏れとして捕まる。
+// `realloc` frees the original only on success; on failure it returns null and
+// the original is still there. Both paths are examined, so dropping the original
+// when it fails is caught as a leak.
+void realloc_keeps_on_failure(std::size_t n) noexcept
+{
+    void* p = std::malloc(16);
+    if (p == nullptr) {
+        return;
+    }
+    void* q = std::realloc(p, n);
+    if (q == nullptr) {
+        std::free(p);
+        return;
+    }
+    std::free(q);
+}
+
+// 失敗したときに元のポインタを捨てている。
+// The original is dropped when it fails.
+void realloc_loses_on_failure(std::size_t n) noexcept
+{
+    void* p = std::malloc(16);
+    if (p == nullptr) {
+        return;
+    }
+    void* q = std::realloc(p, n);
+    if (q == nullptr) {
+        return;
+    }
+    std::free(q);
+}

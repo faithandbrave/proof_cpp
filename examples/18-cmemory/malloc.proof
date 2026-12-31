@@ -13,3 +13,15 @@ fn leaked_on_error (n : unsigned long) -> int {
 fn mismatched (n : unsigned long) -> int {
     requires { 0 < n × n ≤ 1000 }
 }
+
+-- 失敗しても元の記憶域を解放している。
+-- The original is freed even when it fails.
+fn realloc_keeps_on_failure (n : size_t) {
+    throws { false }
+}
+
+-- 失敗したときに元のポインタを捨てている。反例が出る。
+-- The original is dropped when it fails. A counterexample is expected.
+fn realloc_loses_on_failure (n : size_t) {
+    throws { false }
+}
