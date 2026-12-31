@@ -1798,6 +1798,12 @@ The examples are split into one directory per category. Their comments are writt
 |---|---|---|
 | [`jump.cpp`](examples/43-goto/jump.cpp) | `goto` and labels | A loop written with a backward `goto` is proved from the invariant and the measure put on its label. The cleanup idiom is shown free of leaks and double releases with no contract at all; the version that mistakes its target and the one that jumps over an assignment are each refuted |
 
+### 48-convert
+
+| Example | What it covers | What happens |
+|---|---|---|
+| [`parse.cpp`](examples/48-convert/parse.cpp) | A conversion that throws and one that returns null | `std::stoi` and the value form of `any_cast` are refuted inside a function declared not to throw. The pointer form does not throw, but using it without checking the null is refuted |
+
 ### 47-view
 
 | Example | What it covers | What happens |

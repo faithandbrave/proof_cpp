@@ -1371,6 +1371,8 @@ void free_int(int* p) frees(p);
 | `strcpy` / `strlen` など | NUL 終端までの長さに結果が左右され、終端の位置を表せないため、未対応として打ち切る |
 | `malloc` / `calloc` / `free` | 確保と解放。失敗すると null を返す。`new` とは種別を分けてあるので取り違えも検出する |
 | `operator new (nothrow)` | 失敗すると null を返す（例外は投げない） |
+| `std::stoi` など | 数として読めなければ `std::invalid_argument`、範囲を越えれば `std::out_of_range` を投げる。投げるかどうかは文字列の中身で決まるので、投げうることだけを言う |
+| `std::any_cast` | 値を返す形は型が違えば `std::bad_any_cast` を投げ、ポインタを返す形は投げずに null を返す |
 
 これにより、RAII を使うと手書きより安全だということが証明の形で出る。
 [`examples/08-stdlib/lock_guard.cpp`](examples/08-stdlib/lock_guard.cpp) の次の2つは、同じ構造で結果が分かれる。
@@ -2123,6 +2125,12 @@ size_t の幅        : 64 bit
 | 例 | 扱い | 内容 |
 |---|---|---|
 | [`jump.cpp`](examples/43-goto/jump.cpp) | `goto` とラベル | 後ろ向きの `goto` で書いたループを、ラベルに付けた不変条件と測度で証明。後始末へ跳ぶイディオムは契約なしで漏れ・二重解放が無いことを示し、跳び先を取り違えた版と代入を飛び越す版はそれぞれ反例 |
+
+### 48-convert — 文字列から数へ、any から値へ
+
+| 例 | 扱い | 内容 |
+|---|---|---|
+| [`parse.cpp`](examples/48-convert/parse.cpp) | 投げる変換と、null を返す変換 | `std::stoi` と値を返す `any_cast` は、投げないと宣言した関数の中で反例。ポインタを返す `any_cast` は投げないが、null を確かめずに使えば反例 |
 
 ### 47-view — 列の一部を切り出す
 

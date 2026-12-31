@@ -746,6 +746,33 @@ ENTRIES: list[StdEntry] = [
         [("requires", "¬ engaged this")],
         "値を持っているときに呼ぶと未定義動作（例外は投げない）",
     ),
+    # --- 文字列から数へ ------------------------------------------------------
+    # stoi などは、数として読めなければ std::invalid_argument を、表せる範囲を
+    # 越えれば std::out_of_range を投げる（[string.conversions]）。投げるかどうか
+    # は文字列の中身で決まり、それをここで表す手段はない。投げうることだけを
+    # 言っておけば、投げないと宣言した関数の中での呼び出しは捕まる。
+    _entry(
+        rf"^_ZN{_NS}\d*(?:4sto[ilfd]|5sto(?:ul|ll|ld)|6stoull)",
+        "std::stoi など",
+        [("throws", "true")],
+        "数として読めなければ std::invalid_argument、範囲を越えれば "
+        "std::out_of_range を投げる",
+    ),
+    # --- std::any ------------------------------------------------------------
+    # 値を返す形は、格納している型が違えば std::bad_any_cast を投げる。
+    # ポインタを返す形は投げずに null を返す（[any.nonmembers]）。
+    _entry(
+        rf"^_ZN{_NS}\d*8any_cast{_TAG}I(?!.*__add_pointer).*3anyE",
+        "std::any_cast (値)",
+        [("throws", "true")],
+        "格納している型が違えば std::bad_any_cast を投げる",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*8any_cast{_TAG}I.*__add_pointer",
+        "std::any_cast (ポインタ)",
+        [("may_return_null", "result")],
+        "格納している型が違えば null を返す（例外は投げない）",
+    ),
     # --- 連続した列の添字アクセス -------------------------------------------
     # operator[] は範囲外のとき未定義動作。at() は例外を投げるので対象外。
     _entry(

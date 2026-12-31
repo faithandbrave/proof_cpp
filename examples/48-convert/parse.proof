@@ -1,0 +1,25 @@
+-- ライブラリの契約は書かない。投げうること、null を返しうることは、証明器が
+-- 標準ライブラリとして知っている。
+-- No contract is written for the library: that these can throw, and that one of
+-- them can return null, are known to the verifier as standard library.
+fn parse (s : const string&) -> int {
+    throws { false }
+}
+
+-- 投げうると宣言しておけば、ここでは問われない。
+-- Declaring that it can throw leaves nothing to ask here.
+fn parse_or_throw (s : const string&) -> int {
+    throws { true }
+}
+
+fn take (a : const any&) -> int {
+    throws { false }
+}
+
+fn peek_unchecked (a : const any&) -> int {
+    throws { false }
+}
+
+fn peek_checked (a : const any&) -> int {
+    throws { false }
+}

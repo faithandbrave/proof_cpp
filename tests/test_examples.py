@@ -241,6 +241,28 @@ CASES = [
         1,
         ["投げないと宣言した関数から例外が出ていく", "std::get"],
     ),
+    # 文字列から数へ、any から値へ。投げる形と null を返す形を分ける。
+    (
+        "48-convert/parse.cpp",
+        "c++23",
+        {"only": ["parse_or_throw", "peek_checked"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "48-convert/parse.cpp",
+        "c++23",
+        {"only": ["parse", "take"]},
+        1,
+        ["投げないと宣言した関数から例外が出ていく"],
+    ),
+    (
+        "48-convert/parse.cpp",
+        "c++23",
+        {"only": ["peek_unchecked"]},
+        1,
+        ["null ポインタの参照外し"],
+    ),
     # 列の一部を切り出す。substr は投げ、subspan は未定義動作になる。
     (
         "47-view/slice.cpp",
