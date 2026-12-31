@@ -1376,16 +1376,9 @@ CASES = [
     (
         "42-virtual/shape.cpp",
         "c++17",
-        {"only": ["read_twice", "Scaled::read"]},
+        {"only": ["read_twice", "Scaled::read", "scaled_reading"]},
         0,
         ["Scaled::read ← Reading::read"],
-    ),
-    (
-        "42-virtual/shape.cpp",
-        "c++17",
-        {"only": ["scaled_reading"]},
-        1,
-        ["仮想基底の位置を仮想関数表から読む形には対応していない"],
     ),
     # 空でない列・null でないポインタ・0 でない除数。検査が型へ移る。
     (

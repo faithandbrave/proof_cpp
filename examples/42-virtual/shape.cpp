@@ -120,6 +120,15 @@ int read_twice(Reading* r)
     return r->read() * 2;
 }
 
+// 仮想基底へ変換してから渡す。基底までの差は仮想関数表の中に置かれるので、
+// `this` から vptr を読み、その手前の欄を引いてから足す形になる。この検証器は
+// 基底の部分オブジェクトを同じ記憶域の同じ場所として扱うので（非仮想の基底と
+// 同じ扱い）、その差は 0 として読む。
+// Converted to the virtual base before being handed over. The distance to the
+// base is held inside the virtual table, so the vptr is read from `this`, a
+// slot before it is fetched, and the two are added. A base subobject is treated
+// as the same place in the same storage here, exactly as a non-virtual base is,
+// so that distance is read as zero.
 int scaled_reading()
 {
     Scaled s;

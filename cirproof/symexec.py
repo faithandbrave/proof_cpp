@@ -585,6 +585,9 @@ class Verifier:
         # 仮想関数表の中の位置（バイト）。仮想関数を指すメンバ関数
         # ポインタから取り出した値を、行き先に直すまで運ぶ。
         self._vtable_byte_offset: dict[str, int] = {}
+        # 仮想関数表のうち、呼び出し位置より手前にある欄を指す値。
+        # 仮想基底までの差がここに置かれる。
+        self._vtable_data: set[str] = set()
         self._fn_address: dict[str, int] = {}
         self._address_fn: dict[int, str] = {}
         # 仮想呼び出しとして扱った行き先。報告に出す。
@@ -2618,6 +2621,15 @@ class Verifier:
             state.pc.append(self._to_bool(cond))
 
     def op_cir_load(self, op: Op, state: State):
+        # 仮想基底までの差。この検証器は基底の部分オブジェクトを、同じ記憶域の
+        # 同じ場所として扱う（`cir.base_class_addr` と同じ扱い）。メンバは名前で
+        # 引いていてバイトの位置は使わないので、差は 0 としてよい。
+        if op.operands and op.results and op.operands[0] in self._vtable_data:
+            state.vals[op.results[0]] = Value(
+                IntType(True, 64), z3.BitVecVal(0, 64)
+            )
+            return None
+
         # vptr と、仮想関数表から引いた行き先は、値として持たずに運んでいる。
         # 読み出しの形で現れるが、記憶域から読むものではないので素通しする。
         if op.operands and op.results:
@@ -3774,6 +3786,8 @@ class Verifier:
                         )
             state.vals[op.results[0]] = Value(dst_ty, value.expr)
             # 仮想呼び出しの印は、型を読み替えても消えない。
+            if op.operands[0] in self._vtable_data:
+                self._vtable_data.add(op.results[0])
             if op.operands[0] in self._virtual_targets:
                 self._virtual_targets.add(op.results[0])
             if op.operands[0] in self._vptr_static:
@@ -3911,13 +3925,23 @@ class Verifier:
             simplified = z3.simplify(value.expr)
             if not z3.is_bv_value(simplified):
                 return None
-            offset = simplified.as_long()
+            # 表の手前を指す差は負の値で来る。ビットベクタをそのまま整数に
+            # すると大きな正の値になるので、符号付きで読む。
+            offset = simplified.as_signed_long()
         entries = self.vtables.get(record or "", [])
         width = self.env.target.pointer_width // 8
-        if offset % width != 0:
+        if offset % width != 0 or not op.results:
             return None
         index = offset // width
-        if index >= len(entries) or not op.results:
+        if index < 0:
+            # 表の、呼び出し位置より手前。仮想基底までの差がここに置かれる
+            # （Itanium ABI）。読み出したときに答えられるよう、印を付ける。
+            self._vtable_data.add(op.results[0])
+            state.vals[op.results[0]] = Value(
+                PtrType(IntType(True, 64)), Opaque()
+            )
+            return [state]
+        if index >= len(entries):
             return None
         state.vals[op.results[0]] = Value(
             PtrType(OpaqueType("!cir.func")), FunctionRef(entries[index])

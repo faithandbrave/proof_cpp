@@ -401,7 +401,7 @@ Under virtual inheritance the base's contract reaches the override too. The base
 inheriting the contract written on the base: Scaled::read ← Reading::read
 ```
 
-Conversion to a virtual base (`Both*` to `Base*`) is not supported, though: the distance to the base is held inside the virtual table, which cannot be read without holding the table's contents as storage. Meeting that shape stops with a note saying it could not be read.
+Conversion to a virtual base (`Scaled*` to `Reading*`) goes through as well. The distance to the base is held inside the virtual table, in a slot before the point calls are made from, so the vptr is read from `this`, that slot is fetched, and the two are added. A base subobject is treated here as the same place in the same storage -- exactly as a non-virtual base is, with members looked up by name -- so, byte positions playing no part, that distance is read as zero.
 
 The whole of it is in [`examples/42-virtual/`](examples/42-virtual/).
 
@@ -1888,7 +1888,6 @@ Not impossible in principle, but outside this design, which symbolically execute
 
 ### What is merely unimplemented
 
-- Conversion to a virtual base (where the base sits is held inside the virtual table, which cannot be read without holding the table's contents as storage)
 - A pointer to member function that points at a virtual function (it walks the virtual table from `this` as raw bytes)
 - The value behind a byte access whose subscript stays symbolic (which bits of which element it is cannot be settled; a constant one can)
 - Where a thrown exception lands (the destructors of local objects are run, as unwinding would, but where the exception is caught is not followed)
@@ -1952,7 +1951,7 @@ The largest single difference from Lean is whether the logic is a dependent type
 
 - **Impossible in principle** (undecidability around termination, liveness, whether the specification says what was meant). Changing method does not remove these
 - **Needs a different model** (memory ordering, thread interleaving, priority inversion, a template as opposed to an instantiation). Outside this design, but a different design reaches them
-- **Merely unimplemented** (virtual inheritance, a pointer to a virtual member function). Work puts them in
+- **Merely unimplemented** (the value behind a byte access with a symbolic subscript, what is held at the point of a throw). Work puts them in
 
 The limit of expressive power belongs to the second group. Widening what can be quantified over means leaving this decidable fragment, and at that moment the work moves to the side where a person writes the proof. How far the automatic side can be pushed is the question this design asks.
 

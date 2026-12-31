@@ -71,5 +71,9 @@ fn read_twice (r : Reading*) -> int {
     ensures  { 0 ≤ result × result ≤ 18 }
 }
 
+-- 仮想基底へ変換して渡す側。結果の範囲は仮想基底の契約から出る。
+-- The side that converts to the virtual base before handing it over; the range
+-- of the result follows from the virtual base's contract.
 fn scaled_reading () -> int {
+    ensures { 0 ≤ result × result ≤ 18 }
 }
