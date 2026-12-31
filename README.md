@@ -2259,6 +2259,7 @@ Not impossible in principle, but outside this design, which symbolically execute
 
 ### What is merely unimplemented
 
+- Virtual inheritance (a base marked `virtual`: where the base sits is decided at run time, so which slot of which table is not settled statically)
 - A pointer to member function that points at a virtual function (it walks the virtual table from `this` as raw bytes)
 - What is seen when an object is viewed as bytes (the access itself is let through as allowed; the value read is not followed)
 - Unwinding after a `throw` (the path is read up to the `throw` and stops there)
