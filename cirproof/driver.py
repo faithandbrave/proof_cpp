@@ -764,6 +764,7 @@ def verify_file(
     if certificate is not None:
         certificate.std = std
         certificate.target = env.target.triple or ""
+        certificate.extra_args = list(extra_args or [])
         certificate.axiom_idents = axioms_mod.premise_idents(env)
 
     file_specs: list[spec_mod.FunctionSpec] = []
@@ -2149,6 +2150,11 @@ def run_recheck(directory: Path, timeout_ms: int) -> int:
     written_by = manifest.get("tool", "不明")
     now = f"proof_cpp {cirproof_version}"
     print(f"  書き出した道具: {written_by}" + ("" if written_by == now else f"（いまは {now}）"))
+    # コンパイルの条件も伝える。`-I` や `-D` が違えば、同じソースでも別の
+    # コードがコンパイルされる。
+    recorded_args = manifest.get("extra_args")
+    if recorded_args:
+        print("  clang へ渡した追加の引数: " + " ".join(recorded_args))
     axiom_count = manifest.get("language_axioms")
     if axiom_count is not None and axiom_count != len(axioms_mod.LANGUAGE_AXIOMS):
         print(

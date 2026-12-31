@@ -110,6 +110,9 @@ class Certificate:
         self.specs = list(specs or [])
         self.std = std
         self.target = target
+        # clang へ渡した追加の引数。`-I` や `-D` が違えば、コンパイルされる
+        # コードそのものが違う。同じソースでも別の証明になるので記録する。
+        self.extra_args: list[str] = []
         self.axiom_idents = list(axioms or [])
         # 検査を緩めたまま書き出したなら、その内容。黙らせた分は確かめて
         # いないので、監査される側の成果物に残す。残さないと、解き直した人が
@@ -254,6 +257,7 @@ class Certificate:
             ],
             "std": self.std,
             "target": self.target,
+            "extra_args": self.extra_args,
             "premises": self.axiom_idents,
             "relaxed": self.relaxed,
             "verified_functions": [

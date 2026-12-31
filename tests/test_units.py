@@ -578,6 +578,22 @@ class StdlibTest(unittest.TestCase):
         )
         self.assertIsNotNone(parsed)
 
+    def test_the_manifest_records_how_the_source_was_compiled(self) -> None:
+        """どう組み立てたソースを証明したのかが、成果物から読めること。
+
+        `-I` や `-D` が違えば、同じソースでも別のコードがコンパイルされる。
+        ソースのハッシュだけでは、何を証明したのかが決まらない。
+        """
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cert = certificate.Certificate(Path(tmp))
+            self.assertEqual(cert.manifest()["extra_args"], [])
+            cert.extra_args = ["-Iinclude", "-DNDEBUG"]
+            self.assertEqual(
+                cert.manifest()["extra_args"], ["-Iinclude", "-DNDEBUG"]
+            )
+
     def test_the_manifest_records_which_contract_was_proved(self) -> None:
         """どの契約を証明したのかが、成果物から読めること。
 

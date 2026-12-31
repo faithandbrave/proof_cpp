@@ -193,7 +193,9 @@ Rechecking the proof artifact: proof
   → every written proof was solved again
 ```
 
-This path touches neither ClangIR nor the symbolic execution. A file whose contents no longer match the hash in the manifest is reported as a disagreement, so a rewritten query cannot pass, and the hash of the source is kept as well, so a proof written before an edit cannot pass as a proof of the code after it. The manifest records the hash of the contract files as well. What was proved is that *this* code meets *this* contract, so without the contract "verified" has no content -- an empty contract passes anything. A re-solve says so when a contract has changed.
+This path touches neither ClangIR nor the symbolic execution. A file whose contents no longer match the hash in the manifest is reported as a disagreement, so a rewritten query cannot pass, and the hash of the source is kept as well, so a proof written before an edit cannot pass as a proof of the code after it. The manifest records the extra arguments given to clang (`-I`, `-D`): different arguments compile different code from the same source.
+
+The manifest records the hash of the contract files as well. What was proved is that *this* code meets *this* contract, so without the contract "verified" has no content -- an empty contract passes anything. A re-solve says so when a contract has changed.
 
 The manifest also records which version of the tool wrote it and how many language rules were in force. A different version may encode different rules, so re-solving the same queries does not mean they were built from the same rules.
 
