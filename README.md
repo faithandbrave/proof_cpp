@@ -1969,6 +1969,9 @@ Not impossible in principle, but outside this design, which symbolically execute
 ### What is merely unimplemented
 
 - `contract_assert` (Clang does not implement P2900 yet, so it never reaches ClangIR; the same thing is written with `proof_assert` in the body)
+- The **value held** by a `std::optional` or a `std::unique_ptr`. Whether one holds a value (`engaged`) is followed; what that value is, is not. That `std::optional<int> o = 3; *o` is 3 cannot be proved. Going through raw storage, as in `new int(3)`, does follow the value
+
+The second was going to ride on the mechanism that carries element counts -- a named number per storage cell -- and that was abandoned. That mechanism silently assumes the number is non-negative, which would become a false premise for a negative value. Following a held value needs a separate mechanism that can carry a sign. A unit test now guards the attempt: passing that mechanism any name not known to be non-negative fails.
 
 On encountering this the tool prints `[unsupported]` or `[not verified]` and does not report the function as proved.
 

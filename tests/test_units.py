@@ -1209,6 +1209,26 @@ class KeyMembershipTest(unittest.TestCase):
             f"代入で移していない旗がある: {sorted(missing)}",
         )
 
+    def test_nothing_but_counts_rides_on_the_counter_mechanism(self) -> None:
+        """`object_counter` に渡す名前が、0 以上と分かっているものだけであること。
+
+        この仕組みは「0 以上」という前提を勝手に付ける。負になりうる値
+        （optional が持っている中身など）を載せると、それが偽の前提になり、
+        そこから何でも証明できてしまう。実際に載せかけたので見張りにした。
+        """
+        source = Path(symexec.__file__).read_text(encoding="utf-8")
+        names = set(re.findall(r'object_counter\(\s*state,\s*[^,]+,\s*"([a-z_]+)"', source))
+        names |= set(
+            re.findall(r'object_counter\(\s*[^,]+,\s*[^,]+,\s*"([a-z_]+)"', source)
+        )
+        stray = sorted(names - symexec.NONNEGATIVE_COUNTERS)
+        self.assertEqual(
+            stray,
+            [],
+            "数えるもの以外をこの仕組みに載せている（0 以上という前提が付く）: "
+            + ", ".join(stray),
+        )
+
     def test_only_scalar_references_read_as_their_value(self) -> None:
         """`int&` は値として読み、クラスへの参照は場所のままにすること。
 
