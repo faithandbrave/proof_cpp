@@ -262,7 +262,7 @@ CASES = [
     (
         "09-optional/optional.cpp",
         "c++23",
-        {"only": ["kept", "kept_negative", "reassigned"]},
+        {"only": ["kept", "kept_negative", "reassigned", "held_or", "empty_or"]},
         0,
         ["証明できた"],
     ),

@@ -83,3 +83,19 @@ int from_empty() noexcept
     o = p;
     return *o;
 }
+
+// value_or は、値を持っていればその値を、持っていなければ渡した方を返す
+// （[optional.observe]）。
+// `value_or` returns the held value if there is one, and otherwise what was
+// handed in.
+int held_or(int fallback) noexcept
+{
+    std::optional<int> o = 3;
+    return o.value_or(fallback);
+}
+
+int empty_or(int fallback) noexcept
+{
+    std::optional<int> o;
+    return o.value_or(fallback);
+}

@@ -21,3 +21,13 @@ fn reassigned () -> int {
 fn from_empty () -> int {
     throws { false }
 }
+
+fn held_or (fallback : int) -> int {
+    throws  { false }
+    ensures { result ≡ 3 }
+}
+
+fn empty_or (fallback : int) -> int {
+    throws  { false }
+    ensures { result ≡ fallback }
+}

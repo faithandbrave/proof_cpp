@@ -889,6 +889,17 @@ ENTRIES: list[StdEntry] = [
         [("sets", "engaged")],
         "",
     ),
+    # value_or は、値を持っていればそれを、持っていなければ渡した方を返す
+    # （[optional.observe]）。`value` の項目より先に照合する必要がある。
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*optionalI.*E8value_or",
+        "std::optional::value_or",
+        [
+            ("ensures", "engaged this → (result ≡ held this)"),
+            ("ensures", "¬ engaged this → (result ≡ *arg1)"),
+        ],
+        "値を持っていればその値を、持っていなければ渡した方を返す",
+    ),
     _entry(
         rf"^_ZN{_CV}{_NS}\d*(?:optional|expected|__optional_storage_base)I.*E5value",
         "std::optional::value",
@@ -980,7 +991,7 @@ ENTRIES: list[StdEntry] = [
     # --- 連続した列の添字アクセス -------------------------------------------
     # operator[] は範囲外のとき未定義動作。at() は例外を投げるので対象外。
     _entry(
-        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|span|basic_string|basic_string_view|deque|list|forward_list|map|set|unordered_map|unordered_set)I.*E(?:4size|6length)",
+        rf"^_ZN{_CV}{_NS}\d*(?:vector|array|span|basic_string|basic_string_view|deque|list|forward_list|map|set|unordered_map|unordered_set)I.*E(?:4size|6length)",
         "std::vector::size",
         [("counts", "size")],
         "要素数を返す",
@@ -989,7 +1000,7 @@ ENTRIES: list[StdEntry] = [
     # いる（[vector.capacity]）ので、そこまで言っておく。これがないと
     # `v.reserve(n); v.capacity()` のような形で何も分からない。
     _entry(
-        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|basic_string)I.*E8capacity",
+        rf"^_ZN{_CV}{_NS}\d*(?:vector|basic_string)I.*E8capacity",
         "std::vector::capacity",
         [("counts", "capacity"), ("ensures", "size this ≤ capacity this")],
         "確保済みの大きさを返す。要素数以上である",
@@ -1004,19 +1015,19 @@ ENTRIES: list[StdEntry] = [
         "既定構築では空になる",
     ),
     _entry(
-        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|span|basic_string_view)I.*Eix",
+        rf"^_ZN{_CV}{_NS}\d*(?:vector|array|span|basic_string_view)I.*Eix",
         "std::vector::operator[]",
         [("requires", "arg1 < size this"), ("derives", "this")],
         "範囲外の添字は未定義動作。返した参照は、列が変更されると無効になる",
     ),
     _entry(
-        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*basic_stringI.*Eix",
+        rf"^_ZN{_CV}{_NS}\d*basic_stringI.*Eix",
         "std::basic_string::operator[]",
         [("requires", "arg1 ≤ size this"), ("derives", "this")],
         "pos == size() のときは charT() への参照を返す。それを越えると未定義動作",
     ),
     _entry(
-        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|basic_string|basic_string_view|span|deque)I.*E(?:5front|4back)",
+        rf"^_ZN{_CV}{_NS}\d*(?:vector|array|basic_string|basic_string_view|span|deque)I.*E(?:5front|4back)",
         "std::vector::front / back",
         [("requires", "0 < size this"), ("derives", "this")],
         "空の列に対しては未定義動作。返した参照は、列が変更されると無効になる",
@@ -1080,7 +1091,7 @@ ENTRIES: list[StdEntry] = [
     # ([iterator.requirements.general]/8). Rather than track the position, mark
     # what came from the end and look at the mark where it is dereferenced.
     _entry(
-        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|basic_string|basic_string_view|span|deque"
+        rf"^_ZN{_CV}{_NS}\d*(?:vector|array|basic_string|basic_string_view|span|deque"
         r"|map|set|unordered_map|unordered_set|list|forward_list)I.*E(?:3end|4cend|4rend|5crend)",
         "std::vector::end",
         [("derives", "this"), ("sets_result", "past_end")],
@@ -1089,7 +1100,7 @@ ENTRIES: list[StdEntry] = [
     # 空の列では `begin()` と `end()` が同じものになるので、返したイテレータは
     # 終端である。`empty()` や `size()` で守れば参照外しが通る。
     _entry(
-        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|basic_string|basic_string_view"
+        rf"^_ZN{_CV}{_NS}\d*(?:vector|array|basic_string|basic_string_view"
         r"|span|deque)I.*E(?:5begin|6cbegin|6rbegin|7crbegin)",
         "std::vector::begin",
         [("sets_result_pred", "past_end ≡ (size this ≡ 0)"), ("derives", "this")],
@@ -1097,7 +1108,7 @@ ENTRIES: list[StdEntry] = [
         "無効になる",
     ),
     _entry(
-        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|basic_string|basic_string_view"
+        rf"^_ZN{_CV}{_NS}\d*(?:vector|array|basic_string|basic_string_view"
         r"|span|deque)I.*E(?:4data|5c_str)",
         "std::vector::data / c_str",
         [("derives", "this")],
@@ -1159,13 +1170,14 @@ ENTRIES: list[StdEntry] = [
         "列を変更するので、取り出してあった参照やイテレータが無効になる",
     ),
     _entry(
-        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|span|basic_string)I.*E5empty",
+        rf"^_ZN{_CV}{_NS}\d*(?:vector|array|span|basic_string|basic_string_view|deque"
+        rf"|list|forward_list|map|set|unordered_map|unordered_set)I.*E5empty",
         "std::vector::empty",
         [("returns_pred", "size this ≡ 0")],
         "要素数が 0 かどうかを返す",
     ),
     _entry(
-        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|basic_string)I.*E2at",
+        rf"^_ZN{_CV}{_NS}\d*(?:vector|array|basic_string)I.*E2at",
         "std::vector::at",
         [("throws", "¬ (arg1 < size this)")],
         "範囲外のときは std::out_of_range を投げる",
@@ -1174,7 +1186,7 @@ ENTRIES: list[StdEntry] = [
     # `substr` は pos > size() のときに投げる。pos == size() は空の列を返すので
     # よい（[string.view.ops]、[string.substr]）。
     _entry(
-        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:basic_string|basic_string_view)I.*E6substr",
+        rf"^_ZN{_CV}{_NS}\d*(?:basic_string|basic_string_view)I.*E6substr",
         "std::basic_string_view::substr",
         [("throws", "size this < arg1")],
         "pos が size() を越えるときは std::out_of_range を投げる。"
@@ -1229,13 +1241,13 @@ ENTRIES: list[StdEntry] = [
     # span の切り出しは、いずれも範囲に収まっていることが事前条件である
     # （[span.sub]）。越えれば未定義動作で、例外にはならない。
     _entry(
-        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*spanI.*E7subspan",
+        rf"^_ZN{_CV}{_NS}\d*spanI.*E7subspan",
         "std::span::subspan",
         [("requires", "arg1 ≤ size this")],
         "offset が size() を越えると未定義動作（例外は投げない）",
     ),
     _entry(
-        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*spanI.*E(?:5first|4last)",
+        rf"^_ZN{_CV}{_NS}\d*spanI.*E(?:5first|4last)",
         "std::span::first / last",
         [("requires", "arg1 ≤ size this")],
         "count が size() を越えると未定義動作（例外は投げない）",

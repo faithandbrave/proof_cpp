@@ -1481,6 +1481,48 @@ class ObserverContractTest(unittest.TestCase):
         self.assertIsNotNone(spec)
         self.assertEqual([c.source for c in spec.of_kind("resizes")], ["arg1"])
 
+    def test_a_ref_qualified_member_is_matched(self) -> None:
+        """const かつ参照修飾されたメンバ関数にも、契約が当たること。
+
+        libc++ のメンバ関数は `_ZNKR…`（const かつ参照修飾）の形で現れることが
+        ある。`_ZNK?St…` と書いた項目はこれに当たらず、`std::string::substr` の
+        「範囲外なら投げる」が落ちていた。
+        """
+        for label, symbol in (
+            (
+                "substr（const かつ参照修飾）",
+                "_ZNKRSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE"
+                "6substrB11n240000qe23Emm",
+            ),
+            (
+                "substr（const のみ）",
+                "_ZNKSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE"
+                "6substrB11n240000qe23Emm",
+            ),
+        ):
+            spec = stdlib.lookup(symbol)
+            self.assertIsNotNone(spec, label)
+            self.assertTrue(spec.of_kind("throws"), label)
+        # 契約表に `_ZNK?St` と書いたものが残っていないこと。
+        source = Path(stdlib.__file__).read_text(encoding="utf-8")
+        self.assertNotIn(
+            "_ZNK?St",
+            source,
+            "CV 修飾をすべて受ける形（`_ZN{_CV}{_NS}`）に揃えること",
+        )
+
+    def test_value_or_follows_whether_a_value_is_held(self) -> None:
+        """`value_or` が、持っているかどうかで返すものを変えること。"""
+        spec = stdlib.lookup("_ZNKRSt3__18optionalIiE8value_orB11n240000qe23IiEEiOT_")
+        self.assertIsNotNone(spec)
+        self.assertEqual(
+            [c.source for c in spec.of_kind("ensures")],
+            [
+                "engaged this → (result ≡ held this)",
+                "¬ engaged this → (result ≡ *arg1)",
+            ],
+        )
+
     def test_a_default_built_view_is_empty(self) -> None:
         """既定構築した string_view / span が、空だと分かること。
 
