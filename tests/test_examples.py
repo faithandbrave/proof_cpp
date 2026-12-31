@@ -226,6 +226,21 @@ CASES = [
         1,
         ["事前条件を同時に満たす入力が無い", "証明しきれていない"],
     ),
+    # std::variant から取り出す。活性な選択肢を番号で追う。
+    (
+        "40-union/variant_access.cpp",
+        "c++23",
+        {"only": ["checked_get"]},
+        0,
+        ["std::holds_alternative", "証明できた"],
+    ),
+    (
+        "40-union/variant_access.cpp",
+        "c++23",
+        {"only": ["unchecked_get", "wrong_check"]},
+        1,
+        ["投げないと宣言した関数から例外が出ていく", "std::get"],
+    ),
     # 列の一部を切り出す。substr は投げ、subspan は未定義動作になる。
     (
         "47-view/slice.cpp",

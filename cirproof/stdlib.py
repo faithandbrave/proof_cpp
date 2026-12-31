@@ -12,9 +12,11 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from . import spec as spec_mod
+from .parse import demangle
 
 
 @dataclass
@@ -28,6 +30,10 @@ class StdEntry:
     note: str = ""
     result_label: str = ""  # 戻り値が指す記憶域の呼び名
     unsupported: str = ""  # 空でなければ、検証を打ち切る理由
+    # 節の式に `{index}` のような差し込みがあるとき、マングル名から値を作る。
+    # `std::get<int, int, double>` の「何番目の選択肢か」のように、実体ごとに
+    # 変わる値を契約へ持ち込むために使う。
+    fill: Callable[[str], dict[str, str] | None] | None = None
 
 
 def _entry(
@@ -38,10 +44,77 @@ def _entry(
     result_label: str = "",
     qualifier: str = "",
     unsupported: str = "",
+    fill: Callable[[str], dict[str, str] | None] | None = None,
 ) -> StdEntry:
     return StdEntry(
-        re.compile(pattern), name, clauses, qualifier, note, result_label, unsupported
+        re.compile(pattern),
+        name,
+        clauses,
+        qualifier,
+        note,
+        result_label,
+        unsupported,
+        fill,
     )
+
+
+def _alternative_index(symbol: str) -> dict[str, str] | None:
+    """`std::get<int, int, double>` の「何番目の選択肢か」を読む。
+
+    `std::variant` に対する `std::get` と `std::holds_alternative` は、
+    先頭の型引数が問い合わせる型で、続くのが選択肢の並びである。並びの中での
+    位置が、その変体が活性かどうかを言うための番号になる。番号が決まらなければ
+    None を返し、契約は付けない。
+    """
+    name = demangle(symbol)
+    head, sep, rest = name.partition("<")
+    if not sep or not rest.endswith(">"):
+        return None
+    args = _split_template_args(rest[:-1])
+    if len(args) < 2:
+        return None
+    wanted, alternatives = args[0], args[1:]
+    number = wanted.rstrip("ul").rstrip("UL")
+    if number.isdigit():
+        # `std::get<0>(v)` のように番号で指す形。そのまま使う。
+        return {"index": number}
+    if alternatives.count(wanted) != 1:
+        # 同じ型が二度現れる変体では、型では選択肢を指せない（[variant.get]）。
+        return None
+    return {"index": str(alternatives.index(wanted))}
+
+
+_GENERIC_GET_INDEX = re.compile(r"13__generic_get(?:B\d+[0-9a-z_]+)?ILm(\d+)E")
+
+
+def _generic_get_index(symbol: str) -> dict[str, str] | None:
+    """`std::get<T>(variant)` が取り出す選択肢の番号。
+
+    libc++ は `std::get<T>` を `__generic_get<N, ...>` へ落とし、その N が
+    選択肢の番号になる。マングル名にそのまま入っているので、そこから読む。
+    """
+    m = _GENERIC_GET_INDEX.search(symbol)
+    return {"index": m.group(1)} if m is not None else None
+
+
+def _split_template_args(text: str) -> list[str]:
+    """テンプレート実引数を、入れ子を見ながら分ける。"""
+    out: list[str] = []
+    depth = 0
+    current: list[str] = []
+    for ch in text:
+        if ch in "<([":
+            depth += 1
+        elif ch in ">)]":
+            depth -= 1
+        if ch == "," and depth == 0:
+            out.append("".join(current).strip())
+            current = []
+            continue
+        current.append(ch)
+    if "".join(current).strip():
+        out.append("".join(current).strip())
+    return out
 
 
 # ロックを扱う型。`lock_guard` / `unique_lock` / `scoped_lock` は、構築で取得し
@@ -826,6 +899,30 @@ ENTRIES: list[StdEntry] = [
         ],
         "n が size() を越えると未定義動作。末尾から n 文字を外す",
     ),
+    # --- variant ------------------------------------------------------------
+    # どの選択肢が活性かを番号で持つ。`std::get<T>` は、その型が活性でなければ
+    # `std::bad_variant_access` を投げる（[variant.get]）。番号は実体ごとに
+    # 変わるので、マングル名から読む。
+    _entry(
+        rf"^_ZNK?{_NS}\d*7variantI.*E5index",
+        "std::variant::index",
+        [("counts", "index")],
+        "いま活性な選択肢の番号を返す",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*17holds_alternative",
+        "std::holds_alternative",
+        [("returns_pred", "index arg0 ≡ {index}")],
+        "その型が活性かどうかを返す",
+        fill=_alternative_index,
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*3get{_TAG}I.*7variantI",
+        "std::get (variant)",
+        [("throws", "index arg0 ≢ {index}")],
+        "その型が活性でなければ std::bad_variant_access を投げる",
+        fill=_alternative_index,
+    ),
     # span の切り出しは、いずれも範囲に収まっていることが事前条件である
     # （[span.sub]）。越えれば未定義動作で、例外にはならない。
     _entry(
@@ -864,6 +961,18 @@ def lookup(symbol: str) -> spec_mod.FunctionSpec | None:
     entry = find(symbol)
     if entry is None:
         return None
+    filled: dict[str, str] = {}
+    if entry.fill is not None:
+        found = entry.fill(symbol)
+        if found is None:
+            # 実体ごとの値が決まらない。契約を当てにできないので付けない。
+            return None
+        filled = found
+    texts = []
+    for kind, text in entry.clauses:
+        for key, value in filled.items():
+            text = text.replace("{" + key + "}", value)
+        texts.append((kind, text))
     clauses = [
         spec_mod.Clause(
             kind=kind,
@@ -872,7 +981,7 @@ def lookup(symbol: str) -> spec_mod.FunctionSpec | None:
             origin="stdlib",
             qualifier=entry.qualifier,
         )
-        for kind, text in entry.clauses
+        for kind, text in texts
     ]
     return spec_mod.FunctionSpec(name=entry.name, params=[], return_type=None, clauses=clauses)
 

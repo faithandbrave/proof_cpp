@@ -982,6 +982,47 @@ class AliasPartitionTest(unittest.TestCase):
         self.assertEqual(symexec._ALIAS_LIMIT, 6)
 
 
+class VariantContractTest(unittest.TestCase):
+    """活性な選択肢の番号を、マングル名から読むこと。"""
+
+    GET_BY_TYPE = (
+        "_ZNSt3__13getB11n240000qe23IiJidEEERKT_RKNS_7variantIJDpT0_EEE"
+    )
+    GET_BY_INDEX = (
+        "_ZNSt3__13getB11n240000qe23ILm1EJidEEERKNS_19variant_alternativeIXT_E"
+        "NS_7variantIJDpT0_EEEE4typeERKS5_"
+    )
+    HOLDS = "_ZNSt3__117holds_alternativeB11n240000qe23IiJidEEEbRKNS_7variantIJDpT0_EEE"
+
+    def test_a_type_names_its_position_in_the_pack(self) -> None:
+        spec = stdlib.lookup(self.GET_BY_TYPE)
+        self.assertIsNotNone(spec)
+        self.assertEqual([c.source for c in spec.of_kind("throws")], ["index arg0 ≢ 0"])
+
+    def test_an_index_is_used_as_it_stands(self) -> None:
+        spec = stdlib.lookup(self.GET_BY_INDEX)
+        self.assertIsNotNone(spec)
+        self.assertEqual([c.source for c in spec.of_kind("throws")], ["index arg0 ≢ 1"])
+
+    def test_holding_is_the_same_index(self) -> None:
+        spec = stdlib.lookup(self.HOLDS)
+        self.assertIsNotNone(spec)
+        self.assertEqual(
+            [c.source for c in spec.of_kind("returns_pred")], ["index arg0 ≡ 0"]
+        )
+
+    def test_a_repeated_alternative_is_left_alone(self) -> None:
+        # 同じ型が二度現れる変体では、型で選択肢を指せない（[variant.get]）。
+        # 番号が決まらないので、契約は付けない。
+        self.assertIsNone(
+            stdlib._alternative_index("_Z3getIiJiiEE")
+            if False
+            else stdlib._alternative_index(
+                "_ZNSt3__13getB11n240000qe23IiJiiEEERKT_RKNS_7variantIJDpT0_EEE"
+            )
+        )
+
+
 class SliceContractTest(unittest.TestCase):
     """列の一部を切り出す操作の契約が、マングル名に当たること。"""
 

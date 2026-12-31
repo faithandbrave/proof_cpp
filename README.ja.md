@@ -1355,6 +1355,7 @@ void free_int(int* p) frees(p);
 | `std::unique_ptr` / `std::shared_ptr` | 受け取ったポインタを握り、破棄で解放する。空のときの `operator*` は未定義動作 |
 | `std::weak_ptr::lock` | 元が消えていれば空の `shared_ptr` を返す。確かめずに使えば報告する |
 | `std::optional` / `std::expected` | 値を持つかどうか。`operator*` は値があることが事前条件 |
+| `std::variant` | 活性な選択肢の番号。`holds_alternative` はその番号と等しいかを返し、`get` は番号が違えば `std::bad_variant_access` を投げる。確かめてから取り出す形は、投げないことが証明できる |
 | `std::vector` / `array` / `span` / `string` | 要素数。`operator[]` は添字が範囲内、`front` / `back` / `pop_back` は空でないことが事前条件 |
 | `substr` / `subspan` / `first` / `last` | 列の一部を切り出す操作。`substr` は pos が size() を越えると `std::out_of_range` を投げ、`span` の切り出しは投げずに未定義動作になる。切り出した結果は元の列と同じ中身を指す別の view なので、取り出した参照とは違って元が変わっても無効にならない |
 | `std::map` / `unordered_map` の `at` / `operator[]` / `find` | `at` は要素が無ければ `out_of_range` を投げる（未定義動作ではない）。`operator[]` は挿入する。`find` は見つからなければ `end()` を返す |
@@ -2144,6 +2145,7 @@ size_t の幅        : 64 bit
 | 例 | 内容 | 結果 |
 |----|------|------|
 | [`variant.cpp`](examples/40-union/variant.cpp) | 活性なメンバ | 書いたメンバを読む形と、標識の通りに読む形を証明。別のメンバを読む形（type punning）は、活性でないメンバの読み出しとして反例 |
+| [`variant_access.cpp`](examples/40-union/variant_access.cpp) | `std::variant` から取り出す | 確かめずに `get` すると、投げないと宣言した関数から例外が出ていく。別の選択肢を確かめた版も反例。確かめてから取り出す形は証明できる |
 
 ### 39-bitfield — ビットフィールド
 

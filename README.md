@@ -1112,6 +1112,7 @@ Standard library functions carry no annotations. Their bodies are not part of wh
 | `std::weak_ptr::lock` | Returns an empty shared_ptr if the object is gone; using it unchecked is reported |
 | `std::unique_ptr` | Takes the pointer it is given, releases it on destruction |
 | `std::optional` / `std::expected` | Whether a value is held; `operator*` requires that it is |
+| `std::variant` | The index of the active alternative. `holds_alternative` returns whether the index equals one, and `get` throws `std::bad_variant_access` when it differs; checking before taking is proved not to throw |
 | `std::vector` / `array` / `span` / `string` | The element count; `operator[]` requires the subscript in range, and `front` / `back` / `pop_back` require a non-empty sequence |
 | `substr` / `subspan` / `first` / `last` | Taking a part of a sequence. `substr` throws `std::out_of_range` once pos passes size(), while slicing a `span` does not throw and is undefined behaviour instead. What comes back is another view onto the same contents, so, unlike a reference taken out of the sequence, it is not invalidated when the original changes |
 | `std::thread` | Acquired on construction, released by `join` / `detach`; destroying it without either calls `std::terminate` |
@@ -1818,6 +1819,7 @@ The examples are split into one directory per category. Their comments are writt
 | Example | Subject | Result |
 |---------|---------|--------|
 | [`variant.cpp`](examples/40-union/variant.cpp) | Which member is active | Reading the member that was written, and reading a tagged union according to its tag, are proved. Reading another member -- type punning -- is refuted as a read of an inactive member |
+| [`variant_access.cpp`](examples/40-union/variant_access.cpp) | Taking a value out of a `std::variant` | Calling `get` without checking lets an exception leave a function declared not to throw, and so does checking the other alternative; checking before taking is proved |
 
 ### 39-bitfield
 

@@ -1,0 +1,15 @@
+-- ライブラリの契約は書かない。活性な選択肢の番号も、`get` が投げる条件も、
+-- 証明器が標準ライブラリとして知っている。
+-- No contract is written for the library: the index of the active alternative
+-- and when `get` throws are both known to the verifier as standard library.
+fn unchecked_get (v : const variant&) -> int {
+    throws { false }
+}
+
+fn checked_get (v : const variant&) -> int {
+    throws { false }
+}
+
+fn wrong_check (v : const variant&) -> int {
+    throws { false }
+}
