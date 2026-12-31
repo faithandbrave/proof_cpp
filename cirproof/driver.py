@@ -22,6 +22,7 @@ from pathlib import Path
 import z3
 
 from . import axioms as axioms_mod
+from . import certificate as cert_mod
 from . import spec as spec_mod
 from . import stdlib
 from .cirtypes import BoolType, FloatType, IntType, parse_type
@@ -635,6 +636,7 @@ def verify_file(
     write_baseline: Path | None = None,
     fail_on: str = "any",
     json_out: Path | None = None,
+    certificate: cert_mod.Certificate | None = None,
 ) -> int:
     cir_text = emit_cir(source, std, clang, extra_args)
     if show_cir:
@@ -645,6 +647,10 @@ def verify_file(
         target=TargetInfo.from_module_attributes(module.attributes),
         language=LanguageModel(std=std),
     )
+    if certificate is not None:
+        certificate.std = std
+        certificate.target = env.target.triple or ""
+        certificate.axiom_idents = axioms_mod.premise_idents(env)
 
     file_specs: list[spec_mod.FunctionSpec] = []
     type_specs: dict[str, spec_mod.TypeSpec] = {}
@@ -895,6 +901,8 @@ def verify_file(
             return 2
         if outcome == z3.unknown:
             print("  [注意] 公理が矛盾していないかどうかを確かめきれなかった")
+        if certificate is not None:
+            certificate.record_axiom_consistency(axioms)
         print()
 
     # 仕様のなかだけで使う関数に触れない補題。どの関数にも置く。
@@ -914,6 +922,7 @@ def verify_file(
             timeout_ms=timeout_ms,
             type_specs=type_specs,
             report=report,
+            certificate=certificate,
         )
         failures += bad
         if fact is not None:
@@ -949,6 +958,7 @@ def verify_file(
             baseline=known,
             fail_on=fail_on,
             report=report,
+            certificate=certificate,
         )
         failures += bad
         if found is not None:
@@ -1436,6 +1446,7 @@ def prove_lemma(
     timeout_ms: int,
     type_specs: dict[str, spec_mod.TypeSpec] | None = None,
     report: list[dict] | None = None,
+    certificate: cert_mod.Certificate | None = None,
 ) -> tuple[int, object | None]:
     """補題をひとつ証明する。通れば、以後の関数で使える仮定を返す。
 
@@ -1468,6 +1479,20 @@ def prove_lemma(
     if lemma.induction_var is not None:
         print(f"  帰納法: 引数 `{lemma.induction_var}` について、基底と段階に分けて証明する")
     results = [solve(ob, timeout_ms) for ob in obligations]
+    if certificate is not None:
+        for r in results:
+            certificate.record_obligation(
+                owner=f"補題 {lemma.name}",
+                symbol="",
+                kind=r.obligation.kind,
+                kind_label=KIND_LABEL.get(r.obligation.kind, r.obligation.kind),
+                message=r.obligation.message,
+                status=r.status,
+                condition=r.obligation.condition,
+                path=r.obligation.path,
+                loc=r.obligation.loc,
+                assumptions=list(axioms),
+            )
     proved = [r for r in results if r.status == "proved"]
     refuted = [r for r in results if r.status == "refuted"]
     unknown = [r for r in results if r.status == "unknown"]
@@ -1521,6 +1546,7 @@ def verify_function(
     baseline: set[tuple[str, str, str]] | None = None,
     fail_on: str = "any",
     report: list[dict] | None = None,
+    certificate: cert_mod.Certificate | None = None,
 ) -> tuple[int, LockFacts | None]:
     label = fspec.name if fspec else demangle(func.symbol)
     # テンプレートの実引数を書かない契約は、実体化したものすべてに当たる。
@@ -1609,6 +1635,21 @@ def verify_function(
         if found is None:
             found = solve(obligation, timeout_ms, result.unsigned_symbols)
             solved[key] = found
+            if certificate is not None:
+                # 同じ問いを二度書かない。ループを展開すると同じ義務が何十件も
+                # 並ぶので、解いたときだけ残す。
+                certificate.record_obligation(
+                    owner=label,
+                    symbol=func.symbol,
+                    kind=obligation.kind,
+                    kind_label=KIND_LABEL.get(obligation.kind, obligation.kind),
+                    message=obligation.message,
+                    status=found.status,
+                    condition=obligation.condition,
+                    path=obligation.path,
+                    loc=obligation.loc,
+                    assumptions=list(axioms or []),
+                )
         results.append(found)
 
     # 同じ内容の義務をまとめて表示する。
@@ -1692,6 +1733,9 @@ def verify_function(
         else:
             print("  → 証明できた: 未定義動作が起きず、事後条件を満たす（部分正当性）")
 
+    if certificate is not None and not (refuted or unknown or result.gaps):
+        certificate.note_verified(func.symbol, len(proved))
+
     print()
     facts = LockFacts(
         symbol=func.symbol,
@@ -1762,6 +1806,56 @@ def read_baseline(path: Path) -> set[tuple[str, str, str]]:
     return known
 
 
+def run_recheck(directory: Path, timeout_ms: int) -> int:
+    """書き出した証明を読み直し、ソルバへかけ直す。
+
+    この経路は記号実行も ClangIR も通さない。検証器が立てた問いが本当に充足不能
+    なのかだけを、もう一度ソルバに尋ねる。検証器の Python にある間違いでソルバの
+    返事を読み違えていた、という筋の誤りはここで落ちる。
+    """
+    manifest_path = directory / "manifest.json"
+    if not manifest_path.exists():
+        print(f"証明の成果物が無い: {manifest_path}", file=sys.stderr)
+        return 2
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    print(f"証明の成果物を読み直す: {directory}")
+    print(f"  書き出したときのソルバ: {manifest.get('solver', '不明')}")
+    print(f"  いまのソルバ: z3 {z3.get_version_string()}")
+    current, note = cert_mod.source_is_current(directory)
+    print(f"  {note}")
+    print()
+
+    results = cert_mod.recheck(directory, timeout_ms=timeout_ms)
+    bad = [r for r in results if not r.ok]
+    for r in bad:
+        entry = r.entry
+        print(f"  [合わない] {entry['ident']} {entry['owner']}  {entry['message']}")
+        print(f"             {entry['file']}: {r.detail}")
+    unproved = [r for r in results if r.ok and r.entry.get("status") != "proved"]
+    print(
+        f"  検証条件: {len(results)} 件"
+        f"（一致 {len(results) - len(bad)} / 食い違い {len(bad)}）"
+    )
+    if unproved:
+        # 証明できなかった問いも書き出してある。反例が出たものは「反例がある」
+        # ことを、決めきれなかったものは問いそのものを残すためである。
+        print(
+            f"  うち、書き出したときに証明できていなかったもの: {len(unproved)} 件"
+            "（反例が出たもの、決めきれなかったもの）"
+        )
+    if bad:
+        print("  → 書き出した証明と、いま解き直した答えが食い違っている")
+        return 1
+    if not current:
+        print(
+            "  → 証明はすべて解き直せたが、ソースが変わっている。"
+            "いまのコードの証明としては使えない"
+        )
+        return 1
+    print("  → 書き出した証明をすべて解き直せた")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="proof_cpp",
@@ -1797,6 +1891,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--check-nan", dest="check_nan", action="store_true",
         help="浮動小数点の結果が NaN や無限大にならないことも確かめる",
+    )
+    parser.add_argument(
+        "--emit-proof",
+        type=Path,
+        default=None,
+        metavar="DIR",
+        help="証明の成果物を書き出す。検証条件ごとの SMT-LIB2 と、それを束ねる"
+        "manifest.json を置く。`--recheck` で別の処理系にかけ直せる",
+    )
+    parser.add_argument(
+        "--recheck",
+        type=Path,
+        default=None,
+        metavar="DIR",
+        help="`--emit-proof` で書き出した証明を読み直し、ソルバへかけ直して終わる"
+        "（記号実行も ClangIR も通さない）",
     )
     parser.add_argument(
         "--emit-llvm",
@@ -1888,6 +1998,9 @@ def main(argv: list[str] | None = None) -> int:
             print(line)
         return 0
 
+    if args.recheck is not None:
+        return run_recheck(args.recheck, args.timeout)
+
     if args.source is None:
         parser.error("検証する C++ ソースを渡すこと")
 
@@ -1909,6 +2022,10 @@ def main(argv: list[str] | None = None) -> int:
             if candidate.exists():
                 spec_path = [candidate]
                 break
+
+    certificate = None
+    if args.emit_proof is not None:
+        certificate = cert_mod.Certificate(args.emit_proof, source=args.source)
 
     status = verify_file(
         args.source,
@@ -1932,12 +2049,37 @@ def main(argv: list[str] | None = None) -> int:
         write_baseline=args.write_baseline,
         fail_on=args.fail_on,
         json_out=args.json_out,
+        certificate=certificate,
     )
+
+    manifest_sha = ""
+    if certificate is not None:
+        path = certificate.write_manifest()
+        manifest_sha = cert_mod.sha256_file(path)
+        counts = certificate.manifest()["counts"]
+        print(
+            f"証明の成果物を書き出した: {path}"
+            f"（検証条件 {counts['total']} 件、うち証明 {counts['proved']} 件）"
+        )
+        print(f"  読み直すには: proof_cpp --recheck {certificate.directory}")
 
     if args.emit_llvm is not None:
         if status == 0:
             emit_llvm_ir(args.source, std, args.clang, args.emit_llvm, extra_args or None)
-            print(f"検証を通ったので LLVM IR を書き出した: {args.emit_llvm}")
+            if certificate is not None:
+                # 検証を通った関数に、LLVM IR のメタデータとして印を付ける。
+                # 後段の道具から「どの関数が検証済みか」を読めるようにする。
+                text = args.emit_llvm.read_text(encoding="utf-8")
+                args.emit_llvm.write_text(
+                    cert_mod.annotate_llvm_ir(text, certificate.verified, manifest_sha),
+                    encoding="utf-8",
+                )
+                print(
+                    f"検証を通ったので LLVM IR を書き出した（検証済みの印つき、"
+                    f"{len(certificate.verified)} 関数）: {args.emit_llvm}"
+                )
+            else:
+                print(f"検証を通ったので LLVM IR を書き出した: {args.emit_llvm}")
         else:
             print("検証を通らなかったので LLVM IR は書き出さない", file=sys.stderr)
     return status

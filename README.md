@@ -160,6 +160,8 @@ target_link_libraries(geometry PUBLIC proof_cpp::contract)
 ./verify foo.cpp --only f --only g          # restrict to certain functions
 ./verify foo.cpp --unroll 16                # unroll a loop instead of giving an invariant
 ./verify foo.cpp --emit-llvm foo.ll         # emit LLVM IR only if the proof succeeds
+./verify foo.cpp --emit-proof proof/        # write the proof artifact out as SMT-LIB2
+./verify --recheck proof/                   # solve the written proof again, on its own
 ```
 
 Four more make a real project easier to approach.
@@ -178,6 +180,71 @@ Four more make a real project easier to approach.
 ./verify src/foo.cpp --all --write-baseline proof.baseline
 ./verify src/foo.cpp --all --baseline proof.baseline
 ```
+
+### Leaving the proof behind
+
+By default a successful proof leaves nothing but the report: the solver said
+"unsatisfiable", and that has to be taken on faith. With `--emit-proof` the
+queries handed to the solver are written out.
+
+```sh
+./verify examples/01-integer/add.cpp --emit-proof proof/
+```
+
+Each verification condition becomes one `.smt2` file, alongside a
+`manifest.json` that ties them together. The `.smt2` is plain SMT-LIB2, so it
+can be solved without going through this verifier at all.
+
+```sh
+$ z3 proof/add-signed-overflow-0001.smt2
+unsat
+```
+
+That `unsat` is the proof of this one condition: no values satisfy
+`path condition ∧ ¬(the condition that must hold)`, which is to say the
+condition holds on every path. The head of the file carries, as comments, which
+check of which function it is, where in the source it sits, and which axioms
+were assumed.
+
+`--recheck` reads nothing but that directory and solves every file again.
+
+```sh
+$ ./verify --recheck proof/
+Rechecking the proof artifact: proof
+  solver that wrote it: z3 5.5.0
+  solver now: z3 5.5.0
+  the source examples/01-integer/add.cpp is unchanged since the proof was written
+
+  Verification conditions: 2 (agreed 2 / disagreed 0)
+  → every written proof was solved again
+```
+
+This path touches neither ClangIR nor the symbolic execution. A file whose
+contents no longer match the hash in the manifest is reported as a
+disagreement, so a rewritten query cannot pass, and the hash of the source is
+kept as well, so a proof written before an edit cannot pass as a proof of the
+code after it. Refuted conditions are written out too, recorded as expecting
+`sat` -- a counterexample exists -- so that a counterexample quietly
+disappearing is also reported as a disagreement.
+
+Passing `--emit-proof` together with `--emit-llvm` marks the functions in the
+LLVM IR that was written out.
+
+```llvm
+define noundef i32 @_Z3addii(i32 noundef %0, i32 noundef %1) #0 !proof_cpp.verified !2 {
+...
+!proof_cpp.verified = !{!2}
+!2 = !{!"proof_cpp", !"_Z3addii", i64 2, !"a5efdfc2...(the hash of the manifest)"}
+```
+
+Only functions whose every verification condition went through are marked, so
+that a later tool can tell which functions were verified and which artifact
+backs them.
+
+What the artifact removes is one thing only: **having to believe the solver's
+answer**. Whether the symbolic execution models C++ faithfully is not something
+it can settle; if the query is wrong, all that can be confirmed is that the
+wrong query is unsatisfiable.
 
 `./verify --list-kinds` prints the names a check goes by, so that
 `--ignore-kind signed-overflow` can leave out one that is not wanted yet.
@@ -1699,7 +1766,8 @@ expressive power grows.
 | Logic | First order: a decidable fragment (bit-vectors, arrays, IEEE 754) plus uninterpreted functions and limited quantifiers | Dependent type theory; higher order and inductive definitions alike |
 | How a proof is made | Verification conditions are generated and handed to an SMT solver; a person writes contracts, and lemmas where needed | A person builds it with tactics; automation assists |
 | Induction | Over an index only, split into a base case and a step for the solver | Over any inductive definition |
-| What the proof leaves behind | Only the solver's answer of "unsatisfiable" | A proof term, recheckable by a small kernel |
+| What the proof leaves behind | SMT-LIB2 per verification condition, plus a manifest; another solver can redo them (`--emit-proof` / `--recheck`) | A proof term, recheckable by a small kernel |
+| What rechecking establishes | That the solver's answer was right; not that the query was the right one | That the proof follows the rules of the system |
 | What is verified | The ClangIR the compiler actually emits | A function written in that system, or a model built by hand |
 | What failure looks like | A counterexample, or "unknown" | The proof does not finish; the person stops |
 | Effort per function | A few lines of contract; total correctness of a binary search in 0.65 s | Hours to days of hand-written proof |
@@ -1802,6 +1870,13 @@ point). The axioms of a `ghost fn` and anything written with `proof_assume` are
 premises too, not obligations; the axioms are checked for contradiction and the
 report lists which ones were assumed.
 
+The first of those five can be dropped, with
+[the proof artifact](#leaving-the-proof-behind): once the queries are written
+out, another solver can redo them. The remaining four cannot. The verifier
+itself in particular has nothing answering to the small kernel that rechecks a
+proof term, and that is where the difference in trust from a proof assistant
+lies.
+
 ## Structure of the implementation
 
 | File | Role |
@@ -1812,6 +1887,7 @@ report lists which ones were assumed.
 | [`cirproof/spec.py`](cirproof/spec.py) | Parsing of specification files and in-source contracts |
 | [`cirproof/axioms.py`](cirproof/axioms.py) | The starting point: what is assumed about the language and the standard library (`--list-axioms`) |
 | [`cirproof/symexec.py`](cirproof/symexec.py) | Symbolic execution and generation of verification conditions |
+| [`cirproof/certificate.py`](cirproof/certificate.py) | The proof artifact: verification conditions written out as SMT-LIB2 and solved again (`--emit-proof` / `--recheck`) |
 | [`cirproof/driver.py`](cirproof/driver.py) | Invoking Clang, discharging conditions with Z3, reporting |
 
 ### How verification conditions are built

@@ -1,0 +1,374 @@
+"""証明の成果物。検証条件を SMT-LIB2 として書き出し、別の処理系で検査し直せる形に残す。
+
+この検証器を信じるには、記号実行が C++ の意味を正しく写していることと、ソルバの
+返事が正しいことの両方を信じる必要がある。後者は外せる。ソルバへ渡した問いそのもの
+を書き出しておけば、Z3 でも cvc5 でも、別の処理系に同じ問いをかけ直せるからである。
+
+書き出すのは 2 つである。検証条件ごとの `.smt2` と、それを束ねる `manifest.json`。
+`.smt2` は「パス条件 ∧ ¬(成り立つべき条件)」を充足不能性の問いとして持ち、通って
+いれば `unsat` が返る。マニフェストには、どの関数のどの検査がどのファイルに対応
+するか、どの公理を仮定に置いたか、ソルバとソースの同一性（ハッシュ）を書く。
+
+`--recheck` はこのディレクトリだけを読んで検査し直す。記号実行も ClangIR も通さ
+ないので、検証器の Python に依存しない。ソースを書き換えればハッシュが合わなく
+なり、古い証明が新しいコードの証明として通ることはない。
+
+The proof artifact: verification conditions written out as SMT-LIB2 so another
+solver can check them again. Trusting this verifier means trusting both that the
+symbolic execution models C++ faithfully and that the solver answered correctly;
+writing the queries out removes the second. Each `.smt2` asks whether the path
+condition together with the negated obligation is satisfiable - `unsat` means
+proved - and `manifest.json` ties the files to functions, kinds, assumed axioms
+and the hashes of the source and the solver, so a stale proof cannot pass for a
+new one.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+import z3
+
+#: マニフェストの版。読み手が形の違いを見分けられるようにする。
+FORMAT_VERSION = 1
+
+#: 検証条件に期待する答え。「成り立つべき条件の否定が充足不能」が証明である。
+EXPECT_UNSAT = "unsat"
+#: 反例が出た検証条件。否定が充足可能であること、つまり反例があることを期待する。
+EXPECT_SAT = "sat"
+#: 決められなかった検証条件。解き直して何が返っても食い違いとは言えない。
+EXPECT_ANY = "any"
+#: 公理の無矛盾性の検査。充足不能ならば公理が矛盾しているので、`unsat` 以外を期待する。
+EXPECT_NOT_UNSAT = "not-unsat"
+
+#: この検証器が出した答えと、再検査で期待する答えの対応。
+EXPECT_FOR_STATUS = {
+    "proved": EXPECT_UNSAT,
+    "refuted": EXPECT_SAT,
+    "unknown": EXPECT_ANY,
+}
+
+
+def _slug(text: str) -> str:
+    """ファイル名に使える綴りへ落とす。読めるところは読めるまま残す。"""
+    kept = re.sub(r"[^0-9A-Za-z_.-]+", "_", text)
+    return kept.strip("_")[:60] or "anon"
+
+
+def sha256_text(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+@dataclass
+class Entry:
+    """書き出した問い 1 件。"""
+
+    ident: str  # vc-0001 のような通し番号
+    file: str  # マニフェストから見た相対パス
+    sha256: str
+    owner: str  # どの関数・補題のものか
+    symbol: str  # マングル名（補題のときは空）
+    kind: str  # 証明義務の種別
+    message: str
+    status: str  # この検証器が出した答え: proved / refuted / unknown
+    expect: str  # 再検査で期待する答え
+    assumptions: list[str] = field(default_factory=list)
+    file_name: str | None = None  # ソースの位置
+    line: int | None = None
+    column: int | None = None
+
+
+class Certificate:
+    """証明の成果物を 1 つのディレクトリへ書き溜める。"""
+
+    def __init__(
+        self,
+        directory: Path,
+        *,
+        source: Path | None = None,
+        std: str = "",
+        target: str = "",
+        axioms: list[str] | None = None,
+    ) -> None:
+        self.directory = directory
+        self.source = source
+        self.std = std
+        self.target = target
+        self.axiom_idents = list(axioms or [])
+        self.entries: list[Entry] = []
+        # マングル名 -> 証明できた検証条件の件数。すべて通った関数だけを入れる。
+        self.verified: dict[str, int] = {}
+        self._used_names: set[str] = set()
+        directory.mkdir(parents=True, exist_ok=True)
+
+    # --- 書き出し ---------------------------------------------------------
+
+    def _unique(self, stem: str) -> str:
+        name = stem
+        n = 2
+        while name in self._used_names:
+            name = f"{stem}-{n}"
+            n += 1
+        self._used_names.add(name)
+        return name
+
+    def _write(self, stem: str, header: list[str], formulas: list) -> tuple[str, str]:
+        """問いを 1 つ書き出し、(相対パス, ハッシュ) を返す。"""
+        solver = z3.Solver()
+        for formula in formulas:
+            solver.add(formula)
+        body = solver.to_smt2()
+        text = "".join(f"; {line}\n" for line in header) + body
+        name = self._unique(stem) + ".smt2"
+        (self.directory / name).write_text(text, encoding="utf-8")
+        return name, sha256_text(text)
+
+    def record_obligation(
+        self,
+        *,
+        owner: str,
+        symbol: str,
+        kind: str,
+        kind_label: str,
+        message: str,
+        status: str,
+        condition,
+        path,
+        loc: tuple[str, int, int] | None,
+        assumptions: list[tuple[str, object]] | None = None,
+    ) -> Entry:
+        """検証条件 1 件を書き出す。"""
+        names = [label for label, _ in (assumptions or [])]
+        header = [
+            f"proof_cpp verification condition ({kind})",
+            f"function: {owner}",
+            f"symbol: {symbol}" if symbol else "lemma",
+            f"check: {kind_label}",
+            f"obligation: {message}",
+        ]
+        if loc is not None:
+            header.append(f"at: {loc[0]}:{loc[1]}:{loc[2]}")
+        if names:
+            header.append("assumed: " + ", ".join(names))
+        header += [
+            "unsat means the obligation holds on every path",
+            f"proof_cpp answered: {status} (expecting "
+            f"{EXPECT_FOR_STATUS.get(status, EXPECT_UNSAT)} here)",
+            "",
+        ]
+        formulas = [formula for _, formula in (assumptions or [])]
+        formulas += [path, z3.Not(condition)]
+        name, digest = self._write(
+            f"{_slug(owner)}-{_slug(kind)}-{len(self.entries) + 1:04d}", header, formulas
+        )
+        entry = Entry(
+            ident=f"vc-{len(self.entries) + 1:04d}",
+            file=name,
+            sha256=digest,
+            owner=owner,
+            symbol=symbol,
+            kind=kind,
+            message=message,
+            status=status,
+            expect=EXPECT_FOR_STATUS.get(status, EXPECT_UNSAT),
+            assumptions=names,
+            file_name=loc[0] if loc else None,
+            line=loc[1] if loc else None,
+            column=loc[2] if loc else None,
+        )
+        self.entries.append(entry)
+        return entry
+
+    def record_axiom_consistency(self, axioms: list[tuple[str, object]]) -> Entry:
+        """公理が矛盾していないかの検査も、同じ形で残す。"""
+        names = [label for label, _ in axioms]
+        header = [
+            "proof_cpp axiom consistency check",
+            "assumed: " + ", ".join(names),
+            "unsat here means the axioms contradict each other,",
+            "which would make every later proof vacuous",
+            "",
+        ]
+        name, digest = self._write("axioms-consistency", header, [f for _, f in axioms])
+        entry = Entry(
+            ident=f"vc-{len(self.entries) + 1:04d}",
+            file=name,
+            sha256=digest,
+            owner="(axioms)",
+            symbol="",
+            kind="axiom-consistency",
+            message="前提として置いた公理が矛盾していないこと",
+            status="proved",
+            expect=EXPECT_NOT_UNSAT,
+            assumptions=names,
+        )
+        self.entries.append(entry)
+        return entry
+
+    def note_verified(self, symbol: str, proved: int) -> None:
+        """すべての検証条件が通った関数を控える。LLVM IR への印に使う。"""
+        self.verified[symbol] = proved
+
+    # --- マニフェスト -----------------------------------------------------
+
+    def manifest(self) -> dict:
+        proved = sum(1 for e in self.entries if e.status == "proved")
+        return {
+            "format": FORMAT_VERSION,
+            "tool": "proof_cpp",
+            "solver": f"z3 {z3.get_version_string()}",
+            "source": str(self.source) if self.source else None,
+            "source_sha256": (
+                sha256_file(self.source) if self.source and self.source.exists() else None
+            ),
+            "std": self.std,
+            "target": self.target,
+            "premises": self.axiom_idents,
+            "verified_functions": [
+                {"symbol": symbol, "proved": count}
+                for symbol, count in sorted(self.verified.items())
+            ],
+            "counts": {
+                "total": len(self.entries),
+                "proved": proved,
+                "other": len(self.entries) - proved,
+            },
+            "entries": [asdict(e) for e in self.entries],
+        }
+
+    def write_manifest(self) -> Path:
+        path = self.directory / "manifest.json"
+        path.write_text(
+            json.dumps(self.manifest(), ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        return path
+
+
+# --- 再検査 ----------------------------------------------------------------
+
+
+@dataclass
+class RecheckResult:
+    entry: dict
+    outcome: str  # unsat / sat / unknown / tampered / missing
+    ok: bool
+    detail: str = ""
+
+
+def recheck(directory: Path, *, timeout_ms: int = 10000) -> list[RecheckResult]:
+    """書き出した証明を読み直し、ソルバへかけ直す。
+
+    記号実行も ClangIR も通さない。ファイルの中身が書き換わっていないことを
+    ハッシュで確かめてから、問いだけを解く。
+    """
+    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    results: list[RecheckResult] = []
+    for entry in manifest.get("entries", []):
+        path = directory / entry["file"]
+        if not path.exists():
+            results.append(RecheckResult(entry, "missing", False, f"{path} が無い"))
+            continue
+        text = path.read_text(encoding="utf-8")
+        if sha256_text(text) != entry["sha256"]:
+            results.append(
+                RecheckResult(entry, "tampered", False, "書き出したときと中身が違う")
+            )
+            continue
+        solver = z3.Solver()
+        solver.set("timeout", timeout_ms)
+        solver.add(z3.parse_smt2_file(str(path)))
+        outcome = str(solver.check())
+        expect = entry.get("expect", EXPECT_UNSAT)
+        if expect == EXPECT_ANY:
+            # 書き出したときに決めきれなかった問い。解き直して何が返っても、
+            # 検証器の答えと食い違ったとは言えない。
+            ok = True
+        elif expect == EXPECT_NOT_UNSAT:
+            ok = outcome != "unsat"
+        else:
+            ok = outcome == expect
+        detail = "" if ok else f"{expect} を期待したが {outcome} だった"
+        results.append(RecheckResult(entry, outcome, ok, detail))
+    return results
+
+
+def source_is_current(directory: Path) -> tuple[bool, str]:
+    """証明を書いたときのソースが、いまも同じ中身かを確かめる。"""
+    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    name = manifest.get("source")
+    digest = manifest.get("source_sha256")
+    if not name or not digest:
+        return True, "ソースのハッシュが残っていないので照合しない"
+    path = Path(name)
+    if not path.exists():
+        return True, f"ソース {name} が見つからないので照合しない"
+    if sha256_file(path) == digest:
+        return True, f"ソース {name} は証明を書いたときと同じ"
+    return False, f"ソース {name} は証明を書いたあとに変わっている"
+
+
+# --- LLVM IR への印 ---------------------------------------------------------
+
+_METADATA_ID_RE = re.compile(r"^!(\d+) = ", re.MULTILINE)
+_DEFINE_RE = re.compile(r"^(define\b[^\n]*?)(\s*\{)$", re.MULTILINE)
+
+
+def annotate_llvm_ir(text: str, verified: dict[str, int], manifest_sha: str) -> str:
+    """検証を通った関数に、LLVM IR のメタデータとして印を付ける。
+
+    `verified` は マングル名 -> 証明できた検証条件の件数。関数そのものに付けて
+    おくと、後段の最適化や別の道具から「この関数は検証済みである」と読める。
+    """
+    used = [int(m.group(1)) for m in _METADATA_ID_RE.finditer(text)]
+    next_id = max(used) + 1 if used else 0
+
+    nodes: list[str] = []
+    per_symbol: dict[str, int] = {}
+    for symbol in sorted(verified):
+        ident = next_id
+        next_id += 1
+        nodes.append(
+            f'!{ident} = !{{!"proof_cpp", !"{symbol}", '
+            f'i64 {verified[symbol]}, !"{manifest_sha}"}}'
+        )
+        per_symbol[symbol] = ident
+
+    def attach(match: re.Match[str]) -> str:
+        head, brace = match.group(1), match.group(2)
+        for symbol, ident in per_symbol.items():
+            if f"@{symbol}(" in head or f'@"{symbol}"(' in head:
+                return f"{head} !proof_cpp.verified !{ident}{brace}"
+        return match.group(0)
+
+    out = _DEFINE_RE.sub(attach, text)
+    summary_id = next_id
+    nodes.append(
+        "!"
+        + str(summary_id)
+        + ' = !{!"proof_cpp", !"'
+        + manifest_sha
+        + '", i64 '
+        + str(len(per_symbol))
+        + "}"
+    )
+    lines = [
+        "",
+        "; proof_cpp: 以下の関数は検証を通した。",
+        "; The functions listed here were verified; see the manifest named by the hash.",
+        f"!proof_cpp.verified = !{{{', '.join('!' + str(i) for i in per_symbol.values())}}}"
+        if per_symbol
+        else "!proof_cpp.verified = !{}",
+        f"!proof_cpp.manifest = !{{!{summary_id}}}",
+        *nodes,
+        "",
+    ]
+    return out.rstrip("\n") + "\n" + "\n".join(lines)

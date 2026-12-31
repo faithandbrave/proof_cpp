@@ -251,3 +251,16 @@ def describe(env: Environment) -> list[str]:
         for clause in clauses:
             lines.append(f"    {clause}")
     return lines
+
+
+def premise_idents(env: Environment) -> list[str]:
+    """証明の出発点を、安定した呼び名として並べる。
+
+    証明の成果物（`--emit-proof`）に残して、「この証明が何を前提にしていたか」を
+    あとから突き合わせられるようにするために使う。文面ではなく呼び名を残すのは、
+    文面を書き直しても同じ前提だと分かるようにするためである。
+    """
+    out = [axiom.ident for axiom in LANGUAGE_AXIOMS]
+    out += [f"target:{line}" for line in target_axioms(env)]
+    out += [f"stdlib:{name}" for name, _ in stdlib_axioms()]
+    return out

@@ -151,6 +151,8 @@ target_link_libraries(geometry PUBLIC proof_cpp::contract)
 ./verify examples/01-integer/shift.cpp --std c++20     # 言語バージョンを変える
 ./verify examples/01-integer/undefined_behavior.cpp --all   # 契約が無い関数も UB 検査する
 ./verify foo.cpp --emit-llvm foo.ll         # 証明が通ったときだけ LLVM IR を出す
+./verify foo.cpp --emit-proof proof/        # 証明の成果物（SMT-LIB2）を書き出す
+./verify --recheck proof/                   # 書き出した証明を別経路で解き直す
 ./verify foo.cpp -X=-Iinclude               # コンパイラへ引数を渡す（1 つずつ `=` で繋ぐ）
 ./verify foo.cpp --only f --only g          # 関数を絞る（マングル名でも指せる）
 ./verify foo.cpp --unroll 16                # 不変条件の代わりにループを展開する回数
@@ -172,6 +174,62 @@ target_link_libraries(geometry PUBLIC proof_cpp::contract)
 ./verify src/foo.cpp --all --write-baseline proof.baseline
 ./verify src/foo.cpp --all --baseline proof.baseline
 ```
+
+### 証明の成果物を残す
+
+既定では、証明が通ったあとに残るのは報告の文面だけである。
+ソルバが「充足不能」と答えたことを信じるほかない。
+`--emit-proof` を付けると、ソルバへ渡した問いそのものを書き出す。
+
+```sh
+./verify examples/01-integer/add.cpp --emit-proof proof/
+```
+
+検証条件 1 件につき `.smt2` が 1 枚でき、それを束ねる `manifest.json` が並ぶ。
+`.smt2` は標準の SMT-LIB2 なので、この検証器を通さずに解ける。
+
+```sh
+$ z3 proof/add-signed-overflow-0001.smt2
+unsat
+```
+
+`unsat` が、この 1 件の証明である。
+「パス条件 ∧ ¬(成り立つべき条件)」を満たす値が無い、つまりどのパスでも条件が成り立つ、という意味になる。
+ファイルの冒頭には、どの関数のどの検査なのか、ソースのどこなのか、どの公理を仮定に置いたのかがコメントとして入る。
+
+`--recheck` は、このディレクトリだけを読んで全件を解き直す。
+
+```sh
+$ ./verify --recheck proof/
+証明の成果物を読み直す: proof
+  書き出したときのソルバ: z3 5.5.0
+  いまのソルバ: z3 5.5.0
+  ソース examples/01-integer/add.cpp は証明を書いたときと同じ
+
+  検証条件: 2 件（一致 2 / 食い違い 0）
+  → 書き出した証明をすべて解き直せた
+```
+
+この経路は ClangIR も記号実行も通らない。
+マニフェストに書いたハッシュと中身が合わなければ食い違いとして落ちるので、問いを書き換えて通すことはできない。
+ソースのハッシュも控えてあるので、コードを直したあとの古い証明が、新しいコードの証明として通ることもない。
+反例が出た検証条件も書き出す。そちらは `sat`（反例がある）を期待する側として記録し、解き直して反例が消えていれば食い違いとして報告する。
+
+`--emit-proof` と `--emit-llvm` を一緒に渡すと、書き出した LLVM IR の関数に印が付く。
+
+```llvm
+define noundef i32 @_Z3addii(i32 noundef %0, i32 noundef %1) #0 !proof_cpp.verified !2 {
+...
+!proof_cpp.verified = !{!2}
+!2 = !{!"proof_cpp", !"_Z3addii", i64 2, !"a5efdfc2...（マニフェストのハッシュ）"}
+```
+
+検証条件をすべて通した関数にだけ付く。
+後段の道具から「どの関数が検証済みで、その根拠はどの成果物か」を辿れるようにするためである。
+
+成果物が取り除くのは、**ソルバの答えを信じていること**だけである。
+記号実行が C++ の意味を正しく写しているかどうかは、この成果物では確かめられない。
+問いが間違っていれば、その間違った問いが `unsat` だと確かめられるだけになる。
 
 絞り込みに使える種別の名前は `./verify --list-kinds` で並ぶ。
 `--ignore-kind signed-overflow` のように、まだ見たくない検査を外せる。
@@ -1700,7 +1758,8 @@ size_t の幅        : 64 bit
 | 論理 | 1 階。決定可能な断片（ビットベクタ・配列・IEEE 754）に、未解釈関数と限定的な量化子を足したもの | 依存型理論。高階も帰納的定義も自由 |
 | 証明の作り方 | 検証条件を立てて SMT ソルバに解かせる。人が書くのは契約と、必要なら補題だけ | 人が戦術で組む。自動化は補助 |
 | 帰納法 | 添字についてのみ。基底と段階の 2 つに割ってソルバに渡す | 任意の帰納的定義について |
-| 証明の成果物 | ソルバの「充足不能」という返事だけ | 証明項が残り、小さなカーネルで再検査できる |
+| 証明の成果物 | 検証条件ごとの SMT-LIB2 とマニフェスト。別のソルバで解き直せる（`--emit-proof` / `--recheck`） | 証明項が残り、小さなカーネルで再検査できる |
+| 再検査が確かめるもの | ソルバの答えが正しいこと。問いの立て方は確かめられない | 証明が体系の規則に従っていること |
 | 検証の対象 | コンパイラが実際に出す ClangIR | その体系で書いた関数か、自分で作ったモデル |
 | 失敗の形 | 反例、または「不明」 | 証明が終わらない（人が止まる） |
 | 1 関数あたりの手間 | 契約を数行。二分探索の全正当性が 0.65 秒 | 証明を人手で数時間から数日 |
@@ -1762,6 +1821,10 @@ size_t の幅        : 64 bit
 証明支援系が信頼するのはカーネルだけである。
 この検証器が信頼しているのは、SMT ソルバ、ClangIR、ターゲット環境の記述、標準ライブラリの契約表、そして検証器自身（約 1 万行の Python）である。
 最後のものが弱いのは実証済みで、試しているあいだに偽の証明が通る穴が 8 件出てきた（記号の作り直し、事前条件の評価時点、`old` の読み違いなど）。
+5 つのうち 1 つ目は[証明の成果物](#証明の成果物を残す)で外せる。
+問いを書き出してしまえば、別のソルバにかけ直せるからである。
+残り 4 つは外せない。
+とくに検証器自身は、証明項を再検査する小さなカーネルに相当するものを持たないので、ここが証明支援系との信頼の差になる。
 `ghost fn` の公理と `proof_assume` も、証明の対象ではなく前提である。
 公理は矛盾していないかだけを確かめ、どの公理を置いたかを報告に出す。
 
@@ -1775,6 +1838,7 @@ size_t の幅        : 64 bit
 | [`cirproof/spec.py`](cirproof/spec.py) | 仕様ファイルとソース内契約の構文解析 |
 | [`cirproof/axioms.py`](cirproof/axioms.py) | 検証の出発点。言語仕様と標準ライブラリについて前提として置いていること（`--list-axioms`） |
 | [`cirproof/symexec.py`](cirproof/symexec.py) | 記号実行と検証条件の生成 |
+| [`cirproof/certificate.py`](cirproof/certificate.py) | 証明の成果物。検証条件を SMT-LIB2 として書き出し、解き直す（`--emit-proof` / `--recheck`） |
 | [`cirproof/driver.py`](cirproof/driver.py) | Clang の呼び出し、Z3 での充足可能性判定、報告 |
 
 ### 検証条件の作り方

@@ -8,9 +8,11 @@ from __future__ import annotations
 import contextlib
 import io
 import sys
+import tempfile
 from pathlib import Path
 
 from cirproof.driver import DEFAULT_CLANG, verify_file
+from cirproof.driver import main as driver_main
 
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES = ROOT / "examples"
@@ -1188,6 +1190,41 @@ def run_case(name: str, std: str, options: dict) -> tuple[int, str]:
     return code, buffer.getvalue()
 
 
+def check_certificate() -> int:
+    """証明の成果物を書き出し、検証器を通さずに解き直せることを確かめる。
+
+    ここで見たいのは、書き出した問いだけでソルバが同じ答えを出すことである。
+    記号実行が C++ の意味を写せているかはここでは問わない（それは上の例が見る）。
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "proof"
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = driver_main(
+                [
+                    str(EXAMPLES / "01-integer" / "add.cpp"),
+                    "--clang",
+                    CLANG,
+                    "--emit-proof",
+                    str(out),
+                ]
+            )
+        if code != 0:
+            print("NG  証明の成果物: 検証そのものが通らなかった")
+            print(buffer.getvalue())
+            return 1
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = driver_main(["--recheck", str(out)])
+        text = buffer.getvalue()
+        if code != 0 or "書き出した証明をすべて解き直せた" not in text:
+            print("NG  証明の成果物: 解き直せなかった")
+            print(text)
+            return 1
+        print("OK  証明の成果物を書き出して解き直す")
+        return 0
+
+
 def main() -> int:
     failures = 0
     for name, std, options, want_code, want_text in CASES:
@@ -1205,9 +1242,10 @@ def main() -> int:
             print(output)
         else:
             print(f"OK  {label}")
+    extra = check_certificate()
     print()
     print(f"{len(CASES) - failures}/{len(CASES)} 件が期待どおり")
-    return 1 if failures else 0
+    return 1 if (failures or extra) else 0
 
 
 if __name__ == "__main__":

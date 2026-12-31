@@ -10,11 +10,14 @@
 
 from __future__ import annotations
 
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
 import z3
 
-from cirproof import stdlib
+from cirproof import certificate, stdlib
 from cirproof.cirtypes import ArrayType, BoolType, IntType, PtrType, parse_type
 from cirproof.driver import _unknown_hint, format_model
 from cirproof.parse import (
@@ -506,6 +509,107 @@ class UnknownHint(unittest.TestCase):
         text = _unknown_hint("(incomplete quantifiers)")
         self.assertIn("量化子", text)
         self.assertIn("制限時間を増やしても変わらない", text)
+
+
+class CertificateTest(unittest.TestCase):
+    """証明の成果物。書き出した問いが、別の経路で解き直せること。"""
+
+    def _write(self, directory: Path) -> certificate.Certificate:
+        cert = certificate.Certificate(directory, std="c++17", target="arm64-apple")
+        x = z3.BitVec("x", 32)
+        cert.record_obligation(
+            owner="add",
+            symbol="_Z3addii",
+            kind="signed-overflow",
+            kind_label="未定義動作: 符号付き整数のオーバーフロー",
+            message="符号付き整数の加算によるオーバーフロー",
+            status="proved",
+            condition=x == x,
+            path=x > 0,
+            loc=("add.cpp", 5, 12),
+        )
+        cert.record_obligation(
+            owner="bad",
+            symbol="_Z3badi",
+            kind="ensures",
+            kind_label="事後条件",
+            message="事後条件 `result ≡ 0`",
+            status="refuted",
+            condition=x == 0,
+            path=x > 0,
+            loc=None,
+        )
+        cert.note_verified("_Z3addii", 1)
+        cert.write_manifest()
+        return cert
+
+    def test_manifest_records_what_the_proof_rests_on(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cert = self._write(Path(tmp))
+            manifest = json.loads(
+                (Path(tmp) / "manifest.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(manifest["format"], certificate.FORMAT_VERSION)
+            self.assertIn("z3", manifest["solver"])
+            self.assertEqual(manifest["counts"]["total"], 2)
+            self.assertEqual(
+                manifest["verified_functions"],
+                [{"symbol": "_Z3addii", "proved": 1}],
+            )
+            self.assertEqual(cert.manifest()["std"], "c++17")
+
+    def test_recheck_reproduces_both_answers(self) -> None:
+        # 証明できたものは unsat、反例が出たものは sat を期待する。両方そのまま
+        # 解き直せなければ、検証器の答えとソルバの答えが食い違っている。
+        with tempfile.TemporaryDirectory() as tmp:
+            self._write(Path(tmp))
+            results = certificate.recheck(Path(tmp))
+            self.assertEqual([r.outcome for r in results], ["unsat", "sat"])
+            self.assertTrue(all(r.ok for r in results))
+
+    def test_recheck_catches_a_rewritten_file(self) -> None:
+        # 問いを書き換えれば、古い証明が新しい問いの証明として通ることはない。
+        with tempfile.TemporaryDirectory() as tmp:
+            self._write(Path(tmp))
+            target = next(Path(tmp).glob("add-*.smt2"))
+            target.write_text(
+                target.read_text(encoding="utf-8") + "\n", encoding="utf-8"
+            )
+            results = certificate.recheck(Path(tmp))
+            self.assertIn("tampered", [r.outcome for r in results])
+
+    def test_unknown_is_not_a_mismatch(self) -> None:
+        self.assertEqual(
+            certificate.EXPECT_FOR_STATUS["unknown"], certificate.EXPECT_ANY
+        )
+
+
+class LlvmMetadataTest(unittest.TestCase):
+    """検証を通った関数に、LLVM IR のメタデータとして印を付ける。"""
+
+    SOURCE = """define i32 @_Z3addii(i32 %0) #0 {
+  ret i32 0
+}
+
+define i32 @_Z4holdi(i32 %0) #0 {
+  ret i32 0
+}
+
+!0 = !{i32 1, !"wchar_size", i32 4}
+"""
+
+    def test_marks_only_the_verified_function(self) -> None:
+        out = certificate.annotate_llvm_ir(self.SOURCE, {"_Z3addii": 3}, "deadbeef")
+        self.assertIn("@_Z3addii(i32 %0) #0 !proof_cpp.verified !1 {", out)
+        self.assertIn("@_Z4holdi(i32 %0) #0 {", out)
+        self.assertIn("!proof_cpp.verified = !{!1}", out)
+        self.assertIn("deadbeef", out)
+
+    def test_does_not_reuse_an_existing_metadata_number(self) -> None:
+        # 既にある `!0` を踏むと、もとの IR の意味が変わる。
+        out = certificate.annotate_llvm_ir(self.SOURCE, {"_Z3addii": 1}, "x")
+        self.assertIn('!0 = !{i32 1, !"wchar_size", i32 4}', out)
+        self.assertEqual(out.count("\n!1 = "), 1)
 
 
 if __name__ == "__main__":
