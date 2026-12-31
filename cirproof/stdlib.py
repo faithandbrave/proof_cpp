@@ -84,6 +84,22 @@ def _alternative_index(symbol: str) -> dict[str, str] | None:
     return {"index": str(alternatives.index(wanted))}
 
 
+_PAIR_GET_INDEX = re.compile(r"3get(?:B\d+[0-9a-z_]+)?ILm(\d+)E")
+
+
+def _pair_member(symbol: str) -> dict[str, str] | None:
+    """`std::get<N>(pair)` が指すメンバの名前。
+
+    組の要素は番号ではなく `first` / `second` という名前で持っているので、
+    マングル名の N をその名前へ直す。構造化束縛 (`auto [a, b] = p;`) は
+    この `get` を通るため、ここを結ばないと要素の値が呼び出し側で切れる。
+    """
+    m = _PAIR_GET_INDEX.search(symbol)
+    if m is None:
+        return None
+    return {"member": ("first", "second")[int(m.group(1))] if m.group(1) in ("0", "1") else ""}
+
+
 _GENERIC_GET_INDEX = re.compile(r"13__generic_get(?:B\d+[0-9a-z_]+)?ILm(\d+)E")
 
 
@@ -1354,6 +1370,15 @@ ENTRIES: list[StdEntry] = [
         [("returns_pred", "index arg0 ≡ {index}")],
         "その型が活性かどうかを返す",
         fill=_alternative_index,
+    ),
+    # 組の要素を取り出す。構造化束縛 (`auto [a, b] = p;`) はこれを通る。
+    # 結ばないと、取り出した値が呼び出し側で元のメンバと切れる。
+    _entry(
+        rf"^_ZN{_NS}\d*(?:3get|10__get_pairILm\d+EE3get){_TAG}.*4pairI",
+        "std::get (pair)",
+        [("ensures", "*result ≡ arg0.{member}")],
+        "組の要素への参照を返す",
+        fill=_pair_member,
     ),
     _entry(
         rf"^_ZN{_NS}\d*3get{_TAG}I.*7variantI",

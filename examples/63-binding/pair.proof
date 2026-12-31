@@ -1,0 +1,14 @@
+-- 参照で受け取れば、要素の範囲を書ける。
+-- Taken by reference, the range of the elements can be written.
+fn sum_of (p : const pair&) -> int {
+    requires { -1000 ≤ p.first × p.first ≤ 1000 }
+    requires { -1000 ≤ p.second × p.second ≤ 1000 }
+    ensures  { result ≡ p.first + p.second }
+    throws   { false }
+}
+
+-- 値で受け取ると書けないので、反例が出る。
+-- Taken by value it cannot be written, so a counterexample comes out.
+fn sum_by_value (p : pair) -> int {
+    throws { false }
+}
