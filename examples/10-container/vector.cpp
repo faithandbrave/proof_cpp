@@ -118,3 +118,13 @@ std::size_t room(const std::vector<int>& v) noexcept
 {
     return v.capacity();
 }
+
+// 代入すると、要素数は相手と同じになる（[container.reqmts]）。結んでおかないと
+// 別々の未知になり、代入したのに要素数が違う、という反例が出てしまう。
+// An assignment makes the size the same as the other's. Without tying them they
+// would be two independent unknowns, and a counterexample would show an
+// assignment leaving the sizes different.
+void copy_vector(std::vector<int>& dst, const std::vector<int>& src) noexcept
+{
+    dst = src;
+}

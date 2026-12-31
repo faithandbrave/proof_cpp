@@ -999,6 +999,7 @@ CASES = [
                 "first_guarded",
                 "first_after_push",
                 "room",
+                "copy_vector",
             ],
             "check_all": True,
         },

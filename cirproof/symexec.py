@@ -260,6 +260,10 @@ NONNEGATIVE_COUNTERS = COUNTER_NAMES | {
 # 最初の 0 バイトの位置に付ける名前。
 NUL_INDEX = "nul"
 
+# 数として持っている状態の名前。`copies` と `swaps` は、旗と数で置き場所が違う
+# ので、ここで振り分ける。取り違えると、書いたつもりの契約が効かない。
+_COUNTER_STATE = NONNEGATIVE_COUNTERS | {HELD_VALUE}
+
 # 資源の種別から、報告に使う呼び名へ。`[単体]` と `[配列]` は new と delete の
 # 対応を見るための印なので、呼び名としてはどちらも記憶域である。
 RESOURCE_LABELS = {
@@ -6899,10 +6903,7 @@ class Verifier:
             if left.is_null or right.is_null or left.cell == right.cell:
                 continue
             name = clause.expr.name
-            if name == HELD_VALUE:
-                store = state.counters
-            else:
-                store = state.flags
+            store = state.counters if name in _COUNTER_STATE else state.flags
             a = store.get((left.cell, name))
             b = store.get((right.cell, name))
             for cell, value in ((left.cell, b), (right.cell, a)):
@@ -6929,8 +6930,14 @@ class Verifier:
             # 相手の状態が分かっていなくても、同じ記号で結ぶ。捨てて別々の未知に
             # すると、受け取ったほうが真で相手が偽、という組み合わせを解が選べて
             # しまう（`ensures { engaged dst ≡ engaged src }` に偽の反例が出た）。
-            if name == HELD_VALUE:
-                carried = self.object_counter(state, src.cell, name, nonneg=False)
+            if name in _COUNTER_STATE:
+                # 中身の値だけは負にもなるので、0 以上とは仮定しない。
+                if name == HELD_VALUE:
+                    carried = self.object_counter(
+                        state, src.cell, HELD_VALUE, nonneg=False
+                    )
+                else:
+                    carried = self.object_counter(state, src.cell, name)
                 state.counters[(dst.cell, name)] = carried
             else:
                 carried = self.object_flag(state, src.cell, name)

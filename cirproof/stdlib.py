@@ -953,6 +953,16 @@ ENTRIES: list[StdEntry] = [
         [("sets", "engaged")],
         "",
     ),
+    # コンテナどうしの代入。要素数は相手と同じになる（[container.reqmts]）。
+    # 結んでおかないと、代入したのに要素数が別々の未知になり、`size dst ≡
+    # size src` に偽の反例が出る。`push_back など` の無効化の項目より先に置く。
+    _entry(
+        rf"^_ZN{_NS}\d*(?:vector|basic_string|deque|list|forward_list"
+        rf"|map|set|unordered_map|unordered_set)I.*EaS{_TAG}E[RO]",
+        "コンテナの代入",
+        [("invalidates", "this"), ("copies", "size")],
+        "相手と同じ要素数になる。取り出してあった参照やイテレータは無効になる",
+    ),
     # swap は入れ替えるだけなので、どちらも分からなくなることはない。契約が
     # 無いと、`a.swap(b)` のあとに `*a` が使えるかどうかさえ言えなくなる。
     _entry(
