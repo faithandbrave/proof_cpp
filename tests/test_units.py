@@ -887,6 +887,26 @@ class TypePunningTest(unittest.TestCase):
         self.assertTrue(self.check("!cir.int<u, 8>", "!cir.int<s, 32>"))
 
 
+class AliasPartitionTest(unittest.TestCase):
+    """同じ型を指すポインタ引数の、分け方の並べ方。"""
+
+    def test_two_parameters_give_two_ways(self) -> None:
+        parts = symexec._partitions([0, 1])
+        self.assertEqual(parts, [[[0], [1]], [[0, 1]]])
+
+    def test_three_parameters_give_five_ways(self) -> None:
+        parts = symexec._partitions([0, 1, 2])
+        self.assertEqual(len(parts), 5)
+        # 先頭は「すべて別々」。別名のパスを足すときにここを飛ばす。
+        self.assertEqual(parts[0], [[0], [1], [2]])
+        self.assertIn([[0, 1, 2]], parts)
+        for blocks in parts:
+            self.assertEqual(sorted(i for b in blocks for i in b), [0, 1, 2])
+
+    def test_four_parameters_give_fifteen_ways(self) -> None:
+        self.assertEqual(len(symexec._partitions([0, 1, 2, 3])), 15)
+
+
 def _module_with(symbol: str) -> object:
     class _Module:
         funcs = {symbol: object()}

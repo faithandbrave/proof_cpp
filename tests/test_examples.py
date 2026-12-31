@@ -148,6 +148,20 @@ CASES = [
         1,
         ["0 による除算", "p と q が同じ"],
     ),
+    (
+        "04-pointer/alias.cpp",
+        "c++17",
+        {"only": ["rotate_distinct"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "04-pointer/alias.cpp",
+        "c++17",
+        {"only": ["rotate_three"]},
+        1,
+        ["a と b が同じ"],
+    ),
     # フレーム条件。書き換えないものは変わらない。
     (
         "05-contract/frame.cpp",

@@ -69,6 +69,28 @@ def _jump_targets(ops: list[Op]) -> set[str]:
     return found
 
 
+# 同じ型を指すポインタ引数を、何個まで別名の組み合わせとして調べるか。4 個なら
+# 15 通りの分け方になる。
+_ALIAS_LIMIT = 4
+
+
+def _partitions(items: list[int]) -> list[list[list[int]]]:
+    """集合の分割をすべて並べる。先頭は「すべて別々」。"""
+    if not items:
+        return [[]]
+    first, rest = items[0], items[1:]
+    out: list[list[list[int]]] = []
+    for partition in _partitions(rest):
+        out.append([[first], *partition])
+        for i in range(len(partition)):
+            copied = [list(block) for block in partition]
+            copied[i].insert(0, first)
+            out.append(copied)
+    # 「すべて別々」が先頭に来るように並べ替える。
+    out.sort(key=lambda p: -len(p))
+    return out
+
+
 def _br_target(header: str) -> str | None:
     """`cir.br ^bb1` の跳び先を読む。引数つきの分岐には対応していない。"""
     found = _BR_RE.search(header)
@@ -1495,27 +1517,21 @@ class Verifier:
         for group in same_type.values():
             if len(group) < 2:
                 continue
-            if len(group) > 2:
+            if len(group) > _ALIAS_LIMIT:
                 self.gaps.append(
-                    "同じ型を指すポインタ引数が3つ以上あり、別名の組み合わせを"
-                    "調べきれていない（2つまでは調べる）"
+                    f"同じ型を指すポインタ引数が {len(group)} 個あり、別名の"
+                    f"組み合わせを調べきれていない（{_ALIAS_LIMIT} 個までは調べる）"
                 )
                 continue
-            (ssa_a, _, name_a), (ssa_b, ty_b, name_b) = group
+            # どの引数どうしが同じオブジェクトを指しうるか。分け方（集合の分割）
+            # をすべて並べる。2 つなら「別々」と「同じ」の 2 通り、3 つなら
+            # 5 通りになる。
             extra: list[State] = []
-            for st in states:
-                first = st.vals.get(ssa_a)
-                second = st.vals.get(ssa_b)
-                if first is None or second is None:
-                    continue
-                if not isinstance(first.expr, Place) or first.expr.is_null:
-                    continue
-                if not isinstance(second.expr, Place) or second.expr.is_null:
-                    continue
-                aliased = st.fork()
-                aliased.vals[ssa_b] = Value(ty_b, first.expr)
-                aliased.pc.append(z3.Bool(f"alias.{name_a} と {name_b} が同じ"))
-                extra.append(aliased)
+            for partition in _partitions(list(range(len(group))))[1:]:
+                for st in states:
+                    aliased = self._alias_state(st, group, partition)
+                    if aliased is not None:
+                        extra.append(aliased)
             states.extend(extra)
 
         # 手放すと宣言したものは、入口で持っているものとして仮定する。
@@ -2085,6 +2101,43 @@ class Verifier:
         finally:
             self._old_allowed = saved_old
         return arbitrary
+
+    def _alias_state(
+        self,
+        state: State,
+        group: list[tuple[str, Type, str]],
+        partition: list[list[int]],
+    ) -> State | None:
+        """同じ記憶域を指す引数の分け方を 1 つ選んだ状態。作れなければ None。
+
+        分け方の各組について、先頭の引数が指す記憶域を、同じ組のほかの引数にも
+        指させる。null のパスや、まだ場所を持たない引数が混じっていれば作らない。
+        """
+        aliased = state.fork()
+        notes: list[str] = []
+        for block in partition:
+            if len(block) < 2:
+                continue
+            head = state.vals.get(group[block[0]][0])
+            if head is None or not isinstance(head.expr, Place) or head.expr.is_null:
+                return None
+            for index in block[1:]:
+                ssa, ty, _ = group[index]
+                value = state.vals.get(ssa)
+                if (
+                    value is None
+                    or not isinstance(value.expr, Place)
+                    or value.expr.is_null
+                ):
+                    return None
+                aliased.vals[ssa] = Value(ty, head.expr)
+            notes.append(
+                " と ".join(group[index][2] for index in block) + " が同じ"
+            )
+        if not notes:
+            return None
+        aliased.pc.append(z3.Bool("alias." + " / ".join(notes)))
+        return aliased
 
     def _ctor_touched_members(self, ops: list[Op]) -> tuple[set[str], list[str]]:
         """構築子の本体が触れたメンバの名前と、`this` を渡した呼び出しの行き先。

@@ -19,3 +19,29 @@ fn distinct (p : int*) (q : int*) -> int {
     modifies { p }
     modifies { q }
 }
+
+-- 3つの引数の別名。`a` と `b` が同じ経路で破れる。
+-- Aliasing among three parameters: the path where `a` and `b` are the same
+-- breaks this.
+fn rotate_three (a : int*) (b : int*) (c : int*) {
+    requires { a ≢ nullptr × b ≢ nullptr × c ≢ nullptr }
+
+    modifies { a }
+    modifies { b }
+    modifies { c }
+
+    ensures { *a ≡ old(*b) }
+}
+
+fn rotate_distinct (a : int*) (b : int*) (c : int*) {
+    requires { a ≢ nullptr × b ≢ nullptr × c ≢ nullptr }
+    requires { a ≢ b × b ≢ c × a ≢ c }
+
+    modifies { a }
+    modifies { b }
+    modifies { c }
+
+    ensures { *a ≡ old(*b) }
+    ensures { *b ≡ old(*c) }
+    ensures { *c ≡ old(*a) }
+}

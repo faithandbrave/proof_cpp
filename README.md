@@ -915,7 +915,7 @@ Paths are split between pointing at valid storage and being null, so `deref` in 
 
 To get it through, either narrow it with a precondition or rule it out in the function; both are proved.
 
-When two pointer parameters point at the same type, the case where the caller passes the same object -- aliasing -- is examined too.
+Where pointer parameters point at the same type, the case where the caller passes the same object -- aliasing -- is examined too.
 Since `f(&x, &x)` is allowed, assuming they are distinct would be a false proof.
 
 ```cpp
@@ -928,7 +928,20 @@ int write_then_divide(int* p, int* q)   // → counterexample: p and q are the s
 ```
 
 Adding `requires { p ≢ q }` proves the same body, moving the obligation to show they do not alias onto the caller.
-With three or more pointer parameters of the same pointee type, the combinations are not all examined and that is reported as a gap.
+
+With three or more parameters, every way of partitioning them into groups that
+may be the same is laid out: five ways for three, from all distinct to all the
+same, and fifteen for four. In `rotate_three` the path where `a` and `b` are the
+same breaks `*a ≡ old(*b)`, and that partition comes out in the counterexample.
+
+```
+  [counterexample] postcondition
+         postcondition `* a ≡ old ( * b )`
+         counterexample: a and b are the same
+```
+
+From five parameters on there are more than fifty-two partitions, and that is
+where the combinations stop being examined and a gap is reported instead.
 
 ```
 fn deref_safe (p : int*) -> int {
@@ -1805,7 +1818,7 @@ Their comments are written in both Japanese and English.
 |---------|---------|--------|
 | [`lifetime.cpp`](examples/04-pointer/lifetime.cpp) | Lifetime | Detects dangling, null and uninitialised pointers |
 | [`pointer.cpp`](examples/04-pointer/pointer.cpp) / [`pointer.proof`](examples/04-pointer/pointer.proof) | Pointer parameters | Checked on the assumption that null may be passed |
-| [`alias.cpp`](examples/04-pointer/alias.cpp) / [`alias.proof`](examples/04-pointer/alias.proof) | Aliasing | Examines the case where two pointer parameters point at the same object |
+| [`alias.cpp`](examples/04-pointer/alias.cpp) / [`alias.proof`](examples/04-pointer/alias.proof) | Aliasing | Examines the case where two, and three, pointer parameters point at the same object, splitting the paths by partition |
 
 ### 05-contract
 
@@ -2178,7 +2191,7 @@ Not impossible in principle, but outside this design, which symbolically execute
 - `long double` (only `float` and `double`)
 - The inside of a catch clause (the state at the point of the throw is not determined)
 - `contract_assert` (it cannot be expressed as an annotation)
-- Aliasing combinations among three or more pointer parameters of the same pointee type
+- Aliasing combinations among five or more pointer parameters of the same pointee type (up to four are examined)
 - Pointer arithmetic across the dimensions of a multidimensional array (each dimension's subscript is checked)
 
 On encountering one of these the tool prints `[unsupported]` or `[not verified]` and does not report the function as proved.
