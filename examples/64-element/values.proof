@@ -67,3 +67,10 @@ fn push_then_front (v : vector&, x : int) -> int {
     requires { elem v 0 ≡ 5 }
     ensures  { result ≡ 5 }
 }
+
+-- 入れ替えた値をそのまま読み直せる。
+-- The value assigned can be read straight back.
+fn assigned (v : vector&) -> int {
+    ensures { result ≡ 14 }
+    throws  { false }
+}

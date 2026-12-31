@@ -989,7 +989,13 @@ ENTRIES: list[StdEntry] = [
         rf"^_ZN{_NS}\d*(?:vector|basic_string|deque|list|forward_list)I.*E6assign"
         rf"{_TAG}Em",
         "std::vector::assign",
-        [("invalidates", "this"), ("resizes", "arg1")],
+        [
+            ("invalidates", "this"),
+            ("resizes", "arg1"),
+            # 全要素が同じ値になる。捨てたあとに置き直す形なので、書き忘れても
+            # 嘘にはならない。
+            ("ensures", "∀ j. 0 ≤ j × j < size this → elem this j ≡ *arg2"),
+        ],
         "要素数を、渡した個数にする。取り出してあった参照やイテレータは無効になる",
     ),
     # コンテナの破棄。自分の持ち物を手放すだけで、ほかのオブジェクトには触れ

@@ -105,3 +105,12 @@ int push_then_front(std::vector<int>& v, int x)
     v.push_back(x);
     return v[0];
 }
+
+// 入れ替えたあとは、全要素が渡した値になる。これも捨ててから置き直す形である。
+// After replacing them, every element holds the value given -- again by
+// forgetting and then putting back.
+int assigned(std::vector<int>& v)
+{
+    v.assign(3, 7);
+    return v[0] + v[1];
+}
