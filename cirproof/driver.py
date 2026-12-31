@@ -38,6 +38,7 @@ from .parse import (
     parse_module,
     strip_template_args,
 )
+from .symexec import _ALIAS_LIMIT as DEFAULT_ALIAS_LIMIT
 from .symexec import Obligation, UnsupportedConstruct, Verifier
 from .target import Environment, LanguageModel, TargetInfo
 
@@ -695,6 +696,7 @@ def verify_file(
     std: str,
     clang: str,
     unroll: int,
+    alias_limit: int = DEFAULT_ALIAS_LIMIT,
     timeout_ms: int,
     only: list[str] | None,
     show_cir: bool,
@@ -1048,6 +1050,7 @@ def verify_file(
             module,
             env,
             default_unroll=unroll,
+            alias_limit=alias_limit,
             type_specs=type_specs,
             predicates=predicates,
             ghosts=ghosts,
@@ -1092,6 +1095,7 @@ def verify_file(
             ghosts=ghosts,
             axioms=axioms,
             unroll=unroll,
+            alias_limit=alias_limit,
             timeout_ms=timeout_ms,
             type_specs=type_specs,
             report=report,
@@ -1119,6 +1123,7 @@ def verify_file(
             func,
             fspec,
             unroll=unroll,
+            alias_limit=alias_limit,
             timeout_ms=timeout_ms,
             specs=specs_by_symbol,
             type_specs=type_specs,
@@ -1323,6 +1328,7 @@ def infer_effect_specs(
     type_specs: dict[str, spec_mod.TypeSpec],
     *,
     unroll: int,
+    alias_limit: int = DEFAULT_ALIAS_LIMIT,
     timeout_ms: int,
     reachable: set[str] | None = None,
 ) -> set[str]:
@@ -1362,6 +1368,7 @@ def infer_effect_specs(
                 module,
                 env,
                 default_unroll=unroll,
+                alias_limit=alias_limit,
                 specs=specs,
                 type_specs=type_specs,
                 timeout_ms=timeout_ms,
@@ -1616,6 +1623,7 @@ def prove_lemma(
     ghosts: dict[str, spec_mod.GhostSpec],
     axioms: list[tuple[str, object]],
     unroll: int,
+    alias_limit: int = DEFAULT_ALIAS_LIMIT,
     timeout_ms: int,
     type_specs: dict[str, spec_mod.TypeSpec] | None = None,
     report: list[dict] | None = None,
@@ -1632,6 +1640,7 @@ def prove_lemma(
         module,
         env,
         default_unroll=unroll,
+        alias_limit=alias_limit,
         type_specs=type_specs,
         predicates=predicates,
         ghosts=ghosts,
@@ -1707,6 +1716,7 @@ def verify_function(
     fspec: spec_mod.FunctionSpec | None,
     *,
     unroll: int,
+    alias_limit: int = DEFAULT_ALIAS_LIMIT,
     timeout_ms: int,
     specs: dict[str, spec_mod.FunctionSpec] | None = None,
     type_specs: dict[str, spec_mod.TypeSpec] | None = None,
@@ -1736,6 +1746,7 @@ def verify_function(
         module,
         env,
         default_unroll=unroll,
+        alias_limit=alias_limit,
         specs=specs,
         type_specs=type_specs,
         predicates=predicates,
@@ -2070,6 +2081,12 @@ def main(argv: list[str] | None = None) -> int:
         help="ClangIR を有効にしてビルドした clang++（既定: 環境変数 PROOF_CPP_CLANG、または clang++）",
     )
     parser.add_argument("--unroll", type=int, default=8, help="ループ展開の既定回数")
+    parser.add_argument(
+        "--alias-limit",
+        type=int,
+        default=DEFAULT_ALIAS_LIMIT,
+        help="同じ型を指すポインタ引数を、何個まで別名の組み合わせとして調べるか",
+    )
     parser.add_argument("--timeout", type=int, default=10000, help="1件あたりの解答制限 (ms)")
     parser.add_argument("--only", action="append", default=None, help="この関数だけ検証する")
     parser.add_argument("--show-cir", action="store_true", help="生成した ClangIR を表示する")
@@ -2231,6 +2248,7 @@ def main(argv: list[str] | None = None) -> int:
         std=std,
         clang=args.clang,
         unroll=args.unroll,
+        alias_limit=args.alias_limit,
         timeout_ms=args.timeout,
         only=args.only,
         show_cir=args.show_cir,

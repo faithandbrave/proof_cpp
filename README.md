@@ -137,6 +137,7 @@ target_link_libraries(geometry PUBLIC proof_cpp::contract)
 ./verify foo.cpp -X=-Iinclude               # pass an argument to the compiler (for proof_assert)
 ./verify foo.cpp --only f --only g          # restrict to certain functions
 ./verify foo.cpp --unroll 16                # unroll a loop instead of giving an invariant
+./verify foo.cpp --alias-limit 7            # how many pointer parameters to examine for aliasing
 ./verify foo.cpp --emit-llvm foo.ll         # emit LLVM IR only if the proof succeeds
 ./verify foo.cpp --instantiate 'Ring<int, 4>'  # instantiate a template, then verify it
 ./verify foo.cpp --emit-proof proof/        # write the proof artifact out as SMT-LIB2
@@ -790,7 +791,7 @@ With three or more parameters, every way of partitioning them into groups that m
          counterexample: a and b are the same
 ```
 
-The number of partitions climbs steeply with the count -- 52 for five, 203 for six, 877 for seven -- so from seven on the combinations stop being examined and a gap is reported instead. Six takes about four seconds in practice; seven runs into minutes.
+The number of partitions climbs steeply with the count -- 52 for five, 203 for six, 877 for seven -- so six is as far as it goes by default, and beyond that a gap is reported instead. Six takes about four seconds in practice and seven about ten; `--alias-limit` moves the bound for anyone willing to pay for it.
 
 ```
 fn deref_safe (p : int*) -> int {
@@ -1899,7 +1900,7 @@ Not impossible in principle, but outside this design, which symbolically execute
 - What a callee did before it threw (the effects of that call are taken not to have happened when the catch is entered; the destructors of local objects are run, as unwinding would)
 - Whether a destructor that does not declare `frees(owned)` released what it held (the body is checked for undefined behaviour; what it held is not settled without the declaration)
 - `contract_assert` (Clang does not implement P2900 yet, so it never reaches ClangIR; the same thing is written with `proof_assert` in the body)
-- Aliasing combinations among seven or more pointer parameters of the same pointee type (up to six are examined)
+- Aliasing combinations among many pointer parameters of the same pointee type (six by default; `--alias-limit` raises it, at a steeply growing number of partitions)
 
 On encountering one of these the tool prints `[unsupported]` or `[not verified]` and does not report the function as proved.
 
@@ -1956,7 +1957,7 @@ The largest single difference from Lean is whether the logic is a dependent type
 
 - **Impossible in principle** (undecidability around termination, liveness, whether the specification says what was meant). Changing method does not remove these
 - **Needs a different model** (memory ordering, thread interleaving, priority inversion, a template as opposed to an instantiation). Outside this design, but a different design reaches them
-- **Merely unimplemented** (aliasing among seven or more pointer parameters, `contract_assert`). Work puts them in
+- **Merely unimplemented** (`contract_assert`, what a callee did before it threw). Work puts them in
 
 The limit of expressive power belongs to the second group. Widening what can be quantified over means leaving this decidable fragment, and at that moment the work moves to the side where a person writes the proof. How far the automatic side can be pushed is the question this design asks.
 

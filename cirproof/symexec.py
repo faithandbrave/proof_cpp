@@ -450,6 +450,7 @@ class Verifier:
         env: Environment,
         *,
         default_unroll: int = 8,
+        alias_limit: int = _ALIAS_LIMIT,
         specs: dict[str, spec_mod.FunctionSpec] | None = None,
         type_specs: dict[str, spec_mod.TypeSpec] | None = None,
         predicates: dict[str, spec_mod.PredicateSpec] | None = None,
@@ -462,6 +463,9 @@ class Verifier:
         self.env = env
         self.aliases = module.aliases
         self.default_unroll = default_unroll
+        # 同じ型を指すポインタ引数を、何個まで別名の組み合わせとして
+        # 調べるか。増やすほど分け方が急に増える。
+        self.alias_limit = alias_limit
         # 浮動小数点の結果が NaN や無限大にならないことも確かめるか。
         self._check_nan = check_nan
         self.timeout_ms = timeout_ms
@@ -1583,10 +1587,11 @@ class Verifier:
         for group in same_type.values():
             if len(group) < 2:
                 continue
-            if len(group) > _ALIAS_LIMIT:
+            if len(group) > self.alias_limit:
                 self.gaps.append(
                     f"同じ型を指すポインタ引数が {len(group)} 個あり、別名の"
-                    f"組み合わせを調べきれていない（{_ALIAS_LIMIT} 個までは調べる）"
+                    f"組み合わせを調べきれていない（いまの上限は {self.alias_limit} 個。"
+                    "`--alias-limit` で増やせるが、分け方の数は急に増える）"
                 )
                 continue
             # どの引数どうしが同じオブジェクトを指しうるか。分け方（集合の分割）
