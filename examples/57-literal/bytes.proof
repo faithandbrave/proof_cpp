@@ -1,0 +1,16 @@
+-- 'a' は 97。
+-- 'a' is 97.
+fn first_byte () -> char {
+    throws  { false }
+    ensures { result ≡ 97 }
+}
+
+fn terminator () -> char {
+    throws  { false }
+    ensures { result ≡ 0 }
+}
+
+fn second_number () -> int {
+    throws  { false }
+    ensures { result ≡ 20 }
+}

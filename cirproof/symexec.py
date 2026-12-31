@@ -1697,6 +1697,11 @@ class Verifier:
                 self.cells[cell].read_only = True
             self.global_cells[gname] = cell
             self.alloc_state_cell(state, cell, initialized=True)
+            # 定数の初期値が読めるなら、中身をそのまま入れておく。文字列リテラル
+            # が代表で、中身が分からないままだと `s[0]` が何かも、NUL 終端が
+            # どこかも言えない。
+            if declared is not None and declared.constant:
+                self._fill_constant_cell(state, cell, declared.init_text)
 
             # 変数に付けた `guarded_by` の注釈を読む。
             info = self.module.globals.get(gname)
@@ -4427,6 +4432,48 @@ class Verifier:
             for member in self.with_members({place.cell}):
                 state.init[member] = z3.K(IDX, z3.BoolVal(True))
         state.init[place.cell] = z3.K(IDX, z3.BoolVal(True))
+
+    def _fill_constant_cell(self, state: State, cell: int, init_text: str) -> None:
+        """定数の初期値を記憶域へ書き入れる。読めなければ何もしない。"""
+        values = self._constant_bytes(init_text)
+        if not values:
+            return
+        info = self.cells.get(cell)
+        if info is None or not isinstance(info.elem_ty, IntType):
+            return
+        if "trailing_zeros" in init_text and info.count is not None:
+            # 残りは 0 で埋まる。文字列リテラルの NUL 終端がこれにあたる。
+            # 初期値の表記には全体の大きさが入っていないので、記憶域の要素数を
+            # そのまま使う。
+            values = values + [0] * max(0, info.count - len(values))
+        width = info.elem_ty.width
+        for index, value in enumerate(values):
+            if info.count is not None and index >= info.count:
+                break
+            self.store_mem(
+                state,
+                Place(cell, z3.BitVecVal(index, 64)),
+                Value(info.elem_ty, z3.BitVecVal(value, width)),
+            )
+
+    @staticmethod
+    def _constant_bytes(init_text: str) -> list[int]:
+        """`#cir.const_array<…>` の中身を数の並びに直す。
+
+        文字列リテラルは `#cir.const_array<"abc" : !cir.array<!s8i x 3>,
+        trailing_zeros>` のように現れる。`trailing_zeros` は残りが 0 で埋まる
+        ことを表すが、全体の大きさはこの表記に入っていないので、埋めるのは
+        呼び出し元が記憶域の要素数を見て行う。数の並びは `#cir.int<N>` が並ぶ
+        形になる。
+        """
+        if "const_array" not in init_text:
+            return []
+        text = re.search(r'const_array<"((?:[^"\\]|\\.)*)"', init_text)
+        if text is not None:
+            raw = text.group(1)
+            body = raw.encode("utf-8", "surrogateescape").decode("unicode_escape")
+            return [ord(ch) & 0xFF for ch in body]
+        return [int(number) for number in re.findall(r"#cir\.int<(-?\d+)>", init_text)]
 
     def _constant_initialiser(self, source: Value) -> list[int] | None:
         """コピー元がグローバル定数なら、その初期値を並べて返す。"""

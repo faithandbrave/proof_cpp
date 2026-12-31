@@ -1502,6 +1502,27 @@ class ObserverContractTest(unittest.TestCase):
         self.assertIsNotNone(spec)
         self.assertEqual([c.source for c in spec.of_kind("resizes")], ["arg1"])
 
+    def test_a_string_literal_is_read_as_bytes(self) -> None:
+        """定数の初期値を、数の並びに直せること。
+
+        文字列リテラルは `#cir.const_array<"abc" : …, trailing_zeros>` の形で
+        現れる。中身が分からないままだと、各バイトの値も NUL 終端の位置も
+        言えない。全体の大きさはこの表記に入っていないので、0 で埋めるのは
+        記憶域の要素数を見て行う。
+        """
+        text = '#cir.const_array<"abc" : !cir.array<!s8i x 3>, trailing_zeros>'
+        self.assertEqual(symexec.Verifier._constant_bytes(text), [97, 98, 99])
+        self.assertEqual(
+            symexec.Verifier._constant_bytes(
+                "#cir.const_array<[#cir.int<10>, #cir.int<20>]>"
+            ),
+            [10, 20],
+        )
+        # 逃げ字も読む。
+        escaped = '#cir.const_array<"a\\n" : !cir.array<!s8i x 2>>'
+        self.assertEqual(symexec.Verifier._constant_bytes(escaped), [97, 10])
+        self.assertEqual(symexec.Verifier._constant_bytes("#cir.zero"), [])
+
     def test_a_conversion_operator_is_demangled(self) -> None:
         """変換演算子のマングル名を、契約から指せる形に戻すこと。
 
