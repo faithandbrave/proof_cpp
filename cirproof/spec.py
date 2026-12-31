@@ -359,7 +359,7 @@ _TOKEN_RE = re.compile(
   | (?P<op>
         ::|<<|>>|<=|>=|==|!=|&&|\|\||->|\.\.|
         [≤≥≡≢∧∨¬→×λ∀∃]|
-        [-+*/%<>!?:;,(){}=\[\].\\&]
+        [-+*/%<>!?:;,(){}=\[\].\\&~]
     )
     """,
     re.VERBOSE | re.DOTALL,
@@ -718,7 +718,17 @@ class Parser:
     )
 
     def _operator_suffix(self) -> str | None:
-        """`operator` に続く記号を読む。`operator+` や `operator[]` を書けるように。"""
+        """`operator` に続く綴りを読む。
+
+        記号（`operator+`、`operator[]`）のほか、変換演算子の型名
+        （`operator int`、`operator unsigned long`）も受け取る。
+        """
+        if self.current.kind == "ident":
+            words: list[str] = []
+            while self.current.kind == "ident":
+                words.append(self.current.text)
+                self.pos += 1
+            return " " + " ".join(words)
         for spelling in self._OPERATOR_SPELLINGS:
             saved = self.pos
             matched = True
@@ -786,11 +796,16 @@ class Parser:
             parts[-1] += self.template_suffix()
         while self.at("::"):
             self.pos += 1
+            # 破棄子は `Box::~Box` と綴る。
+            tilde = ""
+            if self.at("~"):
+                self.pos += 1
+                tilde = "~"
             part = self.current
             if part.kind != "ident":
                 raise SpecError(f"{part.line} 行目: `::` のあとに名前が必要")
             self.pos += 1
-            name = part.text
+            name = tilde + part.text
             if name == "operator":
                 suffix = self._operator_suffix()
                 if suffix is None:

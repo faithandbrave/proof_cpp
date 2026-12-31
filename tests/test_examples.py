@@ -274,6 +274,7 @@ CASES = [
         1,
         ["呼び出し先の事前条件"],
     ),
+    ("56-ctor-spec/box.cpp", "c++23", {}, 0, ["証明できた"]),
     ("55-operator/user_defined.cpp", "c++23", {}, 0, ["証明できた"]),
     ("54-lambda/closure.cpp", "c++23", {}, 0, ["証明できた"]),
     ("53-reference/swap.cpp", "c++23", {"only": ["swap_two", "size_of", "pick"]}, 0, ["証明できた"]),

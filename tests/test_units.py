@@ -1481,6 +1481,24 @@ class ObserverContractTest(unittest.TestCase):
         self.assertIsNotNone(spec)
         self.assertEqual([c.source for c in spec.of_kind("resizes")], ["arg1"])
 
+    def test_special_member_names_can_be_written_in_a_spec(self) -> None:
+        """構築子・破棄子・変換演算子に、契約を書けること。
+
+        破棄子の `~` は字句として読めていなかった。変換演算子は `operator` の
+        あとに型名が続くので、記号だけを待っていると読めない。
+        """
+        for name in (
+            "Box::Box",
+            "Box::~Box",
+            "Box::operator int",
+            "Box::operator unsigned long",
+            "app::Box::~Box",
+        ):
+            items = spec_mod.parse_spec_file(
+                f"fn {name} (this : Box*) {{\n    throws {{ false }}\n}}\n"
+            )
+            self.assertEqual(items[0].name, name, name)
+
     def test_an_operator_name_can_be_written_in_a_spec(self) -> None:
         """利用者が定義した演算子に、契約を書けること。
 

@@ -1,0 +1,27 @@
+-- 構築子は `Box::Box`、破棄子は `Box::~Box` と綴る。
+-- A constructor is spelled `Box::Box`, a destructor `Box::~Box`.
+fn Box::Box (this : Box*, x : int) {
+    throws  { false }
+    ensures { this.v ≡ x }
+}
+
+fn Box::~Box (this : Box*) {
+    throws { false }
+}
+
+fn Box::get (this : const Box*) -> int {
+    throws  { false }
+    ensures { result ≡ this.v }
+}
+
+-- 変換演算子は `operator` に型名を続けて綴る。
+-- A conversion operator is spelled with the type name after `operator`.
+fn Box::operator int (this : const Box*) -> int {
+    throws  { false }
+    ensures { result ≡ this.v }
+}
+
+fn use_box (x : int) -> int {
+    throws  { false }
+    ensures { result ≡ x }
+}
