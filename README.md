@@ -195,7 +195,7 @@ Rechecking the proof artifact: proof
 
 This path touches neither ClangIR nor the symbolic execution. A file whose contents no longer match the hash in the manifest is reported as a disagreement, so a rewritten query cannot pass, and the hash of the source is kept as well, so a proof written before an edit cannot pass as a proof of the code after it. Refuted conditions are written out too, recorded as expecting `sat` -- a counterexample exists -- so that a counterexample quietly disappearing is also reported as a disagreement.
 
-Writing out and re-solving all 97 translation units of the examples across the 58 categories re-solved every one of the 46 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run, and the whole sweep is run with [`tools/roundtrip.py`](tools/roundtrip.py), which takes each example's standard version and extra arguments from the regression table so that nothing is missed.
+Writing out and re-solving all 98 translation units of the examples across the 58 categories re-solved every one of the 46 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run, and the whole sweep is run with [`tools/roundtrip.py`](tools/roundtrip.py), which takes each example's standard version and extra arguments from the regression table so that nothing is missed.
 
 Passing `--emit-proof` together with `--emit-llvm` marks the functions in the LLVM IR that was written out.
 
@@ -1839,6 +1839,7 @@ The examples are split into one directory per category. Their comments are writt
 | [`container.cpp`](examples/59-unknown/container.cpp) | A guard against tying too much | Four checks that tying the sizes of containers through assignment and copy construction did not tie more than it should: adding after a copy, taking two unrelated ones as equal, claiming the old size after clearing, and adding after an assignment |
 | [`optional.cpp`](examples/59-unknown/optional.cpp) | A guard against knowing too much | Four checks that tracking what an optional holds did not go further than it should: the first value after two assignments, the old value after a swap, holding something after clearing, and the contents of one received as a parameter |
 | [`assoc.cpp`](examples/59-unknown/assoc.cpp) | A guard on which keys are held | Three checks that connecting the `contains` of a contract to the one in the body did not connect more than it should: a map received holding the key, one key implying another, and the key surviving an erase |
+| [`lock.cpp`](examples/59-unknown/lock.cpp) | A guard on the state of a lock | Three checks that connecting the `locked` of a contract to the `lock` and `unlock` of the body did not connect more than it should: held after releasing, released after taking, and `try_lock` always succeeding |
 
 ### 58-parser
 

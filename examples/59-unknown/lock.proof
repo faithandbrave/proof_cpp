@@ -1,0 +1,17 @@
+-- どれも反例が出るのが正しい。証明できた日があれば、知りすぎている。
+-- A counterexample is the right answer to each. A proof means too much is known.
+
+fn released () {
+    modifies { counter }
+    ensures  { locked m }
+}
+
+fn taken () {
+    modifies { counter }
+    ensures  { ¬ locked m }
+}
+
+fn attempted () -> bool {
+    modifies { counter }
+    ensures  { result }
+}

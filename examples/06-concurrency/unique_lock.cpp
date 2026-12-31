@@ -107,3 +107,16 @@ void released_and_left() noexcept
     std::mutex* raw = lk.release();
     (void)raw;
 }
+
+// 契約に `locked` と書いて、錠の状態を言う。
+// 錠を持っているかどうかは旗ではなく資源の表に記録している。仕様の側だけ旗を
+// 読んでいると、`m.lock()` と契約の `locked m` が別々のものになり、つながらない。
+// Saying in a contract whether a lock is held. That state lives in the table of
+// resources, not in a flag; reading a flag on the specification side alone
+// would make `m.lock()` and the `locked m` of a contract two separate things.
+void lock_then_release() noexcept
+{
+    m.lock();
+    shared_counter = 1;
+    m.unlock();
+}

@@ -7914,6 +7914,17 @@ class Verifier:
                     if node.name == NUL_INDEX:
                         # 最初の 0 バイトの位置。C の文字列の長さにあたる。
                         return self.object_counter(state, target.expr.cell, NUL_INDEX)
+                    if node.name == "locked":
+                        # 錠を持っているかどうかは、旗ではなく `held` に記録して
+                        # いる。仕様の側だけ旗を読んでいると、`m.lock()` と契約の
+                        # `locked m` が別々のものになり、つながらない。
+                        info = self.cells.get(target.expr.cell)
+                        if info is not None and info.name in state.held:
+                            return z3.BoolVal(True)
+                        if info is not None and (
+                            info.name in self.global_cells or info.name in self.lock_decls
+                        ):
+                            return z3.BoolVal(False)
                     return self.object_flag(state, target.expr.cell, node.name)
             raise UnsupportedConstruct(f"仕様で未対応の関数 `{node.name}`")
 

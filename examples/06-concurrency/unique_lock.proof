@@ -28,3 +28,11 @@ fn released_then_unlocked () {
 fn released_and_left () {
     throws { false }
 }
+
+-- 取って、触って、外す。出口では持っていない。
+-- Taken, used, released: not held at the exit.
+fn lock_then_release () {
+    modifies { shared_counter }
+    ensures  { ¬ locked m }
+    throws   { false }
+}

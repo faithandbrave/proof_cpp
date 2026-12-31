@@ -310,6 +310,13 @@ CASES = [
     # 分からないものを分からないまま置けているかの見張り。どれも証明できないのが
     # 正しい。一度は (3)(4) を証明できるようにしてしまい、取り消した。
     (
+        "59-unknown/lock.cpp",
+        "c++17",
+        {"check_all": True},
+        1,
+        ["証明 0 /"],
+    ),
+    (
         "59-unknown/assoc.cpp",
         "c++23",
         {"check_all": True},
@@ -826,6 +833,7 @@ CASES = [
         "c++17",
         {
             "only": [
+                "lock_then_release",
                 "deferred_then_locked",
                 "locked_at_construction",
                 "try_checked",
