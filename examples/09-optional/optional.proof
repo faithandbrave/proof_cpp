@@ -1,0 +1,23 @@
+
+fn kept () -> int {
+    throws  { false }
+    ensures { result ≡ 3 }
+}
+
+fn kept_negative () -> int {
+    throws  { false }
+    ensures { result ≡ -5 }
+}
+
+-- 代入後の値は 7 である。3 のままにはならない。
+-- After the assignment the value is 7, not still 3.
+fn reassigned () -> int {
+    throws  { false }
+    ensures { result ≡ 7 }
+}
+
+-- 空になった optional を参照外ししている。反例が出る。
+-- Dereferences an optional that became empty. A counterexample is expected.
+fn from_empty () -> int {
+    throws { false }
+}

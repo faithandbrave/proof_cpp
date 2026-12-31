@@ -1209,18 +1209,54 @@ class KeyMembershipTest(unittest.TestCase):
             f"代入で移していない旗がある: {sorted(missing)}",
         )
 
+    def test_the_held_value_is_dropped_by_every_mutating_call(self) -> None:
+        """中身を変えうる呼び出しで、持っている値がいったん捨てられること。
+
+        捨てずに新しい値と等号で結ぶと、古い値との間で矛盾が起き、そこから
+        何でも証明できてしまう（`o = 3; o = 7;` で実際に起きた）。捨ててから
+        置き直す順にしてある。
+        """
+        source = Path(symexec.__file__).read_text(encoding="utf-8")
+        # 捨てる処理が、変える節の一覧を見て動いていること。
+        self.assertIn("MUTATING_CLAUSES", source)
+        self.assertIn("state.counters.pop((args[0].expr.cell, HELD_VALUE), None)", source)
+        # 契約表で中身を置いている項目は、変える節も持っていること。持って
+        # いないと捨てられず、古い値が残る。
+        for entry in stdlib.ENTRIES:
+            sets_held = any(
+                clause[0] == "ensures" and clause[1].startswith("held this")
+                for clause in entry.clauses
+            )
+            if not sets_held:
+                continue
+            kinds = {kind for kind, _ in entry.clauses}
+            self.assertTrue(
+                kinds & symexec.MUTATING_CLAUSES or "C[12]" in entry.pattern,
+                f"{entry.name}: 中身を置いているのに、変える節が無い",
+            )
+
     def test_nothing_but_counts_rides_on_the_counter_mechanism(self) -> None:
-        """`object_counter` に渡す名前が、0 以上と分かっているものだけであること。
+        """0 以上と仮定してよい名前だけが、その仮定つきで作られること。
 
         この仕組みは「0 以上」という前提を勝手に付ける。負になりうる値
         （optional が持っている中身など）を載せると、それが偽の前提になり、
         そこから何でも証明できてしまう。実際に載せかけたので見張りにした。
         """
         source = Path(symexec.__file__).read_text(encoding="utf-8")
-        names = set(re.findall(r'object_counter\(\s*state,\s*[^,]+,\s*"([a-z_]+)"', source))
-        names |= set(
-            re.findall(r'object_counter\(\s*[^,]+,\s*[^,]+,\s*"([a-z_]+)"', source)
-        )
+        # `nonneg=False` を付けた呼び出しは、0 以上という仮定を外しているので
+        # 対象外。付けずに名前を書いている呼び出しだけを見る。
+        calls = re.findall(r"object_counter\((?:[^()]|\([^()]*\))*\)", source)
+        names = set()
+        for call in calls:
+            if "nonneg=False" in call:
+                continue
+            # 名前は文字列でも定数でも書ける。定数は値に直して見る。
+            if "HELD_VALUE" in call:
+                names.add(symexec.HELD_VALUE)
+                continue
+            found = re.search(r'"([a-z_]+)"', call)
+            if found:
+                names.add(found.group(1))
         stray = sorted(names - symexec.NONNEGATIVE_COUNTERS)
         self.assertEqual(
             stray,

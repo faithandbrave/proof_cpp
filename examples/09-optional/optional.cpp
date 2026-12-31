@@ -44,3 +44,42 @@ int inverted(std::optional<int> o)
     }
     return 0;
 }
+
+// 持っている値。
+// The value held.
+//
+// 値を持っているかだけでなく、何を持っているかも追う。代入すると相手の状態を
+// そのまま受け取るので、古い値が残ることはない。契約の無い関数を通したあとは
+// 忘れる。
+// Not only whether a value is held but what it is. Assignment takes over the
+// other's state, so a stale value never survives, and it is forgotten after a
+// call with no contract.
+int kept() noexcept
+{
+    std::optional<int> o = 3;
+    return *o;
+}
+
+int kept_negative() noexcept
+{
+    std::optional<int> o = -5;
+    return *o;
+}
+
+int reassigned() noexcept
+{
+    std::optional<int> o = 3;
+    o = 7;
+    return *o;
+}
+
+// 空の optional を代入すれば、こちらも空になる。参照外しは未定義動作。
+// Assigning an empty optional makes this one empty too; dereferencing is
+// undefined.
+int from_empty() noexcept
+{
+    std::optional<int> p;
+    std::optional<int> o = 3;
+    o = p;
+    return *o;
+}

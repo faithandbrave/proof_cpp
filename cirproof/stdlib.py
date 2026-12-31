@@ -769,7 +769,8 @@ ENTRIES: list[StdEntry] = [
     _entry(
         rf"^_ZN{_CV}{_NS}\d*(?:optional|expected)I.*Ede",
         "std::optional::operator*",
-        [("requires", "engaged this")],
+        # 返すのは中身への参照なので、持っている値と一致する。
+        [("requires", "engaged this"), ("ensures", "*result ≡ held this")],
         "値を持たないときの参照外しは未定義動作",
     ),
     _entry(
@@ -800,14 +801,20 @@ ENTRIES: list[StdEntry] = [
     _entry(
         r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*optionalI.*EaS",
         "std::optional::operator=",
-        [("sets", "engaged")],
+        # 代入は optional どうしで行われる（`o = 7` も、7 から作った一時
+        # オブジェクトからの代入になる）。無条件に「値を持つ」としてしまうと、
+        # 空の optional を代入したあとの参照外しを見逃す。相手の状態をそのまま
+        # 受け取る。
+        [("invalidates", "this"), ("copies", "engaged"), ("copies", "held")],
         "値を代入すると、値を持つ状態になる",
     ),
     _entry(
         r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*optionalI.*EC[12]",
         "std::optional の構築",
-        [("sets", "engaged")],
-        "値から構築すると、値を持つ状態になる",
+        # 持っている値も覚える。呼び出しのたびにいったん捨てられるので、ここで
+        # 置き直したものだけが残る。
+        [("sets", "engaged"), ("ensures", "held this ≡ *arg1")],
+        "値から構築すると、その値を持つ状態になる",
     ),
     _entry(
         r"^_ZSt13make_optional",

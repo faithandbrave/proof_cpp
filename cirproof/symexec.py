@@ -223,6 +223,27 @@ DEFAULT_SPEC_WIDTH = 64
 # 個数として扱う状態の名前。これ以外は真偽値の状態として扱う。
 COUNTER_NAMES = {"size", "length", "capacity", "count"}
 
+# optional などが持っている値に付ける名前。数えるものではないので 0 以上とは
+# 仮定しない。呼び出しのたびに捨て、置く契約のある呼び出しだけが置き直す。
+HELD_VALUE = "held"
+
+# オブジェクトの中身を変えうる節。これを持つ呼び出しでは、持っている値を
+# いったん捨てる。
+MUTATING_CLAUSES = frozenset(
+    {
+        "sets",
+        "clears",
+        "invalidates",
+        "modifies",
+        "resizes",
+        "inserts",
+        "removes",
+        "rederives",
+        "frees",
+        "allocates",
+    }
+)
+
 # `object_counter` に載せてよい名前。この仕組みは「0 以上」という前提を勝手に
 # 付けるので、負になりうる値（optional が持っている中身など）を載せてはいけない。
 # 載せると偽の前提になり、そこから何でも証明できてしまう。名前を足すときは、
@@ -973,7 +994,9 @@ class Verifier:
         state.members[cell] = array
         return array
 
-    def object_counter(self, state: State, cell: int, name: str):
+    def object_counter(
+        self, state: State, cell: int, name: str, *, nonneg: bool = True
+    ):
         """個数で表す状態（要素数など）。初めて参照したときは未知とする。
 
         符号なしの個数なので、仕様の評価幅で 0 以上の値として扱う。
@@ -998,12 +1021,14 @@ class Verifier:
                 self.fresh(f"count.{label}.{name}#{cell}"), self.spec_width
             )
             state.counters[key] = value
-            # 個数は負にならず、ポインタで数えられる範囲に収まる。上限を置かない
-            # と、反例に 2^126 のような、どの機械にも載らない要素数が出る。
-            state.pc.append(value >= 0)
-            limit = 1 << (self.env.target.pointer_width - 1)
-            if limit < (1 << (self.spec_width - 1)):
-                state.pc.append(value < z3.BitVecVal(limit, self.spec_width))
+            if nonneg:
+                # 個数は負にならず、ポインタで数えられる範囲に収まる。上限を
+                # 置かないと、反例に 2^126 のような、どの機械にも載らない要素数
+                # が出る。負にもなりうる値（`held`）はここを通さない。
+                state.pc.append(value >= 0)
+                limit = 1 << (self.env.target.pointer_width - 1)
+                if limit < (1 << (self.spec_width - 1)):
+                    state.pc.append(value < z3.BitVecVal(limit, self.spec_width))
         return state.counters[key]
 
     def _declared_extent(self, cell: int) -> int | None:
@@ -6592,6 +6617,56 @@ class Verifier:
                     )
                 )
 
+        # 持っている値は、この呼び出しでいったん捨てる。置き直すのは、そのための
+        # 契約（`held this ≡ …`）を持つ呼び出しだけである。覆い漏らした操作が
+        # あっても「分からない」側に倒れるので、古い値が残って偽の証明が通ること
+        # はない。契約の無い呼び出しは、もともと記憶域ごと忘れる。
+        # 中身を変えうる呼び出しでは、持っている値をいったん捨てる。置き直すのは
+        # そのための契約（`held this ≡ …`）だけである。捨てずに新しい値と等号で
+        # 結ぶと、古い値との間で矛盾が起き、そこから何でも証明できてしまう
+        # （実際に `o = 3; o = 7;` で起きた）。読むだけの呼び出しでは捨てない。
+        mutating = any(c.kind in MUTATING_CLAUSES for c in callee_spec.clauses)
+        if mutating and args and isinstance(args[0].expr, Place):
+            if not args[0].expr.is_null:
+                state.counters.pop((args[0].expr.cell, HELD_VALUE), None)
+
+        # 相手の状態をそのまま受け取る（コピー代入・ムーブ代入）。等号で結ぶと、
+        # 古い状態との間で矛盾が起き、そこから何でも証明できてしまう。代入として
+        # 扱えばその心配がない。相手が分からない状態なら、こちらも分からなく
+        # なる。
+        for clause in callee_spec.of_kind("copies"):
+            if not isinstance(clause.expr, spec_mod.Ref):
+                continue
+            if len(args) < 2:
+                continue
+            dst, src = args[0].expr, args[1].expr
+            if not (isinstance(dst, Place) and isinstance(src, Place)):
+                continue
+            if dst.is_null or src.is_null:
+                continue
+            name = clause.expr.name
+            if name == HELD_VALUE:
+                carried = state.counters.get((src.cell, name))
+                if carried is None:
+                    state.counters.pop((dst.cell, name), None)
+                else:
+                    state.counters[(dst.cell, name)] = carried
+            else:
+                carried = state.flags.get((src.cell, name))
+                if carried is None:
+                    state.flags.pop((dst.cell, name), None)
+                else:
+                    state.flags[(dst.cell, name)] = carried
+                    # 呼び出し側から見れば、この関数も状態を変える関数である。
+                    # 相手の状態が分かっているときだけ、立てた・下ろしたとして
+                    # 伝える。分からないときは何も言わない。
+                    if self._param_ref(dst) == "arg0":
+                        decided = z3.simplify(carried)
+                        if z3.is_true(decided):
+                            state.inferred.add(("sets", name, ""))
+                        elif z3.is_false(decided):
+                            state.inferred.add(("clears", name, ""))
+
         # 呼び出し側の仮定: 呼び出し先の事後条件。`old(...)` は、この呼び出しの
         # 直前の状態で読む。
         self._old_state = before_call
@@ -7456,6 +7531,13 @@ class Verifier:
                             # 記号ではなくその値を返す。
                             return z3.BitVecVal(info.count, self.spec_width)
                         return self.object_counter(state, target.expr.cell, node.name)
+                    if node.name == HELD_VALUE:
+                        # optional などが持っている値。負にもなるので 0 以上とは
+                        # 仮定しない。呼び出しのたびに捨てられ、置く契約のある
+                        # 呼び出しだけが置き直す。
+                        return self.object_counter(
+                            state, target.expr.cell, HELD_VALUE, nonneg=False
+                        )
                     return self.object_flag(state, target.expr.cell, node.name)
             raise UnsupportedConstruct(f"仕様で未対応の関数 `{node.name}`")
 

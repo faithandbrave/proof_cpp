@@ -1109,6 +1109,7 @@ Standard library functions carry no annotations. Their bodies are not part of wh
 | An unsigned integer wrapping around | The wrap is defined as a modulo of a power of two ([basic.fundamental]/2), so it is not reported by itself. A `v.size() - i` is caught only once a postcondition such as `ensures { result ≤ size v }` is written down |
 | The front of a sequence that may be empty | The iterator `begin()` returns is the end exactly when the sequence is empty, so dereferencing it without guarding on `empty()` or `size()` is refuted. After a `push_back` the sequence is not empty, so an iterator taken again can be dereferenced as it is |
 | A search algorithm | The iterator `find`, `find_if`, `lower_bound`, `search`, `partition_point` and the like return is left with it unknown whether it is the end: dereferencing it without comparing with the end is refuted, and guarding with `it != v.end()` proves. `min_element` and `max_element` are left out, since they return the end when the range is empty rather than when a search failed |
+| The value a `std::optional` holds | Not only whether a value is held but what it is: `std::optional<int> o = 3; *o` is proved to be 3. Assignment takes over the other's state, so no stale 3 survives `o = 7`, and dereferencing after an empty optional was assigned is refuted. It is forgotten after a call with no contract |
 | An associative container with an integer key | Which keys are held is followed key by key: checking with `contains` or `count` before `at` proves it does not throw; an iterator from `find` is the end exactly when the key is not held, so dereferencing it without the `it != m.end()` guard is refuted; and what `operator[]`, `try_emplace`, `insert_or_assign` and `set::insert` put in and `erase` takes out is followed too (`insert(pair)` keeps the key inside the pair, out of reach); it is dropped after a call with no contract. With a key that cannot be followed -- a string, say -- no contract saying `at` can throw is attached either |
 | `std::sort` and others taking a pair of iterators | Whether `[first, last)` holds together as a range: a pair taken from different sequences, and one handed the end as its start, are both caught |
 | `std::deque` / `list` / `forward_list` | Element count. front, back and pop_back require a non-empty container |
@@ -1969,17 +1970,7 @@ Not impossible in principle, but outside this design, which symbolically execute
 ### What is merely unimplemented
 
 - `contract_assert` (Clang does not implement P2900 yet, so it never reaches ClangIR; the same thing is written with `proof_assert` in the body)
-- The **value held** by a `std::optional` or a `std::unique_ptr`. Whether one holds a value (`engaged`) is followed; what that value is, is not. That `std::optional<int> o = 3; *o` is 3 cannot be proved. Going through raw storage, as in `new int(3)`, does follow the value
-
-The second was tried three times and abandoned three times. The reasons are worth recording.
-
-The first attempt rode on the mechanism that carries element counts -- a named number per storage cell. That mechanism silently assumes the number is non-negative, which would become a false premise for a negative value. A unit test now guards the attempt: passing that mechanism any name not known to be non-negative fails.
-
-The second kept the sign separate and worked, but `result` was forced into a number, so the reading side -- an `operator*` returning a reference -- could not be connected. That part is now fixed ([contracts on reference parameters](#53-reference)).
-
-The third had both sides connected and proved `std::optional<int> o = 3; *o ≡ 3`, with negative values handled and the value properly forgotten after a call with no contract. But `o = 3; o = 7;` then proved `*o ≡ 3`: assignment does not update the value, so a stale one survives. **A false proof goes through**, which is worse than missing a counterexample.
-
-Being sound here means covering every operation that can change the value. Four are in the table -- `reset`, assignment from `nullopt`, `operator=` and `emplace` -- and `operator=` covers both assignment from a value and assignment from another optional under one entry, so it has to be split by the shape of the mangled name. Missing any one of them lets a false proof through, so it stays out until the whole set can be shown to be covered. Keying the value by generation -- bumping a version on every change and holding the value per version -- is the better design, but it too only works once every operation that bumps the version is written down without a gap.
+- The **value held** by a `std::unique_ptr`. For `std::optional` it is now followed (below); the smart pointers are not there yet
 
 On encountering this the tool prints `[unsupported]` or `[not verified]` and does not report the function as proved.
 
