@@ -406,7 +406,7 @@ CASES = [
     (
         "63-binding/pair.cpp",
         "c++23",
-        {"only": ["sum_of"]},
+        {"only": ["sum_of", "from_values"]},
         0,
         ["証明できた"],
     ),

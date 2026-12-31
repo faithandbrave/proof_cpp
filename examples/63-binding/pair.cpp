@@ -51,3 +51,13 @@ int sum_unbounded(const std::pair<int, int>& p)
     auto [a, b] = p;
     return a + b;
 }
+
+// 2 つの値から作った組は、その値をそのまま持つ。マングル名の末尾が参照 2 つに
+// なるので、コピー構築（参照 1 つ）と見分けて結んである。
+// A pair built from two values holds them: the mangled name ends in two
+// references, which tells it apart from copy construction with one.
+int from_values(int a, int b)
+{
+    std::pair<int, int> p(a, b);
+    return p.first + p.second;
+}

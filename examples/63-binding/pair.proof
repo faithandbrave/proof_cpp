@@ -21,3 +21,12 @@ fn sum_by_value (p : pair) -> int {
 fn sum_unbounded (p : const pair&) -> int {
     throws { false }
 }
+
+-- 渡した値がそのまま入るので、和の桁あふれを排除できる。
+-- The values given go in as they are, so the overflow of the sum is ruled out.
+fn from_values (a : int, b : int) -> int {
+    requires { -1000 ≤ a × a ≤ 1000 }
+    requires { -1000 ≤ b × b ≤ 1000 }
+    ensures  { result ≡ a + b }
+    throws   { false }
+}
