@@ -768,5 +768,57 @@ class GotoTest(unittest.TestCase):
         self.assertEqual(spec.invariants_for_label("done"), [])
 
 
+class FunctionPointerTest(unittest.TestCase):
+    """関数ポインタとメンバ関数ポインタの読み取り。"""
+
+    def verifier(self) -> symexec.Verifier:
+        return object.__new__(symexec.Verifier)
+
+    def test_a_function_keeps_one_even_address(self) -> None:
+        v = self.verifier()
+        v._fn_address, v._address_fn = {}, {}
+        first = symexec.Verifier.function_address(v, "_Z1fv")
+        second = symexec.Verifier.function_address(v, "_Z1gv")
+        self.assertEqual(first, symexec.Verifier.function_address(v, "_Z1fv"))
+        self.assertNotEqual(first, second)
+        # 低い 1 ビットは仮想かどうかの印に使われるので、番地は偶数である。
+        self.assertEqual(first % 2, 0)
+        self.assertEqual(second % 2, 0)
+        self.assertEqual(v._address_fn[second], "_Z1gv")
+
+    def test_a_constant_record_is_read_member_by_member(self) -> None:
+        v = self.verifier()
+        v.module = _module_with("_ZNK7Counter3getEv")
+        text = (
+            "#cir.const_record<{#cir.global_view<@_ZNK7Counter3getEv> : !s64i, "
+            "#cir.int<0> : !s64i}>"
+        )
+        self.assertEqual(
+            symexec.Verifier._record_fields(v, text), ("_ZNK7Counter3getEv", 0)
+        )
+        # 表に無い関数を指していれば読めない（番地として扱えない）。
+        v.module = _module_with("_ZNK7Counter5twiceEv")
+        self.assertIsNone(symexec.Verifier._record_fields(v, text))
+
+    def test_an_arrow_in_a_type_is_not_a_closing_bracket(self) -> None:
+        # `!cir.func<(!s32i) -> !s32i>` の `>` をカッコの閉じとして数えると、
+        # 引数の切れ目を見失って型が途中で切れる。
+        from cirproof.parse import _split_toplevel
+
+        parts = _split_toplevel(
+            "%arg0: !cir.ptr<!cir.func<(!s32i) -> !s32i>>, %arg1: !s32i"
+        )
+        self.assertEqual(len(parts), 2)
+        self.assertIn("!cir.func<(!s32i) -> !s32i>", parts[0])
+
+
+def _module_with(symbol: str) -> object:
+    class _Module:
+        funcs = {symbol: object()}
+        globals: dict[str, object] = {}
+
+    return _Module()
+
+
 if __name__ == "__main__":
     unittest.main()

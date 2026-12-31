@@ -1299,6 +1299,27 @@ CASES = [
         1,
         ["不定値の読み出し"],
     ),
+    (
+        "44-funcptr/dispatch.cpp",
+        "c++17",
+        {
+            "only": [
+                "through_pointer",
+                "chosen",
+                "callback_field",
+                "pick_member",
+            ]
+        },
+        0,
+        ["add_one", "Counter::twice"],
+    ),
+    (
+        "44-funcptr/dispatch.cpp",
+        "c++17",
+        {"only": ["call_null"]},
+        1,
+        ["null の関数ポインタを呼び出している"],
+    ),
 ]
 
 

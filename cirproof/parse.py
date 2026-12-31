@@ -728,6 +728,10 @@ def _parse_global(text: str) -> Global | None:
             if ch in "(<[":
                 depth += 1
             elif ch in ")>]":
+                # `->` の `>` はカッコの閉じではない。関数の型（`!cir.func<
+                # (!s32i) -> !s32i>`）で現れるので、ここを数えると対応が崩れる。
+                if ch == ">" and i > start and text[i - 1] == "-":
+                    continue
                 depth -= 1
                 if depth < 0:
                     end = i
@@ -820,6 +824,8 @@ def _match_paren(text: str, start: int) -> int:
         if ch in "(<[":
             depth += 1
         elif ch in ")>]":
+            if ch == ">" and i > 0 and text[i - 1] == "-":
+                continue
             depth -= 1
             if depth == 0:
                 return i
@@ -1092,7 +1098,7 @@ def _split_toplevel(text: str, sep: str = ",") -> list[str]:
         if not in_string:
             if ch in "<([{":
                 depth += 1
-            elif ch in ">)]}":
+            elif ch in ">)]}" and not (ch == ">" and prev == "-"):
                 depth -= 1
             elif ch == sep and depth == 0:
                 out.append("".join(buf))

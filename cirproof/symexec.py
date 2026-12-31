@@ -118,6 +118,18 @@ class FunctionRef:
 
 
 @dataclass(frozen=True)
+class ConstRecord:
+    """定数の集成体。メンバ関数ポインタがこの形で現れる。
+
+    メンバは整数か、関数の記号名のどちらか。Itanium ABI のメンバ関数ポインタ
+    は {関数の番地, this の調整} の組で、AArch64 では調整の低い 1 ビットが
+    仮想かどうかを表す。
+    """
+
+    fields: tuple
+
+
+@dataclass(frozen=True)
 class Opaque:
     """中身を追わない値。クラスや構造体を、場所としてだけ扱うときに使う。"""
 
@@ -303,6 +315,12 @@ class State:
     # ポインタを格納する記憶域。ポインタは Z3 の値ではなく場所なので別に持つ。
     # cell -> {オフセット: 指している場所}
     ptr_data: dict[int, dict[int, Place]] = field(default_factory=dict)
+    # 関数ポインタを格納する記憶域。cell -> {オフセット: 関数の記号名}
+    fn_data: dict[int, dict[int, str]] = field(default_factory=dict)
+    # 定数の集成体を入れた記憶域。cell -> メンバごとの中身。名前の無い集成体
+    # （メンバ関数ポインタ）は、メンバの記憶域に並べても読み戻せないので、
+    # 入れたときの中身をそのまま覚えておく。
+    const_record: dict[int, tuple] = field(default_factory=dict)
     names: dict[str, int] = field(default_factory=dict)  # 変数名 -> cell
     dead: set[int] = field(default_factory=set)  # 寿命が尽きた記憶域
     # 保持している資源。名前 -> 種別（"lock" または "memory"）
@@ -362,6 +380,8 @@ class State:
             entry_ptr_data={k: dict(v) for k, v in self.entry_ptr_data.items()},
             entry_counters=dict(self.entry_counters),
             ptr_data={k: dict(v) for k, v in self.ptr_data.items()},
+            fn_data={k: dict(v) for k, v in self.fn_data.items()},
+            const_record=dict(self.const_record),
             names=dict(self.names),
             dead=set(self.dead),
             held=dict(self.held),
@@ -524,6 +544,11 @@ class Verifier:
         self._vptr_static: dict[str, str] = {}
         # 仮想呼び出しとして解決した行き先の SSA 名。基底の契約だけを使う。
         self._virtual_targets: set[str] = set()
+        # 関数を整数の番地として表す。メンバ関数ポインタは Itanium ABI の
+        # {番地, this の調整} という組で現れ、低い 1 ビットで仮想かどうかを
+        # 見分ける。番地を整数で持たないと、そのビット演算が追えない。
+        self._fn_address: dict[str, int] = {}
+        self._address_fn: dict[int, str] = {}
         # 仮想呼び出しとして扱った行き先。報告に出す。
         self.virtual_calls: list[str] = []
         self.current_op: Op | None = None
@@ -842,6 +867,8 @@ class Verifier:
             state.data[place.cell] = z3.Array(self.fresh(f"mem.{cell.name}"), IDX, sort)
         if place.cell in state.ptr_data:
             state.ptr_data[place.cell] = {}
+        if place.cell in state.fn_data:
+            state.fn_data[place.cell] = {}
         state.init[place.cell] = z3.K(IDX, z3.BoolVal(True))
         state.touched.add(place.cell)
 
@@ -2039,6 +2066,8 @@ class Verifier:
             arbitrary.init[cell] = z3.K(IDX, z3.BoolVal(True))
             if cell in arbitrary.ptr_data:
                 arbitrary.ptr_data[cell] = {}
+            if cell in arbitrary.fn_data:
+                arbitrary.fn_data[cell] = {}
             if cell not in called:
                 continue
             arbitrary.counters = {
@@ -2116,6 +2145,27 @@ class Verifier:
         for flag, truth in state.pending_flags.pop(op.operands[0], []):
             if not place.is_null:
                 state.flags[(place.cell, flag)] = z3.BoolVal(truth)
+
+        if isinstance(value.expr, ConstRecord):
+            # 定数の集成体を書き込む。中身をそのまま覚えておく。
+            state.const_record[place.cell] = value.expr.fields
+            state.init[place.cell] = z3.K(IDX, z3.BoolVal(True))
+            state.touched.add(place.cell)
+            return None
+
+        if isinstance(value.expr, FunctionRef):
+            # 関数ポインタを書き込む。行き先は Z3 の値ではないので別に持つ。
+            key = self._offset_key(place.offset)
+            if key is None:
+                raise UnsupportedConstruct(
+                    "添字が記号の関数ポインタ配列への書き込みには対応していない"
+                )
+            state.fn_data.setdefault(place.cell, {})[key] = value.expr.symbol
+            state.init[place.cell] = z3.Store(
+                state.init[place.cell], place.offset, z3.BoolVal(True)
+            )
+            state.touched.add(place.cell)
+            return None
 
         if isinstance(value.expr, Place):
             # ポインタを書き込む。
@@ -2268,8 +2318,19 @@ class Verifier:
         self.check_bounds(state, place, op)
 
         ty = cell.elem_ty
+        key = self._offset_key(place.offset)
+        if key == 0 and place.cell in state.const_record:
+            state.vals[op.results[0]] = Value(
+                ty, ConstRecord(state.const_record[place.cell])
+            )
+            return None
+        if key is not None and key in state.fn_data.get(place.cell, {}):
+            symbol = state.fn_data[place.cell][key]
+            state.vals[op.results[0]] = Value(
+                OpaqueType(f"!cir.ptr<!cir.func<{symbol}>>"), FunctionRef(symbol)
+            )
+            return None
         if isinstance(ty, PtrType):
-            key = self._offset_key(place.offset)
             if key is None:
                 raise UnsupportedConstruct("添字が記号のポインタ配列の読み出しには対応していない")
             table = state.ptr_data.get(place.cell, {})
@@ -2631,6 +2692,17 @@ class Verifier:
     def op_cir_const(self, op: Op, state: State):
 
         header = op.header
+        # 定数の集成体を先に見る。中に `#cir.int<...>` が並ぶので、整数の定数と
+        # して読んでしまわないようにする。
+        if "#cir.const_record<" in header:
+            fields = self._record_fields(header)
+            if fields is None:
+                raise UnsupportedConstruct(f"読めない定数の集成体: {header.strip()}")
+            state.vals[op.results[0]] = Value(
+                self.ty(header.rsplit(" : ", 1)[-1].strip()), ConstRecord(fields)
+            )
+            return None
+
         m = re.search(r"#cir\.int<(-?\d+)>\s*:\s*(\S+)", header)
         if m:
             ty = self.ty(m.group(2))
@@ -2657,9 +2729,11 @@ class Verifier:
             else:
                 state.vals[op.results[0]] = Value(ty, z3.FPVal(float(text), sort))
             return None
-        m = re.search(r"#cir\.ptr<null>\s*:\s*(\S+)", header)
+        m = re.search(r"#cir\.ptr<null>\s*:\s*(.+)$", header)
         if m:
-            state.vals[op.results[0]] = Value(self.ty(m.group(1)), null_place())
+            # 関数ポインタの型には空白が入る（`!cir.func<(!s32i) -> !s32i>`）ので、
+            # 空白までで切らずに行末まで取る。
+            state.vals[op.results[0]] = Value(self.ty(m.group(1).strip()), null_place())
             return None
         raise UnsupportedConstruct(f"未対応の定数: {header.strip()}")
 
@@ -3050,6 +3124,24 @@ class Verifier:
         dst_ty = self.ty(dst_text)
         value = self.value_of(state, op.operands[0])
 
+        if kind == "int_to_ptr":
+            # メンバ関数ポインタは、関数の番地を整数で持ったまま運ばれてくる。
+            # 割り当てた番地と一致すれば、その関数への参照に引き戻す。
+            simplified = z3.simplify(value.expr) if z3.is_bv(value.expr) else None
+            if simplified is not None and z3.is_bv_value(simplified):
+                address = simplified.as_long()
+                if address == 0:
+                    # null のメンバ関数ポインタ。呼べば未定義動作になる。
+                    state.vals[op.results[0]] = Value(dst_ty, null_place())
+                    return None
+                symbol = self._address_fn.get(address)
+                if symbol is not None:
+                    state.vals[op.results[0]] = Value(dst_ty, FunctionRef(symbol))
+                    return None
+            raise UnsupportedConstruct(
+                f"整数からポインタへの変換には対応していない: {op.header.strip()}"
+            )
+
         if kind == "integral":
             assert isinstance(src_ty, IntType) and isinstance(dst_ty, IntType)
             x = value.expr
@@ -3298,6 +3390,18 @@ class Verifier:
         if not isinstance(target.expr, Place) or target.expr.is_null:
             raise UnsupportedConstruct("コピー先がオブジェクトを指していない")
 
+        # 定数のグローバルから写したなら、その中身を控えておく。名前の無い
+        # 集成体（メンバ関数ポインタ）は記憶域の側に並べても読み戻せない。
+        if isinstance(source.expr, Place) and not source.expr.is_null:
+            origin = self.cell_of(source.expr)
+            declared = (
+                self.module.globals.get(origin.name) if origin is not None else None
+            )
+            if declared is not None:
+                fields = self._record_fields(declared.init_text)
+                if fields is not None:
+                    state.const_record[target.expr.cell] = fields
+
         members = self._constant_member_values(source)
         if members is not None:
             self._write_constant_members(state, target.expr, members)
@@ -3467,6 +3571,8 @@ class Verifier:
                 return False
             if src in state.ptr_data:
                 state.ptr_data[dst] = dict(state.ptr_data[src])
+            if src in state.fn_data:
+                state.fn_data[dst] = dict(state.fn_data[src])
             elif src in state.data and dst in state.data:
                 if state.data[src].range() != state.data[dst].range():
                     return False
@@ -3534,13 +3640,117 @@ class Verifier:
                 return None
         return out
 
+    def function_address(self, symbol: str) -> int:
+        """関数に整数の番地を割り当てる。関数の番地は偶数である。
+
+        Itanium ABI のメンバ関数ポインタは、低い 1 ビットが立っていれば仮想
+        関数の表の添字、立っていなければ関数そのものの番地を意味する。実際の
+        関数の番地は 2 の倍数に整列しているので、偶数を割り当てる。
+        """
+        known = self._fn_address.get(symbol)
+        if known is not None:
+            return known
+        address = 8 * (len(self._fn_address) + 1)
+        self._fn_address[symbol] = address
+        self._address_fn[address] = symbol
+        return address
+
+    def op_cir_extract_member(self, op: Op, state: State):
+        """定数の集成体から、メンバの値を取り出す。
+
+        メンバ関数ポインタがこの形で現れる。`&Counter::get` は {関数の番地, 0}
+        という定数の組になり、AArch64 では調整の低い 1 ビットで仮想かどうかを
+        振り分ける。
+        """
+        m = re.search(
+            r"cir\.extract_member\s+(%[\w.]+)\[(\d+)\].*->\s*(.+?)\s*$",
+            op.header.strip(),
+        )
+        if m is None:
+            raise UnsupportedConstruct(f"読み取れない extract_member: {op.header.strip()}")
+        index = int(m.group(2))
+        ty = self.ty(m.group(3))
+        fields = self._record_fields_of(state, state.vals.get(m.group(1)))
+        if fields is None or index >= len(fields):
+            raise UnsupportedConstruct(
+                f"中身の分からない集成体からメンバを取り出している: {op.header.strip()}"
+            )
+        # 仮想関数を指すメンバ関数ポインタは、`this` から仮想関数表を生のバイト
+        # 列として辿る形になる。そこを記号実行すると、ありもしない参照外しを
+        # 報告してしまうので、読めなかったことを言って止める。
+        if (
+            len(fields) == 2
+            and isinstance(fields[1], int)
+            and fields[1] % 2 == 1
+        ):
+            raise UnsupportedConstruct(
+                "仮想関数を指すメンバ関数ポインタには対応していない"
+            )
+        value = fields[index]
+        if isinstance(value, str):
+            # 関数そのもの。番地として置き、`int_to_ptr` で引き戻す。
+            value = self.function_address(value)
+        if not isinstance(ty, IntType):
+            raise UnsupportedConstruct(f"メンバの型が整数でない: {op.header.strip()}")
+        state.vals[op.results[0]] = Value(ty, z3.BitVecVal(value, ty.width))
+        return None
+
+    def _record_fields(self, text: str) -> tuple | None:
+        """`#cir.const_record<{...}>` のメンバごとの中身。
+
+        整数はそのまま、関数への参照は記号名で返す。読めないものが 1 つでも
+        あれば None を返し、中身の分からない集成体として扱う。
+        """
+        m = re.search(r"#cir\.const_record<\{(.*)\}>", text, re.S)
+        if m is None:
+            return None
+        out: list[int | str] = []
+        for piece in self._split_initialiser(m.group(1)):
+            view = re.search(r"#cir\.global_view<@([\w.$]+)>", piece)
+            if view is not None:
+                if view.group(1) not in self.module.funcs:
+                    return None
+                out.append(view.group(1))
+                continue
+            found = re.findall(r"#cir\.int<(-?\d+)>", piece)
+            if len(found) == 1:
+                out.append(int(found[0]))
+            elif "#cir.zero" in piece:
+                out.append(0)
+            else:
+                return None
+        return tuple(out)
+
+    def _record_fields_of(self, state: State, value: Value | None) -> tuple | None:
+        """値が定数の集成体なら、その中身を返す。"""
+        if value is None:
+            return None
+        if isinstance(value.expr, ConstRecord):
+            return value.expr.fields
+        if isinstance(value.expr, Place) and not value.expr.is_null:
+            return state.const_record.get(value.expr.cell)
+        return None
+
     def op_cir_select(self, op: Op, state: State):
         """`cir.select if %c then %a else %b`。分岐せずに値を選ぶ。"""
         condition = self.as_bool(self.value_of(state, op.operands[0]))
         first = self.value_of(state, op.operands[1])
         second = self.value_of(state, op.operands[2])
-        if isinstance(first.expr, Place) or isinstance(second.expr, Place):
-            raise UnsupportedConstruct("ポインタを選ぶ `cir.select` には対応していない")
+        if any(
+            isinstance(v.expr, (Place, FunctionRef, ConstRecord))
+            for v in (first, second)
+        ):
+            # 場所や関数への参照は Z3 の値ではないので、`z3.If` で混ぜられない。
+            # 条件で経路を分け、それぞれの枝で行き先を確定させる。
+            out: list[State] = []
+            for branch_cond, value in ((condition, first), (z3.Not(condition), second)):
+                branch = state.fork()
+                branch.pc.append(branch_cond)
+                if not self._satisfiable(branch.pc):
+                    continue
+                branch.vals[op.results[0]] = value
+                out.append(branch)
+            return out
         state.vals[op.results[0]] = Value(first.ty, z3.If(condition, first.expr, second.expr))
         return None
 
@@ -4921,11 +5131,36 @@ class Verifier:
             target = (
                 state.vals.get(indirect.group(1)) if indirect is not None else None
             )
-            if target is None or not isinstance(target.expr, FunctionRef):
+            if indirect is None:
                 raise UnsupportedConstruct(f"読み取れない呼び出し: {op.header.strip()}")
-            symbol = target.expr.symbol
             operands = [name for name in op.operands if name != indirect.group(1)]
             virtual = indirect.group(1) in self._virtual_targets
+            if target is not None and isinstance(target.expr, FunctionRef):
+                symbol = target.expr.symbol
+            else:
+                # 行き先の分からない関数ポインタ。null を呼べば未定義動作で、
+                # そうでなくても何をするかは分からないので、契約の無い呼び出し
+                # として扱う（届く記憶域についての知識を捨てる）。
+                definitely_null = (
+                    target is not None
+                    and isinstance(target.expr, Place)
+                    and target.expr.is_null
+                )
+                if target is not None and isinstance(target.expr, Place):
+                    self.require(
+                        state,
+                        z3.Not(z3.BoolVal(target.expr.is_null)),
+                        "null-dereference",
+                        "null の関数ポインタを呼び出している",
+                        op.header.strip(),
+                    )
+                symbol = "(関数ポインタ)"
+                if not definitely_null:
+                    self.gaps.append(
+                        "行き先の分からない関数ポインタを呼んでいる。"
+                        "呼び出し先が何をするか分からないので、届く記憶域について"
+                        "知っていたことを捨てた"
+                    )
 
         # 戻り値の型を呼び出しの型注釈から取る。
         ret_ty: Type | None = None
@@ -5692,6 +5927,8 @@ class Verifier:
             arbitrary.init[cell] = z3.K(IDX, z3.BoolVal(True))
             if cell in arbitrary.ptr_data:
                 arbitrary.ptr_data[cell] = {}
+            if cell in arbitrary.fn_data:
+                arbitrary.fn_data[cell] = {}
             if cell not in called:
                 continue
             # 呼び出しに渡したものは、個数と状態も変わりうる。書き込みだけなら

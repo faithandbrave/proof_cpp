@@ -705,6 +705,56 @@ Phrasing it as "the digit sum never exceeds the number itself" is what lets the 
 
 `no_progress`, which forgets to reduce its argument, fails the decrease; `even_only`, which reduces by two, steps over zero and fails the lower bound.
 
+## Pointers to functions and to member functions
+
+Even when the target of a call sits in a variable, the target's contract is used
+as it is, as long as what went into that variable is followed: a local, a member
+of a struct, or the result of a choice all behave the same.
+
+```cpp
+int chosen(int x, bool pick)
+{
+    int (*f)(int) = pick ? &add_one : &add_two;
+    return f(x);
+}
+```
+
+```
+fn chosen (x : int, pick : bool) -> int {
+    requires { x ≤ 2147483645 }
+
+    ensures  { pick → result ≡ x + 1 }
+    ensures  { ¬pick → result ≡ x + 2 }
+}
+```
+
+```
+  calls replaced by their contract: add_one, add_two
+  → proved: no undefined behaviour, and the postcondition holds (partial correctness)
+```
+
+Where the choice is made the paths are split, because holding the target as a
+symbol would make neither contract usable.
+
+A pointer to member function appears, under the Itanium ABI, as the pair
+{address of the function, adjustment of `this`}. The verifier gives each
+function an even address and follows the pair as a constant. On AArch64 the low
+bit of the adjustment says whether the member is virtual, so a set bit means a
+pointer to a virtual member function, which is not supported: that walks the
+virtual table from `this` as raw bytes.
+
+When the target cannot be followed — a function pointer taken as a parameter,
+say — it is treated as a call to a function with no contract: what was known
+about the storage reachable from here is dropped, and a note says so. Calling a
+null function pointer is caught as undefined behaviour.
+
+```
+  [counterexample] undefined behaviour: null pointer dereference
+         a null function pointer is called
+```
+
+The whole of it is in [`examples/44-funcptr/`](examples/44-funcptr/).
+
 ## Control flow written with goto
 
 A function with a `goto` has a body split into basic blocks, and a jump can go
@@ -1894,6 +1944,12 @@ Their comments are written in both Japanese and English.
 |---------|---------|--------|
 | [`generic.cpp`](examples/36-template/generic.cpp) | A function template and a class template | One contract for `twice` covers the int and the long instantiation. An explicit instantiation verifies the whole API of `Ring<int, 4>`. Pushing without checking goes out of range on the fifth one |
 
+### 44-funcptr
+
+| Example | What it covers | What happens |
+|---|---|---|
+| [`dispatch.cpp`](examples/44-funcptr/dispatch.cpp) | A call whose target sits in a variable | A local, a member of a struct or a target chosen by a condition are all summarised by the contract of what is pointed at, and so is a pointer to member function. A call through a null function pointer is refuted |
+
 ### 43-goto
 
 | Example | What it covers | What happens |
@@ -2029,7 +2085,7 @@ Not impossible in principle, but outside this design, which symbolically execute
 
 ### What is merely unimplemented
 
-- A function pointer stored in a variable, and a pointer to member function
+- A pointer to member function that points at a virtual function (it walks the virtual table from `this` as raw bytes)
 - A write through a type read as another (`reinterpret_cast` and then a store)
 - What happens after a throw (the path is read up to the `throw` and stops there)
 - Destructor bodies (the calls are followed; what is inside is not verified)
@@ -2134,8 +2190,8 @@ sets these out in three groups.
 - **Needs a different model** (memory ordering, thread interleaving, priority
   inversion, a template as opposed to an instantiation). Outside this design,
   but a different design reaches them
-- **Merely unimplemented** (pointers to member functions, a virtual call under
-  multiple inheritance). Work puts them in
+- **Merely unimplemented** (a virtual call under multiple inheritance, a
+  pointer to a virtual member function). Work puts them in
 
 The limit of expressive power belongs to the second group. Widening what can be
 quantified over means leaving this decidable fragment, and at that moment the

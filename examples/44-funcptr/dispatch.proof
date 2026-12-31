@@ -1,0 +1,53 @@
+fn add_one (x : int) -> int {
+    requires { x ≤ 2147483646 }
+    ensures  { result ≡ x + 1 }
+}
+
+fn add_two (x : int) -> int {
+    requires { x ≤ 2147483645 }
+    ensures  { result ≡ x + 2 }
+}
+
+fn Counter::get (this : const Counter*) -> int {
+    ensures { result ≡ this.n_ }
+}
+
+fn Counter::twice (this : const Counter*) -> int {
+    requires { -1073741824 ≤ this.n_ × this.n_ ≤ 1073741823 }
+    ensures  { result ≡ 2 * this.n_ }
+}
+
+-- 行き先を変数に入れても、`add_one` の事後条件がそのまま呼び出し側に届く。
+-- The postcondition of `add_one` reaches the caller even though the target went
+-- through a variable.
+fn through_pointer (x : int) -> int {
+    requires { x ≤ 2147483646 }
+    ensures  { result ≡ x + 1 }
+}
+
+-- 経路ごとに別の契約が効く。
+-- A different contract applies on each path.
+fn chosen (x : int, pick : bool) -> int {
+    requires { x ≤ 2147483645 }
+    ensures  { pick → result ≡ x + 1 }
+    ensures  { ¬pick → result ≡ x + 2 }
+}
+
+fn callback_field (x : int) -> int {
+    requires { x ≤ 2147483000 }
+    ensures  { result ≡ x + 3 }
+}
+
+-- メンバ関数ポインタも、指している先の契約で要約される。
+-- A pointer to member function is summarised by the contract of what it points
+-- at, too.
+fn pick_member (c : const Counter&, big : bool) -> int {
+    requires { -1073741824 ≤ c.n_ × c.n_ ≤ 1073741823 }
+    ensures  { big → result ≡ 2 * c.n_ }
+    ensures  { ¬big → result ≡ c.n_ }
+}
+
+-- null の関数ポインタの呼び出し。
+-- A call through a null function pointer.
+fn call_null (x : int) -> int {
+}

@@ -1,0 +1,74 @@
+// 関数ポインタとメンバ関数ポインタ。
+// Pointers to functions and to member functions.
+//
+// 呼び出しの行き先が変数に入っていても、その変数に何が入ったかを追えていれば、
+// 行き先の契約がそのまま使える。入れた先が局所変数でも、構造体のメンバでも、
+// 条件で選んだあとでも変わらない。
+// Even when the target of a call sits in a variable, the target's contract is
+// used as it is, as long as what went into that variable is followed: a local,
+// a member of a struct, or the result of a choice all behave the same.
+//
+// 行き先が追えないとき（引数で受け取った関数ポインタなど）は、契約の無い関数を
+// 呼んだのと同じ扱いになる。null を呼べば未定義動作として捕まる。
+// When the target cannot be followed — a function pointer taken as a parameter,
+// say — it is treated as a call to a function with no contract. Calling a null
+// one is caught as undefined behaviour.
+
+int add_one(int x) { return x + 1; }
+int add_two(int x) { return x + 2; }
+
+struct Counter {
+    int n_;
+    int get() const { return n_; }
+    int twice() const { return n_ * 2; }
+};
+
+struct Handler {
+    int (*fn)(int);
+    int bias_;
+};
+
+// 変数に入れた行き先。契約は `add_one` のものがそのまま効く。
+// A target put into a variable: the contract of `add_one` applies as it is.
+int through_pointer(int x)
+{
+    int (*f)(int) = &add_one;
+    return f(x);
+}
+
+// 条件で選んだ行き先。経路ごとに行き先が決まるので、どちらの契約も使える。
+// A target chosen by a condition. Each path settles on one target, so both
+// contracts are available.
+int chosen(int x, bool pick)
+{
+    int (*f)(int) = pick ? &add_one : &add_two;
+    return f(x);
+}
+
+// 構造体のメンバに入れた行き先。コールバックを持つ型のよくある形。
+// A target put into a member of a struct: the usual shape of a type that
+// carries a callback.
+int callback_field(int x)
+{
+    Handler h;
+    h.fn = &add_one;
+    h.bias_ = 2;
+    return h.fn(x) + h.bias_;
+}
+
+// メンバ関数ポインタ。Itanium ABI では {関数の番地, this の調整} の組になる。
+// A pointer to member function. Under the Itanium ABI it is the pair
+// {address of the function, adjustment of this}.
+int pick_member(const Counter& c, bool big)
+{
+    int (Counter::*m)() const = big ? &Counter::twice : &Counter::get;
+    return (c.*m)();
+}
+
+// null の関数ポインタを呼んでいる。
+// A null function pointer is called.
+int call_null(int x)
+{
+    int (*f)(int) = nullptr;
+    return f(x);
+}
