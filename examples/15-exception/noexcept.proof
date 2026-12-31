@@ -56,3 +56,11 @@ fn acquire_in_try (o : optional, n : size_t) -> int {
 fn released_in_catch (o : optional, n : size_t) -> int {
     requires { 1 ≤ n × n ≤ 1000 }
 }
+
+-- 呼び出し先が投げた例外を捕まえる側。どちらの経路でも 0 以上になる。
+-- The side that catches what a callee threw: the result is non-negative on
+-- either path.
+fn caught_from_callee (o : optional) -> int {
+    throws  { false }
+    ensures { 0 ≤ result }
+}

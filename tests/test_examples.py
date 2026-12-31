@@ -60,7 +60,14 @@ CASES = [
     (
         "15-exception/noexcept.cpp",
         "c++17",
-        {"only": ["caught_value", "recovered", "released_in_catch"]},
+        {
+            "only": [
+                "caught_value",
+                "recovered",
+                "released_in_catch",
+                "caught_from_callee",
+            ]
+        },
         0,
         ["事後条件: 2 件"],
     ),

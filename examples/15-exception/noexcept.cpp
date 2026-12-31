@@ -165,3 +165,23 @@ int released_in_catch(std::optional<int> o, std::size_t n)
     std::free(p);
     return 0;
 }
+
+// 呼び出し先が投げた例外を、ここで捕まえる。呼び出しのところが例外の飛びうる
+// 地点なので、catch へはその直前の状態から入る。投げないと宣言したこの関数から
+// 例外は出ていかない。
+// An exception thrown by a callee is caught here. A call is where an exception
+// can leave, so the catch is entered from the state just before it. No
+// exception leaves this function, which is declared not to throw.
+int caught_from_callee(std::optional<int> o) noexcept
+{
+    int r = -1;
+    try {
+        r = o.value();
+        if (r < 0) {
+            r = 0;
+        }
+    } catch (...) {
+        r = 0;
+    }
+    return r;
+}

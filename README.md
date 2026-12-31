@@ -925,7 +925,7 @@ A mutex is always a class, so access to a member lock does not become `cir.get_m
 
 In ClangIR a `noexcept` function has its whole body wrapped in a `cir.try` whose catch calls `cir.eh.terminate`. That does not catch the exception; it ends the program when one arrives, so it is not treated as catching. A `try` written in the source is treated as catching.
 
-The body of a catch clause is verified too. An exception can leave only at a call, so the state as it stood just before each call in the try body is kept, and the catch is entered from each of those. What the callee did before it threw is not written in its contract, so the effects of that call are taken not to have happened. A postcondition is asked both on the path that leaves normally and on the path through the catch, and undefined behaviour inside the catch is caught.
+The body of a catch clause is verified too. An exception can leave only at a call, so the state as it stood just before each call in the try body is kept, and the catch is entered from each of those. What the callee did before it threw is not written in its contract, so the effects of that call are taken not to have happened. What a callee threw arrives here by the same route: calling a function declared `throws { 0 < x }` inside a try counts as catching it, and the enclosing function keeps its `throws { false }`. A postcondition is asked both on the path that leaves normally and on the path through the catch, and undefined behaviour inside the catch is caught.
 
 ```
   [counterexample] undefined behaviour: division by zero
@@ -1896,7 +1896,7 @@ Not impossible in principle, but outside this design, which symbolically execute
 ### What is merely unimplemented
 
 - A pointer to member function that points at a virtual function (it walks the virtual table from `this` as raw bytes)
-- Where a thrown exception lands (the destructors of local objects are run, as unwinding would, but where the exception is caught is not followed)
+- What a callee did before it threw (the effects of that call are taken not to have happened when the catch is entered; the destructors of local objects are run, as unwinding would)
 - Whether a destructor that does not declare `frees(owned)` released what it held (the body is checked for undefined behaviour; what it held is not settled without the declaration)
 - `contract_assert` (Clang does not implement P2900 yet, so it never reaches ClangIR; the same thing is written with `proof_assert` in the body)
 - Aliasing combinations among seven or more pointer parameters of the same pointee type (up to six are examined)
