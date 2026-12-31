@@ -18,3 +18,14 @@ fn checked_part (s : span, n : size_t) -> span {
 
 fn head (s : span, n : size_t) -> span {
 }
+
+fn size_of_default () -> size_t {
+    throws  { false }
+    ensures { result ≡ 0 }
+}
+
+-- 空の view に添字でアクセスしている。反例が出る。
+-- Subscripting an empty view. A counterexample is expected.
+fn first_of_default () -> char {
+    throws { false }
+}

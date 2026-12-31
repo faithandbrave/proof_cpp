@@ -1481,6 +1481,34 @@ class ObserverContractTest(unittest.TestCase):
         self.assertIsNotNone(spec)
         self.assertEqual([c.source for c in spec.of_kind("resizes")], ["arg1"])
 
+    def test_a_default_built_view_is_empty(self) -> None:
+        """既定構築した string_view / span が、空だと分かること。
+
+        要素数が分からないままだと、`sv[0]` のような形を見逃す。
+        """
+        for symbol in (
+            "_ZNSt3__117basic_string_viewIcNS_11char_traitsIcEEEC1B11n240000qe23Ev",
+            "_ZNSt3__14spanIiLm18446744073709551615EEC1B11n240000qe23Ev",
+        ):
+            spec = stdlib.lookup(symbol)
+            self.assertIsNotNone(spec, symbol)
+            self.assertEqual([c.source for c in spec.of_kind("resizes")], ["0"], symbol)
+
+    def test_capacity_is_at_least_the_size(self) -> None:
+        """`capacity()` が、要素数以上であることまで言うこと。
+
+        これがないと `reserve` したあとに何も分からない。規格が
+        [vector.capacity] で定めている関係である。
+        """
+        spec = stdlib.lookup(
+            "_ZNKSt3__16vectorIiNS_9allocatorIiEEE8capacityB11n240000qe23Ev"
+        )
+        self.assertIsNotNone(spec, "capacity に契約が当たらない")
+        self.assertEqual([c.source for c in spec.of_kind("counts")], ["capacity"])
+        self.assertEqual(
+            [c.source for c in spec.of_kind("ensures")], ["size this ≤ capacity this"]
+        )
+
     def test_a_unique_ptr_built_from_a_pointer_is_recognised(self) -> None:
         """ポインタから作る構築子に、契約が当たること。
 

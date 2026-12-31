@@ -60,3 +60,21 @@ std::span<const int> head(std::span<const int> s, std::size_t n)
     }
     return s.first(n);
 }
+
+// 既定構築した string_view は空である（[string.view.cons]）。要素数が 0 だと
+// 分かるので、添字アクセスは範囲外として捕まる。
+// A default-constructed `string_view` is empty, and since the size is known to
+// be zero, a subscript is caught as out of range.
+#include <cstddef>
+
+std::size_t size_of_default() noexcept
+{
+    std::string_view sv;
+    return sv.size();
+}
+
+char first_of_default() noexcept
+{
+    std::string_view sv;
+    return sv[0];
+}

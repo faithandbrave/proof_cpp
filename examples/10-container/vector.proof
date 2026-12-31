@@ -13,3 +13,8 @@ fn first_guarded (v : const vector&) -> int {
 fn first_after_push (v : vector&) -> int {
     throws { false }
 }
+
+fn room (v : const vector&) -> size_t {
+    throws  { false }
+    ensures { size v ≤ result }
+}

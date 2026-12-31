@@ -985,6 +985,24 @@ ENTRIES: list[StdEntry] = [
         [("counts", "size")],
         "要素数を返す",
     ),
+    # capacity は、確保済みの大きさを返す。要素数以上であることが規格で定まって
+    # いる（[vector.capacity]）ので、そこまで言っておく。これがないと
+    # `v.reserve(n); v.capacity()` のような形で何も分からない。
+    _entry(
+        r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|basic_string)I.*E8capacity",
+        "std::vector::capacity",
+        [("counts", "capacity"), ("ensures", "size this ≤ capacity this")],
+        "確保済みの大きさを返す。要素数以上である",
+    ),
+    # 既定構築した string_view / span は空である（[string.view.cons]）。要素数が
+    # 分からないままだと、`sv[0]` のような形で何も言えない。
+    _entry(
+        r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*(?:basic_string_view|span)I.*C[12]"
+        r"(?:B\d+[A-Za-z0-9_]*)?(?:I.*)?Ev$",
+        "std::string_view の既定構築",
+        [("resizes", "0")],
+        "既定構築では空になる",
+    ),
     _entry(
         r"^_ZNK?St(?:\d+__[a-z0-9]+)?\d*(?:vector|array|span|basic_string_view)I.*Eix",
         "std::vector::operator[]",

@@ -403,9 +403,17 @@ CASES = [
     (
         "47-view/slice.cpp",
         "c++23",
-        {"only": ["checked_tail", "checked_part", "head"]},
+        {"only": ["checked_tail", "checked_part", "head", "size_of_default"]},
         0,
         ["std::basic_string_view::substr", "std::span::subspan"],
+    ),
+    # 既定構築した view は空。要素数が分からないと、この添字を見逃す。
+    (
+        "47-view/slice.cpp",
+        "c++23",
+        {"only": ["first_of_default"]},
+        1,
+        ["範囲外"],
     ),
     (
         "47-view/slice.cpp",
@@ -878,6 +886,7 @@ CASES = [
                 "after_resize",
                 "first_guarded",
                 "first_after_push",
+                "room",
             ],
             "check_all": True,
         },

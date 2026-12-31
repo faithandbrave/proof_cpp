@@ -109,3 +109,12 @@ int first_after_push(std::vector<int>& v) noexcept
     v.push_back(1);
     return *v.begin();
 }
+
+// capacity は確保済みの大きさを返す。要素数以上であることが規格で定まっている
+// （[vector.capacity]）。
+// `capacity` returns how much is allocated, and the standard fixes it to be at
+// least the number of elements.
+std::size_t room(const std::vector<int>& v) noexcept
+{
+    return v.capacity();
+}
