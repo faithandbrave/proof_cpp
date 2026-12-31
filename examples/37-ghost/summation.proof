@@ -40,3 +40,13 @@ fn sum_loop_broken (n : int) -> int {
     invariant { 0 ≤ i × i ≤ n × 2 * acc ≡ i * (i + 1) }
     decreases { n - i }
 }
+
+-- 帰納法を使わない補題。前提から結論が直ちに出る形で、検証条件は 1 つになる
+-- （帰納法を使うと基底と段階の 2 つに分かれる）。
+-- A lemma without induction: the conclusion follows from the premise at once,
+-- and there is one verification condition rather than the base and the step
+-- that induction splits it into.
+lemma doubling_is_monotone (a : int, b : int) {
+    requires { 0 ≤ a × a ≤ b × b ≤ 1000 }
+    ensures  { 2 * a ≤ 2 * b }
+}

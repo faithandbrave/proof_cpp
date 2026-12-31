@@ -28,6 +28,16 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 from test_examples import CASES, EXAMPLES  # noqa: E402
 
+from cirproof.driver import KIND_LABEL  # noqa: E402
+
+# 一覧に挙げてはいるが、例では出せない種別とその理由。
+_NOT_DEMONSTRABLE = {
+    # CIR が「折り返してはならない」と印を付けた符号なし演算でだけ検査する。
+    # C++ の符号なし算術は折り返しが定義された動作なので、Clang はこの印を
+    # 付けない。印が付くようになれば効く、という置き方である。
+    "unsigned-overflow",
+}
+
 
 def options_for(name: str) -> tuple[str, list[str], bool]:
     """その例を通すのに要る言語バージョンと追加引数。
@@ -106,6 +116,13 @@ def main() -> int:
     )
     if stated is not None and int(stated.group(1)) != len(kinds):
         print(f"README の種別数が古い: {stated.group(1)} → {len(kinds)}")
+        return 1
+
+    # `--list-kinds` に挙げている種別のうち、どの例からも出ないもの。挙げたまま
+    # 例が無いと、壊れても気づけない。出せない理由があるものだけを除く。
+    missing = sorted(set(KIND_LABEL) - kinds - _NOT_DEMONSTRABLE)
+    if missing:
+        print("一覧に挙げているのに、どの例からも出ない種別: " + " ".join(missing))
         return 1
     return 0
 

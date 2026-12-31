@@ -1,0 +1,20 @@
+-- 約束が守られていない。反例が出る。
+-- The promise does not hold, and a counterexample comes out.
+fn unguarded (n : int) -> int {
+    throws { false }
+}
+
+-- 経路を閉じてあるので通る。
+-- The path is closed, so it goes through.
+fn guarded (n : int) -> int {
+    requires { 0 < n }
+    ensures  { result ≡ 1 }
+    throws   { false }
+}
+
+-- 分岐が網羅されているので通る。
+-- The branches cover everything, so it goes through.
+fn covered (n : int) -> int {
+    ensures { result ≡ 1 ∨ result ≡ 2 }
+    throws  { false }
+}
