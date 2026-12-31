@@ -5684,19 +5684,6 @@ class Verifier:
                 (HELD_VALUE, carried)
             )
 
-        # オブジェクトの状態を書き換える（std::optional が値を持つかなど）。
-        for kind, value in (("sets", True), ("clears", False)):
-            for clause in callee_spec.of_kind(kind):
-                if not isinstance(clause.expr, spec_mod.Ref):
-                    continue
-                if args and isinstance(args[0].expr, Place):
-                    state.flags[(args[0].expr.cell, clause.expr.name)] = z3.BoolVal(value)
-                    # 呼び出し側から見れば、この関数も状態を変える関数である。
-                    # `std::optional` に値を入れる関数を呼んだあとで、値を
-                    # 持っていることが分からなくなるのを防ぐ。
-                    if self._param_ref(args[0].expr) == "arg0":
-                        state.inferred.add((kind, clause.expr.name, ""))
-
         # 先頭と末尾のイテレータが、同じ列の正しい並びであること。
         if callee_spec.of_kind("same_range") and len(args) >= 2:
             self._check_range_pair(state, args[0], args[1], op, callee_spec.name)
@@ -6749,6 +6736,41 @@ class Verifier:
 
         # 呼び出し先が書き換える記憶域の内容を、未知の値に戻す。`modifies` に
         # 挙がっていないものは変わらないので、呼び出し元の知識をそのまま保てる。
+        # `swaps` が入れ替える状態を、忘却より前に控える。`modifies { a }` は
+        # 「a については何も分からなくなる」という意味なので、先に忘れられると
+        # 入れ替える値そのものが消えてしまう。控えておけば、同じ契約に
+        # `modifies` と `swaps` を並べて書ける。
+        swap_saved: list[tuple[int, int, str, object, object]] = []
+        for clause in callee_spec.of_kind("swaps"):
+            if not isinstance(clause.expr, spec_mod.Ref) or len(args) < 2:
+                continue
+            left, right = args[0].expr, args[1].expr
+            if not (isinstance(left, Place) and isinstance(right, Place)):
+                continue
+            if left.is_null or right.is_null or left.cell == right.cell:
+                continue
+            name = clause.expr.name
+            if name in _COUNTER_STATE:
+                for cell in (left.cell, right.cell):
+                    if name == HELD_VALUE:
+                        self.object_counter(state, cell, HELD_VALUE, nonneg=False)
+                    else:
+                        self.object_counter(state, cell, name)
+                store = state.counters
+            else:
+                store = state.flags
+                self.object_flag(state, left.cell, name)
+                self.object_flag(state, right.cell, name)
+            swap_saved.append(
+                (
+                    left.cell,
+                    right.cell,
+                    name,
+                    store.get((left.cell, name)),
+                    store.get((right.cell, name)),
+                )
+            )
+
         for clause in callee_spec.of_kind("modifies"):
             expr = clause.expr
             if isinstance(expr, (spec_mod.Range, spec_mod.Index)):
@@ -6914,19 +6936,27 @@ class Verifier:
         # 相手と状態を入れ替える（`swap`）。入れ替えだけなので、どちらも
         # 分からなくなることはない。契約が無いと、`a.swap(b)` のあとに
         # `*a` が使えるかどうかさえ言えなくなる。
-        for clause in callee_spec.of_kind("swaps"):
-            if not isinstance(clause.expr, spec_mod.Ref) or len(args) < 2:
-                continue
-            left, right = args[0].expr, args[1].expr
-            if not (isinstance(left, Place) and isinstance(right, Place)):
-                continue
-            if left.is_null or right.is_null or left.cell == right.cell:
-                continue
-            name = clause.expr.name
+        # オブジェクトの状態を書き換える（std::optional が値を持つかなど）。
+        # `modifies` による忘却より後に置く。前に置くと、同じ契約に書いた
+        # `modifies { b }` が、その契約自身の `clears { engaged }` を
+        # 打ち消してしまう。
+        for kind, value in (("sets", True), ("clears", False)):
+            for clause in callee_spec.of_kind(kind):
+                if not isinstance(clause.expr, spec_mod.Ref):
+                    continue
+                if args and isinstance(args[0].expr, Place):
+                    state.flags[(args[0].expr.cell, clause.expr.name)] = z3.BoolVal(value)
+                    # 呼び出し側から見れば、この関数も状態を変える関数である。
+                    # `std::optional` に値を入れる関数を呼んだあとで、値を
+                    # 持っていることが分からなくなるのを防ぐ。
+                    if self._param_ref(args[0].expr) == "arg0":
+                        state.inferred.add((kind, clause.expr.name, ""))
+
+        # 控えておいた値で入れ替える。読んでいない状態でも先に記号を置いて
+        # あるので、入れ替える前と後が別々の未知になることはない。
+        for left_cell, right_cell, name, a, b in swap_saved:
             store = state.counters if name in _COUNTER_STATE else state.flags
-            a = store.get((left.cell, name))
-            b = store.get((right.cell, name))
-            for cell, value in ((left.cell, b), (right.cell, a)):
+            for cell, value in ((left_cell, b), (right_cell, a)):
                 if value is None:
                     store.pop((cell, name), None)
                 else:

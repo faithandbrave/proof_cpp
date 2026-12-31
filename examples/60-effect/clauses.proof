@@ -1,0 +1,43 @@
+-- 自分の型についての効果。中身は書かず、何が起きるかだけを書く。
+-- The effects of one's own type: not what it does, only what happens.
+fn clear_box (b : Box*) {
+    requires { b ≢ nullptr }
+    modifies { b }
+    clears   { engaged }
+}
+
+fn copy_len (d : Box*, s : const Box*) {
+    requires { d ≢ nullptr }
+    requires { s ≢ nullptr }
+    modifies { d }
+    copies   { size }
+}
+
+fn swap_len (a : Box*, b : Box*) {
+    requires { a ≢ nullptr }
+    requires { b ≢ nullptr }
+    modifies { a }
+    modifies { b }
+    swaps    { size }
+}
+
+-- 呼び出し側は、中を見ずに結果を使える。
+-- The caller uses the result without looking inside.
+fn after_clear (b : Box*) -> bool {
+    requires { b ≢ nullptr }
+    ensures  { ¬ engaged b }
+}
+
+fn after_copy (d : Box*, s : const Box*) -> bool {
+    requires { d ≢ nullptr }
+    requires { s ≢ nullptr }
+    ensures  { size d ≡ size s }
+}
+
+fn after_swap (a : Box*, b : Box*) -> bool {
+    requires { a ≢ nullptr }
+    requires { b ≢ nullptr }
+    requires { size a ≡ 3 }
+    requires { size b ≡ 5 }
+    ensures  { size a ≡ 5 }
+}
