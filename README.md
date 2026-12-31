@@ -599,7 +599,7 @@ int read_as_int(float f)
          `f` is an object of `!cir.float`, read as `!s32i` ([basic.lval]/11)
 ```
 
-What is allowed is the type of the object itself, the same type differing only in signedness, and access as `char`, `unsigned char` or `std::byte`. When an object is viewed as bytes it may be touched as a sequence of as many bytes as it is wide ([basic.types.general]/4), so anything inside `sizeof` is not out of bounds. The subscript counts bytes, so dividing by the width of an element settles which byte of which element it is: on a little-endian target the second byte of a `v` viewed as `unsigned char` is bits 8 to 15, and a byte of the second element of an array viewed as bytes can be read as well. Where the subscript stays symbolic, which bits of which element it is cannot be settled, so the bounds are checked and the value is left unknown, with a note saying so.
+What is allowed is the type of the object itself, the same type differing only in signedness, and access as `char`, `unsigned char` or `std::byte`. When an object is viewed as bytes it may be touched as a sequence of as many bytes as it is wide ([basic.types.general]/4), so anything inside `sizeof` is not out of bounds. The subscript counts bytes, so dividing by the width of an element settles which byte of which element it is: on a little-endian target the second byte of a `v` viewed as `unsigned char` is bits 8 to 15, and a byte of the second element of an array viewed as bytes can be read as well. A subscript that stays symbolic says the same thing: which element it is can be left as the subscript into storage and which bits as the amount to shift by, so a contract such as `k ≡ 0 → result ≡ v - (v / 256) * 256` is proved without splitting on the subscript.
 
 Access to an object placed in a byte array is let through. What is built with placement new lands there, and reporting it would hold correct code at fault. Because it leans that way, a shape that really is undefined behaviour — writing an `int` into `char buf[4]` — is missed.
 
@@ -1758,7 +1758,7 @@ The examples are split into one directory per category. Their comments are writt
 
 | Example | What it covers | What happens |
 |---|---|---|
-| [`punning.cpp`](examples/46-aliasing/punning.cpp) | [basic.lval]/11 | Reading or writing an object that is a `float` as an `int` is refuted. Access through the same type differing only in signedness, and copying the bits with `memcpy`, go through. Viewing an object as bytes stays inside `sizeof`, and with a constant subscript the byte's value is settled |
+| [`punning.cpp`](examples/46-aliasing/punning.cpp) | [basic.lval]/11 | Reading or writing an object that is a `float` as an `int` is refuted. Access through the same type differing only in signedness, and copying the bits with `memcpy`, go through. Viewing an object as bytes stays inside `sizeof`, and which bits a byte is stays settled even with a symbolic subscript |
 
 ### 45-ctor
 
@@ -1889,7 +1889,6 @@ Not impossible in principle, but outside this design, which symbolically execute
 ### What is merely unimplemented
 
 - A pointer to member function that points at a virtual function (it walks the virtual table from `this` as raw bytes)
-- The value behind a byte access whose subscript stays symbolic (which bits of which element it is cannot be settled; a constant one can)
 - Where a thrown exception lands (the destructors of local objects are run, as unwinding would, but where the exception is caught is not followed)
 - The body of a destructor that does not declare `frees(owned)` (without that declaration, what it was holding is unknown)
 - What is held at the point of a throw, as seen from the side that caught it (the catch is verified, but what is held is taken from before the try)
@@ -1951,7 +1950,7 @@ The largest single difference from Lean is whether the logic is a dependent type
 
 - **Impossible in principle** (undecidability around termination, liveness, whether the specification says what was meant). Changing method does not remove these
 - **Needs a different model** (memory ordering, thread interleaving, priority inversion, a template as opposed to an instantiation). Outside this design, but a different design reaches them
-- **Merely unimplemented** (the value behind a byte access with a symbolic subscript, what is held at the point of a throw). Work puts them in
+- **Merely unimplemented** (what is held at the point of a throw, aliasing among seven or more pointer parameters). Work puts them in
 
 The limit of expressive power belongs to the second group. Widening what can be quantified over means leaving this decidable fragment, and at that moment the work moves to the side where a person writes the proof. How far the automatic side can be pushed is the question this design asks.
 

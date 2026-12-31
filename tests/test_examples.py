@@ -1462,18 +1462,17 @@ CASES = [
     (
         "46-aliasing/punning.cpp",
         "c++17",
-        {"only": ["as_signed", "by_memcpy", "first_byte", "second_byte"]},
+        {
+            "only": [
+                "as_signed",
+                "by_memcpy",
+                "first_byte",
+                "second_byte",
+                "byte_at",
+            ]
+        },
         0,
         [],
-    ),
-    # バイト列として覗く。`sizeof` の中なら範囲外にならず、添字が定数なら
-    # どの要素の何バイト目かが決まる。記号のままなら値は未知で残る。
-    (
-        "46-aliasing/punning.cpp",
-        "c++17",
-        {"only": ["byte_at"]},
-        1,
-        ["読めた値までは追っていない"],
     ),
     (
         "46-aliasing/punning.cpp",

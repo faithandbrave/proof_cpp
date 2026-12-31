@@ -2855,13 +2855,10 @@ class Verifier:
         どの要素の何バイト目かが決まるので、その要素の値から該当するビットを
         取り出す。下位バイトがどちらの端にあるかはエンディアンで決まる。
 
-        添字が記号のままでは、どの要素のどのビットかが決まらない。そこは
-        読めなかったことにして、値を未知のまま残す。
+        添字が記号のままでも、割り算と桁送りで同じことが書ける。どの要素かは
+        記憶域の添字として、どのビットかは桁送りの量として、式のまま残す。
         """
         if not isinstance(access, IntType) or access.width != 8:
-            return None
-        byte_index = self._offset_key(place.offset)
-        if byte_index is None or byte_index < 0:
             return None
         if not isinstance(cell.elem_ty, (IntType, BoolType)):
             # 浮動小数点はビット列として取り出す経路がまだない。
@@ -2869,21 +2866,38 @@ class Verifier:
         width_bytes = self._element_bytes(cell.elem_ty)
         if width_bytes < 1:
             return None
-        element, offset_in_element = divmod(byte_index, width_bytes)
-        value = self.load_mem(
-            state, replace(place, offset=z3.BitVecVal(element, 64)), cell.elem_ty
-        )
+        byte_index = self._offset_key(place.offset)
+        if byte_index is not None and byte_index < 0:
+            return None
+
+        size = z3.BitVecVal(width_bytes, 64)
+        if byte_index is None:
+            element = z3.UDiv(place.offset, size)
+            inside = z3.URem(place.offset, size)
+        else:
+            quotient, remainder = divmod(byte_index, width_bytes)
+            element = z3.BitVecVal(quotient, 64)
+            inside = z3.BitVecVal(remainder, 64)
+
+        value = self.load_mem(state, replace(place, offset=element), cell.elem_ty)
         raw = value.expr
         if isinstance(raw, z3.BoolRef) or not z3.is_bv(raw):
             return None
         width = raw.size()
-        if width < 8 or offset_in_element * 8 + 8 > width:
+        if width != width_bytes * 8:
             return None
-        if self.env.target.endianness == "little":
-            low = offset_in_element * 8
-        else:
-            low = width - (offset_in_element + 1) * 8
-        return Value(access, z3.Extract(low + 7, low, raw))
+        if width < 8:
+            return None
+
+        # 桁送りの量は、送る相手と同じ幅にそろえる。
+        shift = inside * z3.BitVecVal(8, 64)
+        if width > 64:
+            shift = z3.ZeroExt(width - 64, shift)
+        elif width < 64:
+            shift = z3.Extract(width - 1, 0, shift)
+        if self.env.target.endianness != "little":
+            shift = z3.BitVecVal(width - 8, width) - shift
+        return Value(access, z3.Extract(7, 0, z3.LShR(raw, shift)))
 
     def _uninitialized_kind(self, cell: Cell | None = None) -> str:
         """不定値の読み出しをどう呼ぶか。

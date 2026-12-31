@@ -67,10 +67,11 @@ unsigned char second_byte(unsigned v)
     return reinterpret_cast<unsigned char*>(&v)[1];
 }
 
-// 添字が記号のまま。どの要素のどのビットかが決まらないので、範囲の検査だけを
-// 通して値は未知のまま残す。
-// A subscript that stays symbolic. Which bits of which element it is cannot be
-// settled, so the bounds are checked and the value is left unknown.
+// 添字が記号のまま。どの要素かは記憶域の添字として、どのビットかは桁送りの量と
+// して、式のまま残せる。添字を場合分けしなくても、値についての契約が書ける。
+// A subscript that stays symbolic. Which element it is can be left as the
+// subscript into storage and which bits as the amount to shift by, so a
+// contract about the value can be written without splitting on the subscript.
 unsigned char byte_at(unsigned v, int k)
 {
     return reinterpret_cast<unsigned char*>(&v)[k];
