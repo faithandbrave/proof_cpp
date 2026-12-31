@@ -1311,6 +1311,29 @@ class ReadmeLinkTest(unittest.TestCase):
     def test_the_english_readme_has_no_broken_link(self) -> None:
         self.assertEqual(self.broken("README.md"), [])
 
+    def test_the_counts_the_readmes_state_are_current(self) -> None:
+        """README が書いているカテゴリ数と翻訳単位数が、実際と合っていること。
+
+        例を足すたびに人が数え直すと必ずずれる（実際、カテゴリ数を 50 と書いて
+        いたが 49 だった。番号に欠番がある）。
+        """
+        categories = sum(
+            1
+            for path in (self.ROOT / "examples").iterdir()
+            if path.is_dir() and path.name[0].isdigit()
+        )
+        units = len(list((self.ROOT / "examples").glob("*/*.cpp")))
+        for name, pattern in (
+            ("README.ja.md", f"全 {categories} カテゴリ・{units} 翻訳単位"),
+            ("README.md", f"all {units} translation units of the examples across the {categories} categories"),
+        ):
+            text = (self.ROOT / name).read_text(encoding="utf-8")
+            self.assertIn(
+                pattern,
+                text,
+                f"{name} の数え方が古い（いま {categories} カテゴリ・{units} 翻訳単位）",
+            )
+
     def test_every_example_is_exercised(self) -> None:
         """例は、回帰テストから一度は参照されていること。
 

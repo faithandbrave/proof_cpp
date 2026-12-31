@@ -195,7 +195,7 @@ Rechecking the proof artifact: proof
 
 This path touches neither ClangIR nor the symbolic execution. A file whose contents no longer match the hash in the manifest is reported as a disagreement, so a rewritten query cannot pass, and the hash of the source is kept as well, so a proof written before an edit cannot pass as a proof of the code after it. Refuted conditions are written out too, recorded as expecting `sat` -- a counterexample exists -- so that a counterexample quietly disappearing is also reported as a disagreement.
 
-Writing out and re-solving all 83 translation units of the examples across the 50 categories re-solved every one of the 41 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run.
+Writing out and re-solving all 83 translation units of the examples across the 49 categories re-solved every one of the 41 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run.
 
 Passing `--emit-proof` together with `--emit-llvm` marks the functions in the LLVM IR that was written out.
 
@@ -2022,7 +2022,7 @@ The limit of expressive power belongs to the second group. Widening what can be 
 
 ### The difference in what has to be trusted
 
-A proof assistant trusts its kernel. This verifier trusts the SMT solver, ClangIR, the description of the target environment, the table of standard library contracts, and itself -- some fourteen thousand lines of Python. That last one is demonstrably the weak point: eight holes that let a false proof through turned up while trying it out (a symbol recreated after being discarded, a precondition checked in the state after the call, `old` read at the wrong point). The axioms of a `ghost fn` and anything written with `proof_assume` are premises too, not obligations; the axioms are checked for contradiction and the report lists which ones were assumed.
+A proof assistant trusts its kernel. This verifier trusts the SMT solver, ClangIR, the description of the target environment, the table of standard library contracts, and itself -- some fifteen thousand lines of Python. That last one is demonstrably the weak point: twelve holes that let a false proof through turned up while trying it out (a symbol recreated after being discarded, a precondition checked in the state after the call, `old` read at the wrong point, a callee's writes before it threw, and three cases of state added without being dropped). The axioms of a `ghost fn` and anything written with `proof_assume` are premises too, not obligations; the axioms are checked for contradiction and the report lists which ones were assumed.
 
 The first of those five can be dropped, with [the proof artifact](#leaving-the-proof-behind): once the queries are written out, another solver can redo them. The remaining four cannot. The verifier itself in particular has nothing answering to the small kernel that rechecks a proof term, and that is where the difference in trust from a proof assistant lies.
 
