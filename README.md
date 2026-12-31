@@ -1862,7 +1862,7 @@ Tests:
 ./.venv/bin/python -m tests.test_examples           # verify every example
 ```
 
-The unit tests need no ClangIR. Most breakage comes from the regular expressions that read CIR text and from matching standard library mangled names, both of which take strings as input, so they can be checked without clang. The forms that were actually missed -- nested types, the libstdc++ spelling, the variants of `new` -- are collected there.
+The unit tests need no ClangIR. Most breakage comes from the regular expressions that read CIR text and from matching standard library mangled names, both of which take strings as input, so they can be checked without clang. The forms that were actually missed -- nested types, the libstdc++ spelling, the variants of `new` -- are collected there. That this README has no broken link, and that every example directory is listed in both READMEs, is checked there as well. So is that no per-cell state has been left out of the paths that drop knowledge (`ForgettingTest`): adding state and forgetting to drop it turns something unproved into something reported as proved, an error actually written three times -- for which keys are held, which member of a union is active, and where a pointer to member function points -- so a new field now has to appear either among the ones that are dropped or among the ones with a stated reason not to be, or the test fails.
 
 ## Meaning and limits of the verification
 
