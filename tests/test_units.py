@@ -1023,6 +1023,75 @@ class VariantContractTest(unittest.TestCase):
         )
 
 
+class ForgettingTest(unittest.TestCase):
+    """記憶域ごとの状態が、知識を捨てる処理から漏れていないこと。
+
+    契約の無い関数を通したあと、呼び出し先が触れたかもしれないものは捨てなければ
+    ならない。捨て忘れると、証明できていないものを証明できたことにしてしまう。
+    実際、鍵の在否・共用体の活性メンバ・メンバ関数ポインタの指し先で、この形の
+    誤りを作り込んだ。状態を足したときに同じことを繰り返さないよう、ここで
+    突き合わせる。
+    """
+
+    # 呼び出し先が触れたかもしれないので、捨てなければならないもの。
+    MUST_FORGET = {
+        "data",  # 記憶域の中身
+        "init",  # 初期化されているか
+        "ptr_data",  # 入っているポインタ
+        "fn_data",  # 入っている関数ポインタ
+        "const_record",  # 定数の集成体（メンバ関数ポインタ）
+        "flags",  # オブジェクトの状態
+        "counters",  # 要素数など
+        "members",  # 連想コンテナが持っている鍵
+        "union_active",  # 共用体のどのメンバが活性か
+    }
+
+    # 捨ててはいけない、あるいは捨てる対象ではないもの。理由を添える。
+    KEPT = {
+        "entry_data": "関数の入口での中身。`old` とフレーム条件が読む",
+        "entry_ptr_data": "同上",
+        "entry_counters": "同上",
+        "dead": "寿命が尽きた記憶域。捨てると死んだものが生き返る",
+        "touched": "この関数が書いたかの記録。中身についての知識ではない",
+        "visits": "ラベルを何回通ったか。制御フローの数え上げ",
+        "owns": "資源の持ち主。捨てると解放忘れを見る手掛かりが消える",
+        "derived": "取り出した元と世代。無効化のときだけ捨てる",
+    }
+
+    def per_cell_fields(self) -> set[str]:
+        """`State` の、記憶域をキーにした状態の名前。"""
+        found = set()
+        for name, annotation in symexec.State.__annotations__.items():
+            text = str(annotation)
+            if "dict[int" in text or "dict[tuple[int" in text or "set[int]" in text:
+                found.add(name)
+        return found
+
+    def test_every_per_cell_field_is_accounted_for(self) -> None:
+        fields = self.per_cell_fields()
+        unknown = fields - self.MUST_FORGET - set(self.KEPT)
+        self.assertEqual(
+            unknown,
+            set(),
+            "記憶域ごとの状態を足したら、知識を捨てる処理にも足すこと。"
+            "捨てないなら、その理由を KEPT に書くこと: " + ", ".join(sorted(unknown)),
+        )
+
+    def test_the_fields_that_must_be_forgotten_are_forgotten(self) -> None:
+        source = (Path(symexec.__file__)).read_text(encoding="utf-8")
+        body = source.split("def reset_storage", 1)[1].split("\n    def ", 1)[0]
+        body += source.split("def forget_cell", 1)[1].split("\n    def ", 1)[0]
+        missing = sorted(
+            name for name in self.MUST_FORGET if f"state.{name}" not in body
+        )
+        self.assertEqual(
+            missing,
+            [],
+            "この状態を捨てる処理が見当たらない（`reset_storage` か "
+            "`forget_cell` で落とすこと）: " + ", ".join(missing),
+        )
+
+
 class KeyMembershipTest(unittest.TestCase):
     """鍵が整数の連想コンテナだけ、鍵ごとの在否を追うこと。"""
 
