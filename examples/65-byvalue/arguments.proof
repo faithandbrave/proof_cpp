@@ -1,0 +1,4 @@
+-- 止まらずに通ることだけを見る。何を証明するかはここでは問わない。
+-- Only that it goes through, whatever it proves.
+fn uses (d : deque&, l : list&, m : map&, v : vector&, s : string&, o : optional&) -> int {
+}

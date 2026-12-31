@@ -1018,6 +1018,19 @@ ENTRIES: list[StdEntry] = [
         "相手と同じ要素数になる",
     ),
     # assign(n, v) は、要素数を n にする（[sequence.reqmts]）。
+    # 文字列の `assign(n, c)` は文字を値で取る。コンテナのほうは要素を参照で
+    # 取るので、同じ項目で `*arg2` と書くと文字列で止まる。`push_back` と
+    # まったく同じ取り違えなので、見つけ次第こちらも分けた。
+    _entry(
+        rf"^_ZN{_NS}\d*basic_stringI.*E6assign{_TAG}Em",
+        "std::string::assign",
+        [
+            ("invalidates", "this"),
+            ("resizes", "arg1"),
+            ("ensures", "∀ j. 0 ≤ j × j < size this → elem this j ≡ arg2"),
+        ],
+        "文字数を、渡した個数にする。取り出してあった参照やイテレータは無効になる",
+    ),
     _entry(
         rf"^_ZN{_NS}\d*(?:vector|basic_string|deque|list|forward_list)I.*E6assign"
         rf"{_TAG}Em",
@@ -1275,6 +1288,20 @@ ENTRIES: list[StdEntry] = [
     # --- 要素数の増減が分かっている操作 ------------------------------------
     # 要素数を忘れてしまうと、`push_back` のあとに `v[0]` を読む形が証明でき
     # なくなる。規格が増減を定めているものは、その増減を契約として持つ。
+    # 文字列の `push_back` は文字を値で取る。コンテナのほうは要素を参照で
+    # 取るので、`*arg1` と書くと文字列で「`*` を書けるのはポインタに対してだけ」
+    # になり、その関数ごと検証できなくなる（実際に作り込んだ）。先に置く。
+    _entry(
+        rf"^_ZN{_NS}\d*basic_stringI.*E9push_back",
+        "std::string::push_back",
+        [
+            ("invalidates", "this"),
+            ("resizes", "size this + 1"),
+            ("ensures", "0 < size this"),
+            ("ensures", "elem this (size this - 1) ≡ arg1"),
+        ],
+        "末尾に文字が1つ増える。取り出してあった参照やイテレータは無効になる",
+    ),
     # 末尾に足すものと先頭に足すものを分ける。まとめたまま「末尾が渡した値」と
     # 書くと、`push_front` で嘘になる（実際に作り込んだ）。
     _entry(
