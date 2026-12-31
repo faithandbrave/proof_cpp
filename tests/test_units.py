@@ -578,6 +578,22 @@ class StdlibTest(unittest.TestCase):
         )
         self.assertIsNotNone(parsed)
 
+    def test_silenced_checks_are_recorded_in_the_metadata(self) -> None:
+        """黙らせた検査が、LLVM IR の印にも残ること。
+
+        `--ignore-kind` で黙らせた分は確かめていない。印に残さないと、後段の
+        道具が「全部確かめてある」と読んでしまう。
+        """
+        text = "define i32 @f() {\n  ret i32 0\n}\n"
+        plain = certificate.annotate_llvm_ir(text, {"f": 3}, "abc")
+        self.assertNotIn("ignored", plain)
+        marked = certificate.annotate_llvm_ir(
+            text, {"f": 3}, "abc", ["signed-overflow", "out-of-bounds"]
+        )
+        self.assertIn("ignored: signed-overflow, out-of-bounds", marked)
+        # 印そのものは残る（黙らせても、通った件数は出す）。
+        self.assertIn("i64 3", marked)
+
     def test_a_tampered_status_in_the_manifest_is_caught(self) -> None:
         """目録の答えを書き換えたら、解き直しで食い違いとして出ること。
 

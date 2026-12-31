@@ -2385,6 +2385,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  読み直すには: proof_cpp --recheck {certificate.directory}")
 
     if args.emit_llvm is not None:
+        # 検査を黙らせたまま書き出すなら、そう言う。黙らせた分は確かめていない
+        # ので、「検証を通った」とだけ言うと、読む人が確かめた範囲を見誤る。
+        silenced = sorted(args.ignore_kind or [])
+        passed = "検証を通った" if not silenced else (
+            "黙らせた検査（" + "、".join(silenced) + "）を除いて検証を通った"
+        )
         if status == 0:
             emit_llvm_ir(args.source, std, args.clang, args.emit_llvm, extra_args or None)
             if certificate is not None:
@@ -2392,15 +2398,17 @@ def main(argv: list[str] | None = None) -> int:
                 # 後段の道具から「どの関数が検証済みか」を読めるようにする。
                 text = args.emit_llvm.read_text(encoding="utf-8")
                 args.emit_llvm.write_text(
-                    cert_mod.annotate_llvm_ir(text, certificate.verified, manifest_sha),
+                    cert_mod.annotate_llvm_ir(
+                        text, certificate.verified, manifest_sha, silenced
+                    ),
                     encoding="utf-8",
                 )
                 print(
-                    f"検証を通ったので LLVM IR を書き出した（検証済みの印つき、"
+                    f"{passed}ので LLVM IR を書き出した（検証済みの印つき、"
                     f"{len(certificate.verified)} 関数）: {args.emit_llvm}"
                 )
             else:
-                print(f"検証を通ったので LLVM IR を書き出した: {args.emit_llvm}")
+                print(f"{passed}ので LLVM IR を書き出した: {args.emit_llvm}")
         else:
             print("検証を通らなかったので LLVM IR は書き出さない", file=sys.stderr)
     return status

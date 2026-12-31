@@ -399,11 +399,20 @@ _METADATA_ID_RE = re.compile(r"^!(\d+) = ", re.MULTILINE)
 _DEFINE_RE = re.compile(r"^(define\b[^\n]*?)(\s*\{)$", re.MULTILINE)
 
 
-def annotate_llvm_ir(text: str, verified: dict[str, int], manifest_sha: str) -> str:
+def annotate_llvm_ir(
+    text: str,
+    verified: dict[str, int],
+    manifest_sha: str,
+    silenced: list[str] | None = None,
+) -> str:
     """検証を通った関数に、LLVM IR のメタデータとして印を付ける。
 
     `verified` は マングル名 -> 証明できた検証条件の件数。関数そのものに付けて
     おくと、後段の最適化や別の道具から「この関数は検証済みである」と読める。
+
+    `silenced` は `--ignore-kind` で黙らせた検査の種別。黙らせた分は確かめて
+    いないので、印にも残す。残さないと、後段の道具が「全部確かめてある」と
+    読んでしまう。
     """
     used = [int(m.group(1)) for m in _METADATA_ID_RE.finditer(text)]
     next_id = max(used) + 1 if used else 0
@@ -413,9 +422,10 @@ def annotate_llvm_ir(text: str, verified: dict[str, int], manifest_sha: str) -> 
     for symbol in sorted(verified):
         ident = next_id
         next_id += 1
+        ignored = ("!\"ignored: " + ", ".join(silenced) + "\", ") if silenced else ""
         nodes.append(
             f'!{ident} = !{{!"proof_cpp", !"{symbol}", '
-            f'i64 {verified[symbol]}, !"{manifest_sha}"}}'
+            f'i64 {verified[symbol]}, {ignored}!"{manifest_sha}"}}'
         )
         per_symbol[symbol] = ident
 

@@ -247,6 +247,7 @@ define noundef i32 @_Z3addii(i32 noundef %0, i32 noundef %1) #0 !proof_cpp.verif
 
 絞り込みに使える種別の名前は `./verify --list-kinds` で並ぶ。
 `--ignore-kind signed-overflow` のように、まだ見たくない検査を外せる。
+外したまま LLVM IR を書き出すこともできるが、「黙らせた検査（…）を除いて検証を通った」と断って出し、`!proof_cpp.verified` の印にも外した種別を書く。外した分は確かめていないので、印だけ見た後段の道具が「全部確かめてある」と読まないようにしている。
 
 実行例:
 
