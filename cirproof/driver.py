@@ -1086,6 +1086,20 @@ def verify_file(
         for func, fspec in targets
     ]
 
+    # この翻訳単位にあって、検証の対象にしなかった関数。`--only` で絞った分や、
+    # 契約の無い分がここに入る。成果物が「このファイルを検証した」と読まれない
+    # ように、見ていない範囲も残す。
+    if certificate is not None:
+        looked_at = {func.symbol for func, _ in targets}
+        certificate.not_verified = sorted(
+            demangle(symbol)
+            for symbol, func in module.funcs.items()
+            if func.body
+            and symbol not in looked_at
+            and stdlib.find(symbol) is None
+            and not is_generated(symbol)
+        )
+
     known = read_baseline(baseline) if baseline is not None else None
     report: list[dict] = []
     failures = 0
@@ -2152,6 +2166,14 @@ def run_recheck(directory: Path, timeout_ms: int) -> int:
     print(f"  書き出した道具: {written_by}" + ("" if written_by == now else f"（いまは {now}）"))
     # コンパイルの条件も伝える。`-I` や `-D` が違えば、同じソースでも別の
     # コードがコンパイルされる。
+    # 見ていない関数があれば言う。成果物が「このファイルを検証した」と読まれ
+    # ないようにする。
+    untouched = manifest.get("not_verified_functions") or []
+    if untouched:
+        print(
+            f"  この翻訳単位で検証の対象にしなかった関数: {len(untouched)} 件"
+            + "（" + "、".join(untouched[:5]) + ("、…" if len(untouched) > 5 else "") + "）"
+        )
     recorded_args = manifest.get("extra_args")
     if recorded_args:
         print("  clang へ渡した追加の引数: " + " ".join(recorded_args))

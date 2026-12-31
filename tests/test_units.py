@@ -578,6 +578,22 @@ class StdlibTest(unittest.TestCase):
         )
         self.assertIsNotNone(parsed)
 
+    def test_the_manifest_says_what_it_did_not_look_at(self) -> None:
+        """見ていない関数が、成果物から読めること。
+
+        `--only` で 1 つだけ検証した成果物を「このファイルを検証した」と
+        読まれては困る。対象にしなかった関数も残す。
+        """
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cert = certificate.Certificate(Path(tmp))
+            self.assertEqual(cert.manifest()["not_verified_functions"], [])
+            cert.not_verified = ["gap", "other"]
+            self.assertEqual(
+                cert.manifest()["not_verified_functions"], ["gap", "other"]
+            )
+
     def test_the_manifest_records_how_the_source_was_compiled(self) -> None:
         """どう組み立てたソースを証明したのかが、成果物から読めること。
 

@@ -113,6 +113,9 @@ class Certificate:
         # clang へ渡した追加の引数。`-I` や `-D` が違えば、コンパイルされる
         # コードそのものが違う。同じソースでも別の証明になるので記録する。
         self.extra_args: list[str] = []
+        # この翻訳単位にあって、検証の対象にしなかった関数。成果物が「この
+        # ファイルを検証した」と読まれないように、見ていない範囲も残す。
+        self.not_verified: list[str] = []
         self.axiom_idents = list(axioms or [])
         # 検査を緩めたまま書き出したなら、その内容。黙らせた分は確かめて
         # いないので、監査される側の成果物に残す。残さないと、解き直した人が
@@ -260,6 +263,7 @@ class Certificate:
             "extra_args": self.extra_args,
             "premises": self.axiom_idents,
             "relaxed": self.relaxed,
+            "not_verified_functions": self.not_verified,
             "verified_functions": [
                 {"symbol": symbol, "proved": count}
                 for symbol, count in sorted(self.verified.items())
