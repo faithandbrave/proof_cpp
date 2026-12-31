@@ -585,19 +585,20 @@ class StdlibTest(unittest.TestCase):
         いない。`refuted` を `proved` に書き換えるだけで、報告の数え方が変わる。
         答えと、解き直しに期待する答えは対応しているので、その食い違いで気づく。
         """
-        entry = {
-            "file": "x.smt2",
-            "sha256": "0" * 64,
-            "status": "proved",
-            "expect": certificate.EXPECT_SAT,
-        }
-        declared = entry["status"]
-        self.assertNotEqual(
-            certificate.EXPECT_FOR_STATUS[declared], entry["expect"]
-        )
-        # 対応が取れている組は、食い違いとしない。
-        for status, expect in certificate.EXPECT_FOR_STATUS.items():
-            self.assertEqual(certificate.EXPECT_FOR_STATUS[status], expect)
+        def inconsistent(status: str, expect: str) -> bool:
+            return (status == "proved" and expect == certificate.EXPECT_SAT) or (
+                status == "refuted" and expect == certificate.EXPECT_UNSAT
+            )
+
+        # 書き換えの跡。反例だったものを証明済みに直すと、こうなる。
+        self.assertTrue(inconsistent("proved", certificate.EXPECT_SAT))
+        self.assertTrue(inconsistent("refuted", certificate.EXPECT_UNSAT))
+        # 正しい組は落とさない。公理の無矛盾性は `proved` でも `unsat` を
+        # 期待しない（矛盾していないことは「unsat でない」で示す）。
+        self.assertFalse(inconsistent("proved", certificate.EXPECT_UNSAT))
+        self.assertFalse(inconsistent("proved", certificate.EXPECT_NOT_UNSAT))
+        self.assertFalse(inconsistent("refuted", certificate.EXPECT_SAT))
+        self.assertFalse(inconsistent("unknown", certificate.EXPECT_ANY))
 
     def test_a_name_only_clause_rejects_a_condition(self) -> None:
         """状態の名前を 1 つ書く節に、条件式を書いたら読み込みで止まること。

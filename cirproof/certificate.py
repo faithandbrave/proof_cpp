@@ -288,16 +288,21 @@ def recheck(directory: Path, *, timeout_ms: int = 10000) -> list[RecheckResult]:
         # 問いの中身はハッシュで守られているが、目録の答えは守られていない。
         # `refuted` を `proved` に書き換えるだけで、報告の数え方が変わる。
         declared = entry.get("status")
-        if declared in EXPECT_FOR_STATUS and entry.get(
-            "expect", EXPECT_UNSAT
-        ) != EXPECT_FOR_STATUS[declared]:
+        stored_expect = entry.get("expect", EXPECT_UNSAT)
+        # 公理の無矛盾性のように、`proved` でも `unsat` を期待しない項目が
+        # ある（矛盾していないことは「unsat でない」で示す）。そこまで弾くと
+        # 正しい成果物が落ちるので、辻褄の合わない組だけを見る。
+        inconsistent = (declared == "proved" and stored_expect == EXPECT_SAT) or (
+            declared == "refuted" and stored_expect == EXPECT_UNSAT
+        )
+        if inconsistent:
             results.append(
                 RecheckResult(
                     entry,
                     "tampered",
                     False,
                     f"目録の答え `{declared}` と、解き直しに期待する答え"
-                    f" `{entry.get('expect')}` が対応していない",
+                    f" `{stored_expect}` が辻褄の合わない組である",
                 )
             )
             continue
@@ -316,6 +321,29 @@ def recheck(directory: Path, *, timeout_ms: int = 10000) -> list[RecheckResult]:
             ok = outcome == expect
         detail = "" if ok else f"{expect} を期待したが {outcome} だった"
         results.append(RecheckResult(entry, outcome, ok, detail))
+
+    # 目録が指していない問いが残っていないか。項目を消せば、その問いは解き直され
+    # ないまま「すべて解き直せた」になる。通らない項目を消すのがいちばん簡単な
+    # 改竄なので、置いてあるファイルの側から突き合わせる。
+    referenced = {entry.get("file") for entry in manifest.get("entries", [])}
+    for path in sorted(directory.glob("*.smt2")):
+        if path.name in referenced:
+            continue
+        results.append(
+            RecheckResult(
+                {
+                    "file": path.name,
+                    "ident": "(目録に無い)",
+                    "owner": path.name,
+                    "symbol": "",
+                    "message": "",
+                    "status": "orphan",
+                },
+                "orphan",
+                False,
+                "この問いを指す項目が目録に無い（項目が消されている）",
+            )
+        )
     return results
 
 
