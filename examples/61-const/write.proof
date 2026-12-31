@@ -1,0 +1,25 @@
+-- 読むだけなら通る。添字の範囲は呼び出し側の責任である。
+-- Reading goes through; the index being in range is the caller's duty.
+fn read_table (i : int) -> int {
+    requires { 0 ≤ i × i < 4 }
+    ensures  { 1 ≤ result × result ≤ 4 }
+    throws   { false }
+}
+
+-- どちらも反例が出る。
+-- Both are refuted.
+fn write_global () {
+    throws { false }
+}
+
+fn write_local () -> int {
+    throws { false }
+}
+
+-- const のまま使うほうは通る。
+-- Left const, it goes through.
+fn keep_const (n : int) -> int {
+    requires { -1000 ≤ n × n ≤ 1000 }
+    ensures  { result ≡ n * 2 + 1 }
+    throws   { false }
+}

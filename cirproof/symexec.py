@@ -208,6 +208,9 @@ class Cell:
     # リテラルがこれにあたる。const_cast で外しても、書き込めば未定義動作
     # （[dcl.type.cv]/4）。
     read_only: bool = False
+    # 局所の `const`。CIR の alloca に `const` が付く。宣言の直後に 1 回だけ
+    # 初期化され、それ以降の書き込みは未定義動作である（[dcl.type.cv]/4）。
+    const_local: bool = False
     # 共用体のメンバなら、(共用体の記憶域, メンバの番号, メンバの名前)。
     # 活性でないメンバの読み出しを見つけるために使う。
     union_member: tuple[int, int, str] | None = None
@@ -665,6 +668,8 @@ class Verifier:
         self.entry_ssa: dict[str, str] = {}
         # 値渡しのクラス引数。SSA 名 -> 解決したクラスの型表記。
         self._record_params: dict[str, str] = {}
+        # 局所の `const` で、初期化の書き込みをもう受け取ったもの。
+        self._const_initialised: set[int] = set()
         # 仕様で `int&` のように宣言された引数の名前。式のなかでは対象の値として
         # 読む。クラスの参照（`const vector&` など）は場所のままにしておく。
         # `size v` のように場所を取る関数へ渡すからである。
@@ -1503,6 +1508,21 @@ class Verifier:
             )
         if not place.is_null and place.cell in self.cells:
             cell = self.cells[place.cell]
+            if writing and cell.const_local:
+                # 宣言の直後の 1 回は初期化なので通す。CIR では alloca の
+                # すぐ後ろに初期化の store が来るので、この数え方で足りる。
+                if place.cell not in self._const_initialised:
+                    self._const_initialised.add(place.cell)
+                else:
+                    self.require(
+                        state,
+                        z3.BoolVal(False),
+                        "const-write",
+                        f"`{cell.name}` は const として宣言された局所オブジェクト"
+                        "である（const_cast で修飾を外しても、書き込めば未定義動作）",
+                        op.header.strip(),
+                    )
+                    return False
             if writing and cell.read_only:
                 self.require(
                     state,
@@ -2679,6 +2699,9 @@ class Verifier:
         # `init` が付いていれば、この後すぐ初期化されることが保証されている。
         initialized = bool(__import__("re").search(r"\binit\b", op.header))
         self.alloc_state_cell(state, cell, initialized=initialized)
+        # 局所の `const`。初期化の 1 回だけを通し、以後の書き込みを捕まえる。
+        if re.search(r"\bconst\b", op.header):
+            self.cells[cell].const_local = True
 
         state.names[name] = cell
         state.vals[op.results[0]] = Value(PtrType(pointee), Place(cell, _zero_offset()))
