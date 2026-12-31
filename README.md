@@ -133,7 +133,7 @@ target_link_libraries(geometry PUBLIC proof_cpp::contract)
 ./verify examples/01-integer/midpoint.cpp              # picks up the .proof file of the same name
 ./verify examples/01-integer/add.cpp --env             # also print the assumed environment
 ./verify examples/01-integer/shift.cpp --std c++20     # choose the language version
-./verify examples/01-integer/undefined_behavior.cpp --all   # also check functions without contracts for UB
+./verify examples/01-integer/undefined_behavior.cpp --all   # also check functions without contracts for UB (the standard library's own internals are left out)
 ./verify foo.cpp -X=-Iinclude               # pass an argument to the compiler (for proof_assert)
 ./verify foo.cpp --only f --only g          # restrict to certain functions
 ./verify foo.cpp --unroll 16                # unroll a loop instead of giving an invariant

@@ -1286,14 +1286,13 @@ def is_generated(symbol: str) -> bool:
     内部実装がこれにあたる。後者は実体化されて CIR に現れることがあるが、利用側の
     コードを検証するうえでは契約として扱うほうが筋が良い。
     """
-    return (
-        symbol.startswith("__cxx_global_var_init")
-        or symbol.startswith("_GLOBAL__sub_I")
-        or symbol.startswith("__cxa_")
-        or symbol.startswith("_ZNSt")
-        or symbol.startswith("_ZSt")
-        or symbol.startswith("_ZNKSt")
-    )
+    if symbol.startswith(("__cxx_global_var_init", "_GLOBAL__sub_I", "__cxa_")):
+        return True
+    # 標準ライブラリの関数。`_ZZ…` は、その中で定義されたラムダなどの局所的な
+    # 実体で、`std::vector::emplace_back` の内部がこの形で現れる。名前の先頭だけ
+    # を見ていると取りこぼす。
+    body = symbol.lstrip("_Z")
+    return body.startswith(("NSt", "St", "NKSt", "ZNSt", "ZNKSt", "ZZNSt", "ZZNKSt"))
 
 
 # 本体から読み取れる効果と、それを書き表す条項の形。

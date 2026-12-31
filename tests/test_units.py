@@ -1481,6 +1481,34 @@ class ObserverContractTest(unittest.TestCase):
         self.assertIsNotNone(spec)
         self.assertEqual([c.source for c in spec.of_kind("resizes")], ["arg1"])
 
+    def test_library_internal_lambdas_are_not_verified(self) -> None:
+        """標準ライブラリの中で定義されたラムダを、検証の対象にしないこと。
+
+        `std::vector::emplace_back` の内部はラムダとして現れ、名前は
+        `_ZZNSt3__1…` の形になる。先頭が `_ZNSt` かどうかだけを見ていると
+        取りこぼし、`--all` を自分のコードに使ったときに、ライブラリの内部が
+        落ちたという報告が混ざる。
+        """
+        from cirproof.driver import is_generated
+
+        internal = (
+            "_ZZNSt3__16vectorIiNS_9allocatorIiEEE12emplace_backB11n240000qe23"
+            "IJRKiEEERiDpOT_ENUlRS3_S6_E0_clB11n240000qe23ESB_S6_",
+            "_ZZZNSt3__16vectorIiNS_9allocatorIiEEE12emplace_backB11n240000qe23"
+            "IJRKiEEERiDpOT_ENUlRS3_S6_E0_clB11n240000qe23ESB_S6_ENKUlvE1_cl"
+            "B11n240000qe23Ev",
+            "_ZNSt3__16vectorIiNS_9allocatorIiEEE9push_backB11n240000qe23ERKi",
+        )
+        for symbol in internal:
+            self.assertTrue(is_generated(symbol), symbol)
+        # 利用者のコードは対象のまま。
+        for symbol in (
+            "_Z10use_vectorRNSt3__16vectorIiNS_9allocatorIiEEEEi",
+            "_ZZ4mainENKUlvE_clEv",
+            "_Z3addii",
+        ):
+            self.assertFalse(is_generated(symbol), symbol)
+
     def test_a_ref_qualified_member_is_matched(self) -> None:
         """const かつ参照修飾されたメンバ関数にも、契約が当たること。
 

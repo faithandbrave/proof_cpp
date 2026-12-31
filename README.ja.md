@@ -149,7 +149,7 @@ target_link_libraries(geometry PUBLIC proof_cpp::contract)
 ./verify examples/01-integer/midpoint.cpp              # 同名の .proof を自動で読む
 ./verify examples/01-integer/add.cpp --env             # 前提にしている環境も表示する
 ./verify examples/01-integer/shift.cpp --std c++20     # 言語バージョンを変える
-./verify examples/01-integer/undefined_behavior.cpp --all   # 契約が無い関数も UB 検査する
+./verify examples/01-integer/undefined_behavior.cpp --all   # 契約が無い関数も UB 検査する（標準ライブラリの中身は対象外）
 ./verify foo.cpp --emit-llvm foo.ll         # 証明が通ったときだけ LLVM IR を出す
 ./verify foo.cpp --instantiate 'Ring<int, 4>'  # テンプレートを実体化してから検証する
 ./verify foo.cpp --emit-proof proof/        # 証明の成果物（SMT-LIB2）を書き出す
