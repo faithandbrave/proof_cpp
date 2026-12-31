@@ -174,6 +174,17 @@ LANGUAGE_AXIOMS: tuple[Axiom, ...] = (
         ("float-cast",),
     ),
     Axiom(
+        "enum-range",
+        "[expr.static.cast]/10",
+        "下敷きの型を指定しない列挙の、値の範囲（[dcl.enum]/8）の外にある値を"
+        "その列挙へ変換すると、動作は未定義である。範囲は列挙子をすべて表せる"
+        "最小のビットフィールドのものになる。",
+        "Converting to an unscoped enumeration with no fixed underlying type a"
+        " value outside its range ([dcl.enum]/8) has undefined behaviour. The"
+        " range is that of the smallest bit-field able to hold all enumerators.",
+        ("enum-range",),
+    ),
+    Axiom(
         "data-race",
         "[intro.races]/21",
         "2 つのアクセスが競合し、どちらも原子的でなく、どちらかが書き込みで、"

@@ -1,0 +1,17 @@
+-- 範囲の外を入れている。反例が出る。
+-- A value outside the range goes in. A counterexample is expected.
+fn unchecked (i : int) -> Small {
+    throws { false }
+}
+
+fn checked (i : int) -> Small {
+    throws { false }
+}
+
+fn within_seven (i : int) -> Wider {
+    throws { false }
+}
+
+fn as_number (c : Small) -> int {
+    throws { false }
+}

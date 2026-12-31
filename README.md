@@ -195,7 +195,7 @@ Rechecking the proof artifact: proof
 
 This path touches neither ClangIR nor the symbolic execution. A file whose contents no longer match the hash in the manifest is reported as a disagreement, so a rewritten query cannot pass, and the hash of the source is kept as well, so a proof written before an edit cannot pass as a proof of the code after it. Refuted conditions are written out too, recorded as expecting `sat` -- a counterexample exists -- so that a counterexample quietly disappearing is also reported as a disagreement.
 
-Writing out and re-solving all 84 translation units of the examples across the 49 categories re-solved every one of the 41 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run.
+Writing out and re-solving all 85 translation units of the examples across the 50 categories re-solved every one of the 41 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run.
 
 Passing `--emit-proof` together with `--emit-llvm` marks the functions in the LLVM IR that was written out.
 
@@ -1807,6 +1807,12 @@ The examples are split into one directory per category. Their comments are writt
 |---|---|---|
 | [`jump.cpp`](examples/43-goto/jump.cpp) | `goto` and labels | A loop written with a backward `goto` is proved from the invariant and the measure put on its label. The cleanup idiom is shown free of leaks and double releases with no contract at all; the version that mistakes its target and the one that jumps over an assignment are each refuted |
 
+### 51-enum
+
+| Example | What it covers | What happens |
+|---|---|---|
+| [`range.cpp`](examples/51-enum/range.cpp) | The range of values of an enumeration | Putting a value outside the range into an unscoped enum with no fixed underlying type is refuted; checking the range first is proved. The range is not in ClangIR, so it is taken from the abstract syntax tree |
+
 ### 50-range
 
 | Example | What it covers | What happens |
@@ -1943,10 +1949,6 @@ Not impossible in principle, but outside this design, which symbolically execute
 - Priority inversion, which needs a model of the scheduler and of priorities
 - A template itself, as opposed to an instantiation of it. ClangIR holds only instantiations, so only instantiations can be proved; parameter types written `auto` let one contract attach to all of them (see [A contract on a template](#a-contract-on-a-template))
 
-### What the input does not carry
-
-- Putting a value outside its range into an unscoped enum with no fixed underlying type ([expr.static.cast]/10). ClangIR has already lowered the enum to its underlying type, so the enumerators are gone and the range cannot be checked. Going the other way, out of the enum, is not undefined and does verify
-
 ### What is merely unimplemented
 
 - `contract_assert` (Clang does not implement P2900 yet, so it never reaches ClangIR; the same thing is written with `proof_assert` in the body)
@@ -2008,7 +2010,14 @@ The largest single difference from Lean is whether the logic is a dependent type
 
 - **Impossible in principle** (undecidability around termination, liveness, whether the specification says what was meant). Changing method does not remove these
 - **Needs a different model** (memory ordering, thread interleaving, priority inversion, a template as opposed to an instantiation). Outside this design, but a different design reaches them
+- **Not in ClangIR** (the range of values of an unscoped enum with no fixed underlying type). Looking only at ClangIR cannot tell, but the same compiler yields it by another route
 - **Merely unimplemented** (`contract_assert` is all that is left; it goes in once Clang implements P2900)
+
+The third kind follows from this design taking ClangIR as its input. An unscoped enum with no fixed underlying type has a range of values fixed by its enumerators, and putting a value outside it in is undefined ([expr.static.cast]/10). In ClangIR the enum has already been lowered to that underlying type, and `static_cast<Small>(i)` appears as nothing more than `cir.cast integral %2 : !s32i -> !u32i`. Not even the enum's name occurs anywhere in the CIR, so the range check cannot be written there.
+
+That turned out not to mean "no amount of work on the verifier recovers it". Running the same compiler again under `-fsyntax-only -Xclang -ast-dump=json` yields both the enumerators' values and the position of each conversion, and matching those against the position a ClangIR operation carries fixes which conversion has to fall in which range. That is implemented as [`cirproof/astinfo.py`](cirproof/astinfo.py) ([the range of values of an enumeration](examples/51-enum/)). Where a position is not matched no check is added, so a miss falls on the side of staying quiet, as before.
+
+So what belongs in this kind is decided by whether stepping outside ClangIR recovers it. If it does, the gap is one of implementation; if it does not, it is a real limit. Nothing is left here at present.
 
 The limit of expressive power belongs to the second group. Widening what can be quantified over means leaving this decidable fragment, and at that moment the work moves to the side where a person writes the proof. How far the automatic side can be pushed is the question this design asks.
 

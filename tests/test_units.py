@@ -19,7 +19,7 @@ from urllib.parse import unquote
 
 import z3
 
-from cirproof import certificate, dependent, stdlib, symexec
+from cirproof import astinfo, certificate, dependent, stdlib, symexec
 from cirproof.cirtypes import ArrayType, BoolType, IntType, PtrType, parse_type
 from cirproof.driver import _unknown_hint, format_model
 from cirproof.parse import (
@@ -1207,6 +1207,45 @@ class KeyMembershipTest(unittest.TestCase):
             set(),
             f"代入で移していない旗がある: {sorted(missing)}",
         )
+
+    def test_the_range_of_an_enumeration_follows_the_enumerators(self) -> None:
+        """列挙の値の範囲が、[dcl.enum]/8 のとおりに出ること。
+
+        すべての列挙子を表せる最小のビットフィールドの範囲になる。負の値がある
+        ときは下側も広がる。
+        """
+        for values, expected in (
+            ([0, 1, 2], (0, 3)),
+            ([0, 1, 2, 3], (0, 3)),
+            ([0, 1, 2, 3, 4], (0, 7)),
+            ([0], (0, 1)),
+            ([5], (0, 7)),
+            ([-1, 0, 1], (-2, 1)),
+            ([-8, 7], (-8, 7)),
+        ):
+            self.assertEqual(astinfo.enum_range(values), expected, values)
+
+    def test_a_cast_is_matched_by_the_position_it_spans(self) -> None:
+        """ClangIR が付ける位置が、変換式の範囲に入っていれば当たること。
+
+        ClangIR の位置は被演算子を指していることがあるので、桁の一致ではなく
+        範囲の包含で見る。
+        """
+        cast = astinfo.EnumCast(
+            file="/tmp/a.cpp",
+            line=7,
+            col_begin=12,
+            col_end=32,
+            enum_name="Small",
+            lo=0,
+            hi=3,
+        )
+        self.assertTrue(cast.covers(("/tmp/a.cpp", 7, 31)))
+        self.assertTrue(cast.covers(("/other/dir/a.cpp", 7, 12)))
+        self.assertFalse(cast.covers(("/tmp/a.cpp", 7, 11)))
+        self.assertFalse(cast.covers(("/tmp/a.cpp", 8, 20)))
+        self.assertFalse(cast.covers(("/tmp/b.cpp", 7, 20)))
+        self.assertFalse(cast.covers(None))
 
     def test_a_search_leaves_it_unknown_whether_it_found_anything(self) -> None:
         """探す側のアルゴリズムが、終端かどうかを未知にすること。

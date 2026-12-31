@@ -23,9 +23,9 @@ from pathlib import Path
 
 import z3
 
+from . import astinfo, dependent, stdlib
 from . import axioms as axioms_mod
 from . import certificate as cert_mod
-from . import dependent, stdlib
 from . import spec as spec_mod
 from .cirtypes import BoolType, FloatType, IntType, parse_type
 from .parse import (
@@ -678,6 +678,7 @@ KIND_LABEL = {
     "mixed-range": "未定義動作: 範囲にならないイテレータの対",
     "throws": "例外: 投げないと宣言した関数から例外が出ていく",
     "float-cast": "未定義動作: 浮動小数点から整数への変換が範囲外",
+    "enum-range": "未定義動作: 列挙の値の範囲の外",
     "nan": "浮動小数点: 結果が NaN になる",
     "fp-overflow": "浮動小数点: 結果が無限大になる",
     "use-after-free": "未定義動作: 解放済みの記憶域へのアクセス",
@@ -726,6 +727,14 @@ def verify_file(
         print()
     else:
         cir_text = emit_cir(source, std, clang, extra_args)
+
+    # ClangIR に残らない情報を、抽象構文木からもう一度拾う。いまのところは
+    # 下敷きの型を指定しない列挙の、値の範囲だけである。拾えなければ検査が
+    # 増えないだけで、いままでと同じになる。
+    enum_casts = astinfo.collect_enum_casts(
+        source, clang, [f"-std={std}", *(extra_args or [])]
+    )
+
     if show_cir:
         print(cir_text)
 
@@ -1139,6 +1148,7 @@ def verify_file(
             axioms=for_this,
             check_nan=check_nan,
             show_cir=show_cir,
+            enum_casts=enum_casts,
             ignore_kinds=ignore_kinds,
             baseline=known,
             fail_on=fail_on,
@@ -1787,6 +1797,7 @@ def verify_function(
     axioms: list[tuple[str, object]] | None = None,
     check_nan: bool = False,
     show_cir: bool = False,
+    enum_casts: list[astinfo.EnumCast] | None = None,
     ignore_kinds: frozenset[str] = frozenset(),
     baseline: set[tuple[str, str, str]] | None = None,
     fail_on: str = "any",
@@ -1816,6 +1827,7 @@ def verify_function(
         axioms=axioms,
         check_nan=check_nan,
         timeout_ms=timeout_ms,
+        enum_casts=enum_casts,
     )
     try:
         result = verifier.run_function(func, fspec)

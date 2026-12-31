@@ -16,8 +16,8 @@ from dataclasses import dataclass, field, replace
 
 import z3
 
+from . import astinfo, stdlib
 from . import spec as spec_mod
-from . import stdlib
 from .cirtypes import (
     ArrayType,
     BoolType,
@@ -473,6 +473,7 @@ class Verifier:
         axioms: list[tuple[str, object]] | None = None,
         check_nan: bool = False,
         timeout_ms: int = 10000,
+        enum_casts: list[astinfo.EnumCast] | None = None,
     ):
         self.module = module
         self.env = env
@@ -481,6 +482,9 @@ class Verifier:
         # 同じ型を指すポインタ引数を、何個まで別名の組み合わせとして
         # 調べるか。増やすほど分け方が急に増える。
         self.alias_limit = alias_limit
+        # 列挙への変換と、その場所で収まっているべき範囲。ClangIR には残らない
+        # ので、抽象構文木から拾ったものを受け取る。
+        self.enum_casts = enum_casts or []
         # 浮動小数点の結果が NaN や無限大にならないことも確かめるか。
         self._check_nan = check_nan
         self.timeout_ms = timeout_ms
@@ -3754,6 +3758,38 @@ class Verifier:
         state.vals[op.results[0]] = Value(BoolType(), table[kind])
         return None
 
+    def _check_enum_range(self, op: Op, state: State, value: Value, src_ty: IntType):
+        """列挙の値の範囲に収まっているかを確かめる（[expr.static.cast]/10）。
+
+        下敷きの型を指定しない列挙は、列挙子から決まる範囲の外を入れると動作が
+        未定義になる。その範囲は ClangIR に残っていないので、抽象構文木から拾って
+        位置で突き合わせる（`cirproof/astinfo.py`）。拾えていない場所では、検査が
+        増えないだけでいままでと同じになる。
+        """
+        for cast in self.enum_casts:
+            if not cast.covers(op.loc):
+                continue
+            width = src_ty.width
+            lo = z3.BitVecVal(cast.lo, width)
+            hi = z3.BitVecVal(cast.hi, width)
+            x = value.expr
+            if not z3.is_bv(x):
+                return
+            in_range = (
+                z3.And(lo <= x, x <= hi)
+                if src_ty.signed
+                else z3.And(z3.ULE(lo, x), z3.ULE(x, hi))
+            )
+            self.require(
+                state,
+                in_range,
+                "enum-range",
+                f"列挙 {cast.enum_name} の範囲 {cast.lo}..{cast.hi} の外の値を"
+                f"入れている",
+                op.header.strip(),
+            )
+            return
+
     def op_cir_cast(self, op: Op, state: State):
 
         m = re.search(
@@ -3791,6 +3827,7 @@ class Verifier:
                 x = z3.SignExt(dst_ty.width - src_ty.width, x) if src_ty.signed else z3.ZeroExt(dst_ty.width - src_ty.width, x)
             elif dst_ty.width < src_ty.width:
                 x = z3.Extract(dst_ty.width - 1, 0, x)
+            self._check_enum_range(op, state, value, src_ty)
             state.vals[op.results[0]] = Value(dst_ty, x)
             return None
 
