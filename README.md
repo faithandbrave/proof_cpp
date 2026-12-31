@@ -692,7 +692,7 @@ fn chosen (x : int, pick : bool) -> int {
 
 Where the choice is made the paths are split, because holding the target as a symbol would make neither contract usable.
 
-A pointer to member function appears, under the Itanium ABI, as the pair {address of the function, adjustment of `this`}. The verifier gives each function an even address and follows the pair as a constant. On AArch64 the low bit of the adjustment says whether the member is virtual, so a set bit means a pointer to a virtual member function, which is not supported: that walks the virtual table from `this` as raw bytes.
+A pointer to member function appears, under the Itanium ABI, as the pair {address of the function, adjustment of `this`}. The verifier gives each function an even address and follows the pair as a constant. On AArch64 the low bit of the adjustment says whether the member is virtual. Where that bit is set, the other half holds not the address of the function but a position inside the virtual table: the call reads the vptr from `this` and adds that position to reach the target, so a pointer read from the start of an object is taken as the vptr and the target is read from the table of the static type. From there it is treated exactly as an ordinary [virtual call](#virtual-calls-and-inheriting-the-bases-contract) -- summarised by the contract *written* on the base, with the body never used.
 
 When the target cannot be followed — a function pointer taken as a parameter, say — it is treated as a call to a function with no contract: what was known about the storage reachable from here is dropped, and a note says so. Calling a null function pointer is caught as undefined behaviour.
 
@@ -1896,7 +1896,6 @@ Not impossible in principle, but outside this design, which symbolically execute
 
 ### What is merely unimplemented
 
-- A pointer to member function that points at a virtual function (it walks the virtual table from `this` as raw bytes)
 - What a callee did before it threw (the effects of that call are taken not to have happened when the catch is entered; the destructors of local objects are run, as unwinding would)
 - Whether a destructor that does not declare `frees(owned)` released what it held (the body is checked for undefined behaviour; what it held is not settled without the declaration)
 - `contract_assert` (Clang does not implement P2900 yet, so it never reaches ClangIR; the same thing is written with `proof_assert` in the body)
