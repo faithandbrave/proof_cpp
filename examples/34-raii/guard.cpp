@@ -88,3 +88,29 @@ int with_double(const char* path)
     DoubleGuard guard(f);
     return 0;
 }
+
+// 構築子で握ると宣言しているのに、どこも手放すと宣言していない。このクラスの
+// オブジェクトが死ぬたびに資源が残るので、注意として出る。`release()` のように
+// 別のメンバ関数へ所有権を渡す設計もあるので、クラスのどのメンバ関数も手放すと
+// 宣言していないときだけ言う。
+// Declared as taking the resource in the constructor, with nothing declared to
+// release it. An object of this class leaves the resource behind every time it
+// dies, so a note is raised. Handing ownership to another member -- a
+// `release()` -- is a design too, so this is only said where no member of the
+// class declares a release at all.
+struct ForgottenGuard {
+    std::FILE* f;
+
+    explicit ForgottenGuard(std::FILE* handle) pre(arg1 != nullptr) owns(arg1) : f(handle) {}
+    ~ForgottenGuard() {}
+};
+
+int with_forgotten(const char* path)
+{
+    std::FILE* f = std::fopen(path, "r");
+    if (f == nullptr) {
+        return -1;
+    }
+    ForgottenGuard guard(f);
+    return 0;
+}

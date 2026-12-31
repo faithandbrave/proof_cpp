@@ -662,6 +662,13 @@ A destructor that forgets to release comes out as a leak, and one that releases 
          `*arg0.f` is released without having been acquired (possible double release)
 ```
 
+Writing `owns` is itself the declaration that this object holds a resource, so where nothing is declared to release it, an object of that class leaves the resource behind every time it dies. Where no member of the class declares a release at all, that is raised as a note (handing ownership to another member -- a `release()` -- is a design too, so a single one is enough to keep quiet).
+
+```
+  [note] `ForgottenGuard::ForgottenGuard` declares `owns`, and no member of
+         `ForgottenGuard` declares a release
+```
+
 Which member is the resource is not written in the declaration, so the assumption is made only where there is exactly one pointer member: with two or more it would amount to demanding the release of something never held. What kind of acquisition it was — `new`, `malloc` or `fopen` — is not known from the declaration either, so a mismatch between acquisition and release is not asked here. That is established at the caller, against the place it was acquired.
 
 ## Pointers to functions and to member functions
@@ -1748,7 +1755,7 @@ The examples are split into one directory per category. Their comments are writt
 
 | Example | Subject | Result |
 |---------|---------|--------|
-| [`guard.cpp`](examples/34-raii/guard.cpp) | A guard holding a file | `owns` and `frees(owned)` prove it is released on every path; closing by hand leaks on the early return. The bodies of the destructors are verified too: the one that forgets leaks, and the one that releases twice is a double release |
+| [`guard.cpp`](examples/34-raii/guard.cpp) | A guard holding a file | `owns` and `frees(owned)` prove it is released on every path; closing by hand leaks on the early return. The bodies of the destructors are verified too: the one that forgets leaks, and the one that releases twice is a double release. A class with no release declared anywhere is raised as a note |
 
 ### 37-ghost
 
@@ -1896,7 +1903,6 @@ Not impossible in principle, but outside this design, which symbolically execute
 
 ### What is merely unimplemented
 
-- Whether a destructor that does not declare `frees(owned)` released what it held (the body is checked for undefined behaviour; what it held is not settled without the declaration)
 - `contract_assert` (Clang does not implement P2900 yet, so it never reaches ClangIR; the same thing is written with `proof_assert` in the body)
 - Aliasing combinations among many pointer parameters of the same pointee type (six by default; `--alias-limit` raises it, at a steeply growing number of partitions)
 
@@ -1955,7 +1961,7 @@ The largest single difference from Lean is whether the logic is a dependent type
 
 - **Impossible in principle** (undecidability around termination, liveness, whether the specification says what was meant). Changing method does not remove these
 - **Needs a different model** (memory ordering, thread interleaving, priority inversion, a template as opposed to an instantiation). Outside this design, but a different design reaches them
-- **Merely unimplemented** (`contract_assert`, what a destructor without `frees(owned)` held). Work puts them in
+- **Merely unimplemented** (`contract_assert`, which goes in once Clang implements P2900). Work puts them in
 
 The limit of expressive power belongs to the second group. Widening what can be quantified over means leaving this decidable fragment, and at that moment the work moves to the side where a person writes the proof. How far the automatic side can be pushed is the question this design asks.
 

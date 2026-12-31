@@ -955,6 +955,12 @@ def verify_file(
             )
         print()
 
+    forgotten = _owned_without_release(module, specs_by_symbol)
+    for note in forgotten:
+        print(f"  [注意] {note}")
+    if forgotten:
+        print()
+
     # 本体を持たない関数（外部宣言）の契約も、呼び出し側の検証に使えるようにする。
     for fspec in file_specs:
         try:
@@ -1593,6 +1599,61 @@ def find_lock_cycle(edges: set[tuple[str, str]]) -> list[str] | None:
             if found is not None:
                 return found
     return None
+
+
+def _record_of(func: Func) -> str | None:
+    """その特殊メンバ関数が、どのクラスのものか。"""
+    if not func.params:
+        return None
+    text = func.params[0][1]
+    m = re.search(r'(?:struct|record)<(?:class|struct|union)?\s*"([^"]+)"', text)
+    if m is not None:
+        return m.group(1)
+    m = re.search(r"!rec_([\w.$]+)", text)
+    return m.group(1) if m is not None else None
+
+
+def _owned_without_release(
+    module: Module, specs: dict[str, spec_mod.FunctionSpec]
+) -> list[str]:
+    """構築子が握ると宣言しているのに、どこも手放さないクラスを挙げる。
+
+    `owns` と書いた時点で「このオブジェクトが資源を持つ」という宣言になる。
+    デストラクタが `frees(owned)` と書いていなければ、そのオブジェクトが死ぬ
+    たびに資源が残る。ただし、`release()` のように別のメンバ関数へ所有権を
+    渡す設計もあるので、クラスのどのメンバ関数も手放すと宣言していないときに
+    限って報告する。
+    """
+    owning: dict[str, str] = {}
+    releasing: set[str] = set()
+    destructors: dict[str, str] = {}
+    for symbol, func in module.funcs.items():
+        record = _record_of(func)
+        if record is None:
+            continue
+        if func.special == "dtor":
+            destructors[record] = symbol
+        spec = specs.get(symbol)
+        if spec is None:
+            continue
+        if func.special.endswith("ctor") and spec.of_kind("owns"):
+            owning.setdefault(record, symbol)
+        if spec.of_kind("frees") or spec.of_kind("releases"):
+            releasing.add(record)
+
+    out: list[str] = []
+    for record, ctor in sorted(owning.items()):
+        if record in releasing:
+            continue
+        if record not in destructors:
+            # デストラクタがこの翻訳単位に無い。別の翻訳単位にあるかもしれない。
+            continue
+        out.append(
+            f"`{demangle(ctor)}` は `owns` と宣言しているが、`{record}` の"
+            "どのメンバ関数も手放すと宣言していない。デストラクタに "
+            "`frees(owned)` を書けば、どの経路でも手放すことを確かめられる"
+        )
+    return out
 
 
 def _axioms_for(
