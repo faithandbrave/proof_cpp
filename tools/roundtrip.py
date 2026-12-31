@@ -29,18 +29,25 @@ sys.path.insert(0, str(ROOT / "tests"))
 from test_examples import CASES, EXAMPLES  # noqa: E402
 
 
-def options_for(name: str) -> tuple[str, list[str]]:
-    """その例を通すのに要る言語バージョンと追加引数。"""
+def options_for(name: str) -> tuple[str, list[str], bool]:
+    """その例を通すのに要る言語バージョンと追加引数。
+
+    `--check-nan` も拾う。これを渡さないと `nan` と `fp-overflow` の 2 種別が
+    どの例からも出ず、掃き出しの数え方がその分だけ少なくなる。
+    """
     std = "c++23"
     extra: list[str] = []
+    check_nan = False
     for case_name, case_std, options, _code, _text in CASES:
         if case_name != name:
             continue
         std = case_std
-        extra = [str(arg) for arg in (options.get("extra_args") or [])]
-        if extra:
+        check_nan = check_nan or bool(options.get("check_nan"))
+        found = [str(arg) for arg in (options.get("extra_args") or [])]
+        if found:
+            extra = found
             break
-    return std, extra
+    return std, extra, check_nan
 
 
 def main() -> int:
@@ -56,10 +63,13 @@ def main() -> int:
 
     for source in sources:
         name = str(source.relative_to(EXAMPLES))
-        std, extra = options_for(name)
+        std, extra, check_nan = options_for(name)
         out = workdir / name.replace("/", "_")
         base = [verify, str(source), "--all", "--std", std]
+        # `-X=` は clang へ渡す引数。検証器自身の旗はそのまま並べる。
         base += [f"-X={arg}" for arg in extra]
+        if check_nan:
+            base.append("--check-nan")
         emitted = subprocess.run(
             [*base, "--emit-proof", str(out)], capture_output=True, text=True
         )
