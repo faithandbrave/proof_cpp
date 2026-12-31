@@ -1,0 +1,9 @@
+-- ライブラリの契約は書かない。`value()` が投げる条件も `error()` の事前条件も、
+-- 証明器が標準ライブラリとして知っている。
+-- No contract is written for the library: when `value()` throws and what
+-- `error()` requires are both known to the verifier as standard library.
+fn wrong_error (e : const expected&) -> int {
+}
+
+fn right_error (e : const expected&) -> int {
+}

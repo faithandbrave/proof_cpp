@@ -1111,9 +1111,10 @@ Standard library functions carry no annotations. Their bodies are not part of wh
 | `operator new` / `operator delete` | Acquire and release |
 | `std::weak_ptr::lock` | Returns an empty shared_ptr if the object is gone; using it unchecked is reported |
 | `std::unique_ptr` | Takes the pointer it is given, releases it on destruction |
-| `std::optional` / `std::expected` | Whether a value is held; `operator*` requires that it is |
+| `std::optional` / `std::expected` | Whether a value is held; `operator*` requires that it is. `expected::error` requires that one is *not* held -- unlike `value()`, which throws |
 | `std::variant` | The index of the active alternative. `holds_alternative` returns whether the index equals one, and `get` throws `std::bad_variant_access` when it differs; checking before taking is proved not to throw |
 | `std::vector` / `array` / `span` / `string` | The element count; `operator[]` requires the subscript in range, and `front` / `back` / `pop_back` require a non-empty sequence |
+| `resize` | Sets the element count as given; a subscript after it is proved in range from that count |
 | `substr` / `subspan` / `first` / `last` | Taking a part of a sequence. `substr` throws `std::out_of_range` once pos passes size(), while slicing a `span` does not throw and is undefined behaviour instead. What comes back is another view onto the same contents, so, unlike a reference taken out of the sequence, it is not invalidated when the original changes |
 | `std::thread` | Acquired on construction, released by `join` / `detach`; destroying it without either calls `std::terminate` |
 | `fopen` / `fclose` | Whether an opened file was closed; `fopen` returns null on failure |
@@ -1603,6 +1604,7 @@ The examples are split into one directory per category. Their comments are writt
 |---------|---------|--------|
 | [`optional.cpp`](examples/09-optional/optional.cpp) | Whether a value is held | Detects a missing check, and a check the wrong way round |
 | [`construct.cpp`](examples/09-optional/construct.cpp) / [`construct.proof`](examples/09-optional/construct.proof) | Operations that change the state | Follows construction from a value, assignment and `reset` |
+| [`expected.cpp`](examples/09-optional/expected.cpp) / [`expected.proof`](examples/09-optional/expected.proof) | Observing a `std::expected` | Calling `error()` on the branch that holds a value breaks the precondition; checking first is proved |
 
 ### 10-container
 

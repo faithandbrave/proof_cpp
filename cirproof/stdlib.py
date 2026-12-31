@@ -359,6 +359,21 @@ ENTRIES: list[StdEntry] = [
         "",
         "release() は所有を手放すだけで解放しないため、まだ扱えない",
     ),
+    # reset は、いま持っているものを解放してから入れ替える
+    # （[unique.ptr.single.modifiers]）。そのあと空かどうかは渡したものが null か
+    # どうかで決まる。libc++ は引数なしの形も既定実引数でポインタを渡すので、
+    # マングル名では見分けられない。旗を立てても下ろしても片方が間違いになるので、
+    # ここは推測せずに打ち切る。
+    _entry(
+        rf"^_ZN{_NS}\d*unique_ptrI(?!.*__(?:tree|hash|bucket|shared)_).*E5reset{_TAG}E",
+        "std::unique_ptr::reset",
+        [],
+        "",
+        "",
+        "",
+        "reset() のあとに値を持つかどうかは、渡したポインタが null かどうかで"
+        "決まる。マングル名では引数の有無も見分けられないため、まだ扱えない",
+    ),
     # make_unique / make_shared は、必ず値を持つスマートポインタを返す。戻り値は
     # 隠れた第1引数（sret）に構築されるので、そこに旗を立てる。これがないと、
     # 作った直後の参照外しが必ず事前条件違反になる。
@@ -723,6 +738,14 @@ ENTRIES: list[StdEntry] = [
         [("throws", "¬ engaged this")],
         "値を持たないときは std::bad_optional_access を投げる",
     ),
+    # expected::error は、エラーを持っていないときに呼ぶと未定義動作である
+    # （[expected.object.obs]/12）。value() が投げるのとは扱いが違う。
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*expectedI.*E5error",
+        "std::expected::error",
+        [("requires", "¬ engaged this")],
+        "値を持っているときに呼ぶと未定義動作（例外は投げない）",
+    ),
     # --- 連続した列の添字アクセス -------------------------------------------
     # operator[] は範囲外のとき未定義動作。at() は例外を投げるので対象外。
     _entry(
@@ -840,6 +863,14 @@ ENTRIES: list[StdEntry] = [
         "イテレータの代入・コピー構築",
         [("rederives", "arg1")],
         "入れ替え先のイテレータは、入れ替え元と同じ列の同じ世代から取り出したものになる",
+    ),
+    # resize は要素数をそのまま置き換える（[vector.capacity]）。要素数が分かれば、
+    # そのあとの添字が範囲内であることを証明できる。
+    _entry(
+        rf"^_ZN{_NS}\d*(?:vector|basic_string|deque)I.*E6resize{_TAG}E[mj]$",
+        "std::vector::resize",
+        [("resizes", "arg1"), ("invalidates", "this")],
+        "要素数を引数のとおりにする",
     ),
     _entry(
         # basic_string は [string.require]/4.2 で、列挙された 9 個

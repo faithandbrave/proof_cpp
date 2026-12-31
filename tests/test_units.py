@@ -1023,6 +1023,35 @@ class VariantContractTest(unittest.TestCase):
         )
 
 
+class ObserverContractTest(unittest.TestCase):
+    """観測する操作の契約。投げるものと未定義動作になるものを分ける。"""
+
+    def test_error_requires_that_no_value_is_held(self) -> None:
+        spec = stdlib.lookup("_ZNKRSt3__18expectedIiiE5errorB11n240000qe23Ev")
+        self.assertIsNotNone(spec)
+        self.assertEqual(
+            [c.source for c in spec.of_kind("requires")], ["¬ engaged this"]
+        )
+        # 例外ではなく未定義動作なので、throws は付かない。
+        self.assertEqual(spec.of_kind("throws"), [])
+
+    def test_resize_sets_the_count(self) -> None:
+        spec = stdlib.lookup(
+            "_ZNSt3__16vectorIiNS_9allocatorIiEEE6resizeB11n240000qe23Em"
+        )
+        self.assertIsNotNone(spec)
+        self.assertEqual([c.source for c in spec.of_kind("resizes")], ["arg1"])
+
+    def test_reset_is_left_unsupported(self) -> None:
+        # 引数の有無で結果が変わるのに、マングル名では見分けられない。
+        # 推測して旗を立てると、空のポインタを参照外ししても通ってしまう。
+        reason = stdlib.unsupported_reason(
+            "_ZNSt3__110unique_ptrIiNS_14default_deleteIiEEE5resetB11n240000qe23EPi"
+        )
+        self.assertIsNotNone(reason)
+        self.assertIn("null", reason)
+
+
 class SliceContractTest(unittest.TestCase):
     """列の一部を切り出す操作の契約が、マングル名に当たること。"""
 

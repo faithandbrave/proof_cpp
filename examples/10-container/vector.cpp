@@ -65,3 +65,21 @@ int front_unchecked(std::vector<int>& v)
 {
     return v.front();
 }
+
+// resize は要素数をそのまま置き換える（[vector.capacity]）。そのあとの添字が
+// 範囲内であることは、要素数から証明できる。
+// `resize` sets the element count as given ([vector.capacity]), and a subscript
+// after it is proved in range from that count.
+int after_resize(std::vector<int>& v)
+{
+    v.resize(4);
+    return v[3];
+}
+
+// 置き換えた要素数を越えた添字。
+// A subscript past the count it was resized to.
+int past_resize(std::vector<int>& v)
+{
+    v.resize(4);
+    return v[4];
+}

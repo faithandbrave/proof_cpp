@@ -1354,9 +1354,10 @@ void free_int(int* p) frees(p);
 | `operator new` / `operator delete` | 確保と解放 |
 | `std::unique_ptr` / `std::shared_ptr` | 受け取ったポインタを握り、破棄で解放する。空のときの `operator*` は未定義動作 |
 | `std::weak_ptr::lock` | 元が消えていれば空の `shared_ptr` を返す。確かめずに使えば報告する |
-| `std::optional` / `std::expected` | 値を持つかどうか。`operator*` は値があることが事前条件 |
+| `std::optional` / `std::expected` | 値を持つかどうか。`operator*` は値があることが事前条件。`expected::error` は値を持っていないことが事前条件（`value()` が投げるのとは扱いが違う） |
 | `std::variant` | 活性な選択肢の番号。`holds_alternative` はその番号と等しいかを返し、`get` は番号が違えば `std::bad_variant_access` を投げる。確かめてから取り出す形は、投げないことが証明できる |
 | `std::vector` / `array` / `span` / `string` | 要素数。`operator[]` は添字が範囲内、`front` / `back` / `pop_back` は空でないことが事前条件 |
+| `resize` | 要素数を引数のとおりにする。そのあとの添字が範囲内であることは、この要素数から証明できる |
 | `substr` / `subspan` / `first` / `last` | 列の一部を切り出す操作。`substr` は pos が size() を越えると `std::out_of_range` を投げ、`span` の切り出しは投げずに未定義動作になる。切り出した結果は元の列と同じ中身を指す別の view なので、取り出した参照とは違って元が変わっても無効にならない |
 | `std::map` / `unordered_map` の `at` / `operator[]` / `find` | `at` は要素が無ければ `out_of_range` を投げる（未定義動作ではない）。`operator[]` は挿入する。`find` は見つからなければ `end()` を返す |
 | `std::deque` / `list` / `forward_list` | 要素数。`front` / `back` / `pop_back` は空でないことが事前条件 |
@@ -1929,6 +1930,7 @@ size_t の幅        : 64 bit
 |----|------|------|
 | [`optional.cpp`](examples/09-optional/optional.cpp) | 値の有無 | 判定を省いた場合と、向きを取り違えた場合を検出 |
 | [`construct.cpp`](examples/09-optional/construct.cpp) / [`construct.proof`](examples/09-optional/construct.proof) | 状態を変える操作 | 値からの構築・代入・`reset` のあとの状態を追う |
+| [`expected.cpp`](examples/09-optional/expected.cpp) / [`expected.proof`](examples/09-optional/expected.proof) | `std::expected` の観測 | 値を持っている枝で `error()` を呼ぶと事前条件違反。確かめてから呼ぶ形は証明できる |
 
 ### 10-container — 連続した列
 

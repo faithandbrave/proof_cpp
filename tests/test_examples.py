@@ -649,6 +649,21 @@ CASES = [
         0,
         ["std::optional::has_value", "証明できた"],
     ),
+    # std::expected の error() は、値を持っているときに呼ぶと未定義動作。
+    (
+        "09-optional/expected.cpp",
+        "c++23",
+        {"only": ["right_error"], "check_all": True},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "09-optional/expected.cpp",
+        "c++23",
+        {"only": ["wrong_error"], "check_all": True},
+        1,
+        ["呼び出し先の事前条件"],
+    ),
     (
         "09-optional/optional.cpp",
         "c++17",
@@ -660,9 +675,20 @@ CASES = [
     (
         "10-container/vector.cpp",
         "c++17",
-        {"only": ["checked", "front_if_nonempty"], "check_all": True},
+        {
+            "only": ["checked", "front_if_nonempty", "after_resize"],
+            "check_all": True,
+        },
         0,
         ["証明できた"],
+    ),
+    # resize は要素数を置き換える。そのあとの添字は要素数から判断される。
+    (
+        "10-container/vector.cpp",
+        "c++17",
+        {"only": ["past_resize"], "check_all": True},
+        1,
+        ["呼び出し先の事前条件"],
     ),
     (
         "10-container/vector.cpp",
