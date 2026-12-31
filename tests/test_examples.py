@@ -331,14 +331,14 @@ CASES = [
     (
         "68-list/front.cpp",
         "c++23",
-        {"only": ["guarded_list", "guarded_fl"]},
+        {"only": ["guarded_list", "guarded_fl", "guarded_begin"]},
         0,
         ["証明できた"],
     ),
     (
         "68-list/front.cpp",
         "c++23",
-        {"only": ["unguarded_list", "unguarded_back"]},
+        {"only": ["unguarded_list", "unguarded_back", "deref_begin"]},
         1,
         ["呼び出し先の事前条件"],
     ),

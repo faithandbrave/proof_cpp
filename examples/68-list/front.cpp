@@ -46,3 +46,21 @@ int unguarded_back(const std::list<int>& l)
 {
     return l.back();
 }
+
+// イテレータでも同じことが言える。連結リストのイテレータは `__wrap_iter` では
+// 別の型なので、参照外しと前進の契約に綴りを足してある。
+// The same holds through an iterator. A linked list's iterator is a different
+// type from `__wrap_iter`, so its spelling was added to the contracts for
+// dereferencing and advancing.
+int deref_begin(const std::list<int>& l)
+{
+    return *l.begin();
+}
+
+int guarded_begin(const std::list<int>& l)
+{
+    if (l.empty()) {
+        return 0;
+    }
+    return *l.begin();
+}

@@ -1384,7 +1384,7 @@ ENTRIES: list[StdEntry] = [
     # 終端である。`empty()` や `size()` で守れば参照外しが通る。
     _entry(
         rf"^_ZN{_CV}{_NS}\d*(?:vector|array|basic_string|basic_string_view"
-        r"|span|deque)I.*E(?:5begin|6cbegin|6rbegin|7crbegin)",
+        r"|span|deque|list|forward_list)I.*E(?:5begin|6cbegin|6rbegin|7crbegin)",
         "std::vector::begin",
         [("sets_result_pred", "past_end ≡ (size this ≡ 0)"), ("derives", "this")],
         "空の列では終端と同じものを返す。返したイテレータは、列が変更されると"
@@ -1405,6 +1405,8 @@ ENTRIES: list[StdEntry] = [
         rf"^_ZNK?(?:{_NS}|9__gnu_cxx)\d*(?:__wrap_iter|__normal_iterator"
         rf"|__map_iterator|__map_const_iterator|__tree_iterator|__tree_const_iterator"
         rf"|__hash_map_iterator|__hash_map_const_iterator"
+        rf"|__list_iterator|__list_const_iterator"
+        rf"|__forward_list_iterator|__forward_list_const_iterator"
         rf"|_Rb_tree_iterator|_Rb_tree_const_iterator)I.*E"
         rf"(?:de|pt|ix){_TAG}[Ev]",
         "イテレータの参照外し (operator* / operator-> / operator[])",
@@ -1417,7 +1419,9 @@ ENTRIES: list[StdEntry] = [
         # `pp` が operator++、`mm` が operator--、`pL` / `mI` が += / -=。
         # Moving an iterator: where it lands need not be the end, so the mark
         # comes off.
-        rf"^_ZN{_NS}\d*(?:__wrap_iter|__normal_iterator)I.*E(?:pp|mm|pL|mI){_TAG}",
+        rf"^_ZN{_NS}\d*(?:__wrap_iter|__normal_iterator"
+        rf"|__list_iterator|__list_const_iterator"
+        rf"|__forward_list_iterator|__forward_list_const_iterator"rf")I.*E(?:pp|mm|pL|mI){_TAG}",
         "イテレータを動かす (operator++ / operator-- / += / -=)",
         # 動かした先が終端かどうかは分からない。最後の要素から進めれば終端に
         # なる。`clears past_end`（終端ではない）と書いていたため、

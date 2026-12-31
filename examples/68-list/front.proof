@@ -17,3 +17,15 @@ fn unguarded_list (l : const list&) -> int {
 fn unguarded_back (l : const list&) -> int {
     throws { false }
 }
+
+-- 空かもしれないので、先頭のイテレータは参照外しできない。
+-- It may be empty, so the iterator to the front cannot be dereferenced.
+fn deref_begin (l : const list&) -> int {
+    throws { false }
+}
+
+-- 確かめてあれば通る。
+-- Checked, it goes through.
+fn guarded_begin (l : const list&) -> int {
+    throws { false }
+}
