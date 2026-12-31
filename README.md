@@ -1881,7 +1881,7 @@ Not impossible in principle, but outside this design, which symbolically execute
 - Conversion to a virtual base (where the base sits is held inside the virtual table, which cannot be read without holding the table's contents as storage)
 - A pointer to member function that points at a virtual function (it walks the virtual table from `this` as raw bytes)
 - The value of a byte other than the first when an object is viewed as bytes (storage is indexed by element, so only the first byte can be pointed at)
-- Unwinding after a `throw` (the path is read up to the `throw` and stops there)
+- Where a thrown exception lands (the destructors of local objects are run, as unwinding would, but where the exception is caught is not followed)
 - The body of a destructor that does not declare `frees(owned)` (without that declaration, what it was holding is unknown)
 - What is held at the point of a throw, as seen from the side that caught it (the catch is verified, but what is held is taken from before the try)
 - `contract_assert` (Clang does not implement P2900 yet, so it never reaches ClangIR; the same thing is written with `proof_assert` in the body)
