@@ -203,7 +203,7 @@ The manifest also records which version of the tool wrote it and how many langua
 
 The answer recorded in the manifest is not covered by a hash, so it is checked another way. A `status` and the `expect` of the same entry that cannot both hold mean one of them was rewritten -- turning a `refuted` into a `proved` is enough to make the report read "all re-solved". Entries can also be removed altogether, so a query that is present while nothing in the manifest points at it is reported too. An entry can also be pointed at another query -- an easy one in place of a hard obligation -- which is caught by matching the function and mangled name written in the query's own header against the entry. What was assumed is matched the same way: the query itself still carries its assumptions, so the proof stays sound, but dropping them from the manifest would misstate what it rests on. Refuted conditions are written out too, recorded as expecting `sat` -- a counterexample exists -- so that a counterexample quietly disappearing is also reported as a disagreement.
 
-Writing out and re-solving all 108 translation units of the examples across the 66 categories re-solved every one of the 51 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run, and the whole sweep is run with [`tools/roundtrip.py`](tools/roundtrip.py), which takes each example's standard version and extra arguments from the regression table so that nothing is missed.
+Writing out and re-solving all 109 translation units of the examples across the 66 categories re-solved every one of the 51 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run, and the whole sweep is run with [`tools/roundtrip.py`](tools/roundtrip.py), which takes each example's standard version and extra arguments from the regression table so that nothing is missed.
 
 Passing `--emit-proof` together with `--emit-llvm` marks the functions in the LLVM IR that was written out.
 
@@ -1922,6 +1922,7 @@ The examples are split into one directory per category. Their comments are writt
 | [`optional.cpp`](examples/59-unknown/optional.cpp) | A guard against knowing too much | Four checks that tracking what an optional holds did not go further than it should: the first value after two assignments, the old value after a swap, holding something after clearing, and the contents of one received as a parameter |
 | [`assoc.cpp`](examples/59-unknown/assoc.cpp) | A guard on which keys are held | Three checks that connecting the `contains` of a contract to the one in the body did not connect more than it should: a map received holding the key, one key implying another, and the key surviving an erase |
 | [`lock.cpp`](examples/59-unknown/lock.cpp) | A guard on the state of a lock | Three checks that connecting the `locked` of a contract to the `lock` and `unlock` of the body did not connect more than it should: held after releasing, released after taking, and `try_lock` always succeeding |
+| [`pointer.cpp`](examples/59-unknown/pointer.cpp) | A guard against asserting that something is held | A contract raising "holds something" permits a dereference from that moment on. A `unique_ptr` built from null and an `optional` taken as given are on the other side |
 
 ### 58-parser
 

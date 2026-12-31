@@ -1,0 +1,11 @@
+-- どちらも反例が出るのが正しい。証明できた日があれば、持っていると断じている。
+-- A counterexample is the right answer to both. A proof means something was
+-- asserted to be held when it was not.
+
+fn from_null () -> int {
+    throws { false }
+}
+
+fn unchecked_optional (o : const optional&) -> int {
+    throws { false }
+}

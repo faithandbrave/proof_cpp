@@ -481,6 +481,13 @@ CASES = [
         ["証明できた"],
     ),
     (
+        "59-unknown/pointer.cpp",
+        "c++23",
+        {"check_all": True},
+        1,
+        ["証明 0 /"],
+    ),
+    (
         "59-unknown/lock.cpp",
         "c++17",
         {"check_all": True},
