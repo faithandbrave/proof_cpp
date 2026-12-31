@@ -1,0 +1,23 @@
+-- 要素数と要素の値を、呼び出し側の責任として書く。
+-- The count and the values of the elements are the caller's duty.
+fn total (v : const vector&) -> int {
+    requires { size v ≤ 100 }
+    requires { ∀ j. 0 ≤ j × j < size v → -1000 ≤ elem v j × elem v j ≤ 1000 }
+
+    -- ループの先頭では、呼び出しを受けた記憶域について知識が落ちる。使い続ける
+    -- ものは不変条件として書き直す。
+    -- At the head of the loop, what is known about storage that receives calls
+    -- is dropped; what is still needed is restated as an invariant.
+    invariant { size v ≤ 100 }
+    invariant { ∀ j. 0 ≤ j × j < size v → -1000 ≤ elem v j × elem v j ≤ 1000 }
+    invariant { 0 ≤ i × i ≤ size v }
+
+    -- 合計の大きさを添字で抑える。定数で抑えると、最後の 1 回で境界を越える
+    -- 経路が残って保存が崩れる。
+    -- The total is held down by the index. A constant bound leaves a path where
+    -- the last step crosses it and preservation fails.
+    invariant { -1000 * i ≤ s × s ≤ 1000 * i }
+
+    decreases { size v - i }
+    throws    { false }
+}
