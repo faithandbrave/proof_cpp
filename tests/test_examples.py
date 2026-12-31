@@ -327,6 +327,21 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # 列の要素の値。縛れば桁あふれを排除でき、書き換えたら忘れる。
+    (
+        "64-element/values.cpp",
+        "c++23",
+        {"only": ["first_two"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "64-element/values.cpp",
+        "c++23",
+        {"only": ["after_unknown", "after_write"]},
+        1,
+        ["事後条件"],
+    ),
     # 構造化束縛。std::get と組のメンバを結んでいないと、ほどいた値が切れる。
     (
         "63-binding/pair.cpp",

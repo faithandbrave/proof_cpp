@@ -1157,7 +1157,13 @@ ENTRIES: list[StdEntry] = [
     _entry(
         rf"^_ZN{_CV}{_NS}\d*(?:vector|array|span|basic_string_view)I.*Eix",
         "std::vector::operator[]",
-        [("requires", "arg1 < size this"), ("derives", "this")],
+        [
+            ("requires", "arg1 < size this"),
+            ("derives", "this"),
+            # 返した参照の指す先を、その添字の要素の値と結ぶ。結ばないと、
+            # 要素を読んでも値が分からないままになる。
+            ("ensures", "*result ≡ elem this arg1"),
+        ],
         "範囲外の添字は未定義動作。返した参照は、列が変更されると無効になる",
     ),
     _entry(

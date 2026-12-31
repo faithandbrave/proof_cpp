@@ -203,7 +203,7 @@ The manifest also records which version of the tool wrote it and how many langua
 
 The answer recorded in the manifest is not covered by a hash, so it is checked another way. A `status` and the `expect` of the same entry that cannot both hold mean one of them was rewritten -- turning a `refuted` into a `proved` is enough to make the report read "all re-solved". Entries can also be removed altogether, so a query that is present while nothing in the manifest points at it is reported too. An entry can also be pointed at another query -- an easy one in place of a hard obligation -- which is caught by matching the function and mangled name written in the query's own header against the entry. What was assumed is matched the same way: the query itself still carries its assumptions, so the proof stays sound, but dropping them from the manifest would misstate what it rests on. Refuted conditions are written out too, recorded as expecting `sat` -- a counterexample exists -- so that a counterexample quietly disappearing is also reported as a disagreement.
 
-Writing out and re-solving all 103 translation units of the examples across the 62 categories re-solved every one of the 51 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run, and the whole sweep is run with [`tools/roundtrip.py`](tools/roundtrip.py), which takes each example's standard version and extra arguments from the regression table so that nothing is missed.
+Writing out and re-solving all 104 translation units of the examples across the 63 categories re-solved every one of the 51 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run, and the whole sweep is run with [`tools/roundtrip.py`](tools/roundtrip.py), which takes each example's standard version and extra arguments from the regression table so that nothing is missed.
 
 Passing `--emit-proof` together with `--emit-llvm` marks the functions in the LLVM IR that was written out.
 
@@ -1146,7 +1146,7 @@ Standard library functions carry no annotations. Their bodies are not part of wh
 | `std::unique_ptr` | Takes the pointer it is given, releases it on destruction |
 | `std::optional` / `std::expected` | Whether a value is held; `operator*` requires that it is. `expected::error` requires that one is *not* held -- unlike `value()`, which throws |
 | `std::variant` | The index of the active alternative. `holds_alternative` returns whether the index equals one, and `get` throws `std::bad_variant_access` when it differs; checking before taking is proved not to throw |
-| `std::vector` / `array` / `span` / `string` | The element count; `operator[]` requires the subscript in range, and `front` / `back` / `pop_back` require a non-empty sequence. Only the count is tracked, **not the values of the elements**: a loop like `for (int x : v) { s += x; }` cannot have the overflow of `s` ruled out, since bounding the values would need a quantifier over every element, which a raw array can carry as `∀ j. …` but a container cannot |
+| `std::vector` / `array` / `span` / `string` | The element count; `operator[]` requires the subscript in range, and `front` / `back` / `pop_back` require a non-empty sequence. The values of the elements are named by `elem v j`: writing `∀ j. 0 ≤ j × j < size v → elem v j ≤ 1000` bounds every one of them, and adding elements is then proved not to overflow. They are forgotten when the sequence goes to a function without a contract and when something writes through a reference taken out of it |
 | `resize` | Sets the element count as given; a subscript after it is proved in range from that count |
 | `substr` / `subspan` / `first` / `last` | Taking a part of a sequence. `substr` throws `std::out_of_range` once pos passes size(), while slicing a `span` does not throw and is undefined behaviour instead. What comes back is another view onto the same contents, so, unlike a reference taken out of the sequence, it is not invalidated when the original changes |
 | `std::thread` | Acquired on construction, released by `join` / `detach`; destroying it without either calls `std::terminate` |
@@ -1327,6 +1327,7 @@ The state a standard library type carries can be asked for by name from a contra
 | `locked m` | Whether a `std::mutex` is held |
 | `valid f` | Whether a `std::future` can still yield its result |
 | `index v` | Which alternative of a `std::variant` is active |
+| `elem v j` | The value of the element at index `j` |
 | `nul s` | Where a C string ends, which is what `strlen` returns |
 | `bytes_of p` | How many bytes a region has, to be matched against the length given to `memcpy` |
 
@@ -1861,6 +1862,12 @@ The examples are split into one directory per category. Their comments are writt
 | Example | What it covers | What happens |
 |---|---|---|
 | [`jump.cpp`](examples/43-goto/jump.cpp) | `goto` and labels | A loop written with a backward `goto` is proved from the invariant and the measure put on its label. The cleanup idiom is shown free of leaks and double releases with no contract at all; the version that mistakes its target and the one that jumps over an assignment are each refuted |
+
+### 64-element
+
+| Example | What it covers | What happens |
+|---|---|---|
+| [`values.cpp`](examples/64-element/values.cpp) | `elem v j` | With every element bounded by a quantifier, adding elements is proved not to overflow. The values are forgotten when the sequence goes to a function without a contract and when something writes through a reference taken out of it; without that, "every element is still in range after `v[0] = 999999`" could be proved, which was built in and then fixed |
 
 ### 63-binding
 

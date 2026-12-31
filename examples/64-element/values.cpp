@@ -1,0 +1,46 @@
+// 列の要素の値を契約に書く。
+// Writing the values of a sequence's elements in a contract.
+//
+// 要素数だけでは `v[0] + v[1]` の桁あふれを排除できない。要素の値を縛るには、
+// 全要素についての量化子が要る。`elem v j` と書けば、添字 j の要素の値を指せる。
+//
+// 書き換えたら捨てる。契約の無い関数へ渡したとき、列から取り出した参照へ書いた
+// ときの両方で捨てる。捨てないと「`v[0] = 999999` のあとも要素はすべて
+// [-10, 10] の中」という嘘を証明できてしまう。
+//
+// The count alone cannot rule out the overflow of `v[0] + v[1]`; bounding the
+// values needs a quantifier over every element, and `elem v j` names the value
+// at index j.
+//
+// What is written is forgotten: both when the sequence is handed to a function
+// without a contract and when something writes through a reference taken out of
+// it. Without that, "every element is still within [-10, 10] after
+// `v[0] = 999999`" could be proved, which is a lie.
+//
+//   .venv/bin/python -m cirproof examples/64-element/values.cpp --std c++23
+#include <vector>
+
+void mutate(std::vector<int>& v);
+
+// 全要素が範囲内なら、足しても桁あふれしない。
+// With every element in range, the sum does not overflow.
+int first_two(const std::vector<int>& v)
+{
+    return v[0] + v[1];
+}
+
+// 契約の無い関数を通したあとは、要素の値を覚えていない。
+// After a function without a contract, the values are no longer known.
+int after_unknown(std::vector<int>& v)
+{
+    mutate(v);
+    return v[0];
+}
+
+// 取り出した参照へ書いたあとも、覚えていない。
+// Nor after something is written through a reference taken out of it.
+int after_write(std::vector<int>& v)
+{
+    v[0] = 999999;
+    return v[0];
+}

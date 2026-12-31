@@ -1,0 +1,21 @@
+-- 全要素を縛れば、和の桁あふれを排除できる。
+-- Bounding every element rules out the overflow of the sum.
+fn first_two (v : const vector&) -> int {
+    requires { 2 ≤ size v }
+    requires { ∀ j. 0 ≤ j × j < size v → -1000 ≤ elem v j × elem v j ≤ 1000 }
+    throws   { false }
+}
+
+-- どちらも、書いた範囲を出口で言い直せない。反例が出る。
+-- Neither can restate the range at the exit, so both are refuted.
+fn after_unknown (v : vector&) -> int {
+    requires { 1 ≤ size v }
+    requires { ∀ j. 0 ≤ j × j < size v → -10 ≤ elem v j × elem v j ≤ 10 }
+    ensures  { -10 ≤ result × result ≤ 10 }
+}
+
+fn after_write (v : vector&) -> int {
+    requires { 1 ≤ size v }
+    requires { ∀ j. 0 ≤ j × j < size v → -10 ≤ elem v j × elem v j ≤ 10 }
+    ensures  { -10 ≤ result × result ≤ 10 }
+}

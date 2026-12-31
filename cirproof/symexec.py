@@ -447,6 +447,10 @@ class State:
     # 連想コンテナが、どの鍵を持っているか。記憶域 -> 鍵から真偽への配列。
     # 旗はオブジェクトごとに 1 つだが、在否は鍵ごとに違うので別に持つ。
     members: dict[int, z3.ExprRef] = field(default_factory=dict)
+    # 列が持っている要素の値。記憶域 -> 添字から値への配列。要素数だけでは
+    # `for (int x : v) { s += x; }` の桁あふれを排除できないので、値のほうも
+    # 置けるようにする。鍵の在否と同じく、幅は仕様の幅に揃える。
+    elements: dict[int, z3.ExprRef] = field(default_factory=dict)
     # 記憶域そのものが、どの列のどの世代から取り出されたか。イテレータは値で
     # 返るため場所に印を付けられない。入れ物のほうに覚えておく。
     derived: dict[int, tuple[int, z3.ExprRef]] = field(default_factory=dict)
@@ -1049,6 +1053,25 @@ class Verifier:
         if note not in self.gaps:
             self.gaps.append(note)
 
+    def object_elements(self, state: State, cell: int):
+        """列が持っている要素の値。初めて参照したときは未知とする。
+
+        添字ごとに値が違うので、旗や個数ではなく、添字から値への配列として
+        持つ。添字の幅は仕様の幅に揃える。揃えないと、同じ添字についての問いが
+        幅ごとに別々の未知になる（鍵の在否で踏んだ形）。
+        """
+        found = state.elements.get(cell)
+        if found is not None:
+            return found
+        label = self.cells[cell].name if cell in self.cells else str(cell)
+        array = z3.Array(
+            self.fresh(f"{label}.elems"),
+            z3.BitVecSort(self.spec_width),
+            z3.BitVecSort(self.spec_width),
+        )
+        state.elements[cell] = array
+        return array
+
     def object_members(self, state: State, cell: int, key_sort: z3.SortRef):
         """連想コンテナが持っている鍵の集まり。初めて参照したときは未知とする。
 
@@ -1245,6 +1268,8 @@ class Verifier:
         # どの鍵を持っているかも当てにできない。呼び出し先が入れたり取り除いたり
         # しているかもしれない。
         state.members.pop(cell, None)
+        # 要素の値も当てにできない。呼び出し先が書き換えているかもしれない。
+        state.elements.pop(cell, None)
         if version is not None:
             state.counters[(cell, "version")] = version + 1 if invalidate else version
 
@@ -2874,6 +2899,12 @@ class Verifier:
             return None
 
         self.store_mem(state, place, value)
+        # 列から取り出した参照へ書いたら、その列の要素の値は当てにできない。
+        # どの添字へ書いたのかまでは追えないので、まとめて捨てる。捨てないと
+        # 「`v[0] = 999999` のあとも要素はすべて [-10, 10] の中」という嘘を
+        # 証明できてしまう（実際に作り込んだ）。
+        if place.origin is not None:
+            state.elements.pop(place.origin, None)
         self._note_union_write(state, place)
 
         # 値渡しのクラス引数が、入口で局所変数へ写されたところ。呼び出し側が
@@ -8036,6 +8067,19 @@ class Verifier:
                 return z3.And(z3.Not(z3.fpIsNaN(x)), z3.Not(z3.fpIsInf(x)))
             if node.name == "cond" and len(args) == 3:
                 return z3.If(self._to_bool(args[0]), args[1], args[2])
+            if node.name == "elem" and len(node.args) == 2:
+                # `elem v i`。列の i 番目の要素の値。要素数だけでは言えない
+                # ことを書くためのもので、`∀ j. … → elem v j ≤ 1000` のように
+                # 全要素を縛れる。
+                target = recur(node.args[0])
+                index = recur(node.args[1])
+                if not (isinstance(target, Value) and isinstance(target.expr, Place)):
+                    raise UnsupportedConstruct("`elem` の第1引数が入れ物でない")
+                raw = index.expr if isinstance(index, Value) else index
+                if not z3.is_bv(raw):
+                    raise UnsupportedConstruct("`elem` の添字が整数でない")
+                table = self.object_elements(state, target.expr.cell)
+                return z3.Select(table, self._member_key(raw))
             if node.name == "contains" and len(node.args) == 2:
                 # `contains m k`。連想コンテナが鍵 k を持っているか。
                 target = recur(node.args[0])

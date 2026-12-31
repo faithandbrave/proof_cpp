@@ -1550,6 +1550,7 @@ class ForgettingTest(unittest.TestCase):
         "flags",  # オブジェクトの状態
         "counters",  # 要素数など
         "members",  # 連想コンテナが持っている鍵
+        "elements",  # 列が持っている要素の値
         "union_active",  # 共用体のどのメンバが活性か
     }
 
