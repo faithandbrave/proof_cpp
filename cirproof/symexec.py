@@ -360,6 +360,9 @@ class State:
     flags: dict[tuple[int, str], z3.BoolRef] = field(default_factory=dict)
     # 個数で表す状態。(記憶域, 状態名) -> 要素数など
     counters: dict[tuple[int, str], z3.ExprRef] = field(default_factory=dict)
+    # 連想コンテナが、どの鍵を持っているか。記憶域 -> 鍵から真偽への配列。
+    # 旗はオブジェクトごとに 1 つだが、在否は鍵ごとに違うので別に持つ。
+    members: dict[int, z3.ExprRef] = field(default_factory=dict)
     # 記憶域そのものが、どの列のどの世代から取り出されたか。イテレータは値で
     # 返るため場所に印を付けられない。入れ物のほうに覚えておく。
     derived: dict[int, tuple[int, z3.ExprRef]] = field(default_factory=dict)
@@ -419,6 +422,7 @@ class State:
             owns=dict(self.owns),
             flags=dict(self.flags),
             counters=dict(self.counters),
+            members=dict(self.members),
             derived=dict(self.derived),
             pending_derive=dict(self.pending_derive),
             pending_flags={k: list(v) for k, v in self.pending_flags.items()},
@@ -856,6 +860,38 @@ class Verifier:
         state.data[place.cell] = z3.Store(state.data[place.cell], place.offset, raw)
         state.touched.add(place.cell)
         state.init[place.cell] = z3.Store(state.init[place.cell], place.offset, z3.BoolVal(True))
+
+    def _key_value(self, state: State, key):
+        """連想コンテナの鍵を、ビットベクタの値として読む。
+
+        鍵は `const K&` で渡されるので、呼び出しの場では値ではなく場所として
+        現れる。整数として読めなければ None を返す。
+        """
+        raw = key.expr if isinstance(key, Value) else key
+        if isinstance(raw, Place):
+            if raw.is_null or raw.cell not in self.cells:
+                return None
+            info = self.cells[raw.cell]
+            if not isinstance(info.elem_ty, IntType):
+                return None
+            loaded = self.load_mem(state, raw, info.elem_ty).expr
+            return loaded if z3.is_bv(loaded) else None
+        return raw if z3.is_bv(raw) else None
+
+    def object_members(self, state: State, cell: int, key_sort: z3.SortRef):
+        """連想コンテナが持っている鍵の集まり。初めて参照したときは未知とする。
+
+        鍵ごとに在否が違うので、旗（オブジェクトに 1 つ）ではなく、鍵から真偽への
+        配列として持つ。鍵の値が記号のままでも、同じ鍵についての問いは同じ答えに
+        なる。
+        """
+        found = state.members.get(cell)
+        if found is not None and found.domain() == key_sort:
+            return found
+        label = self.cells[cell].name if cell in self.cells else str(cell)
+        array = z3.Array(self.fresh(f"{label}.keys"), key_sort, z3.BoolSort())
+        state.members[cell] = array
+        return array
 
     def object_counter(self, state: State, cell: int, name: str):
         """個数で表す状態（要素数など）。初めて参照したときは未知とする。
@@ -5217,6 +5253,25 @@ class Verifier:
                     if self._param_ref(args[0].expr) == "arg0":
                         state.inferred.add((kind, clause.expr.name, ""))
 
+        # 連想コンテナが鍵を持つようになる／持たなくなる。
+        for kind, value in (("inserts", True), ("removes", False)):
+            for clause in callee_spec.of_kind(kind):
+                if not (args and isinstance(args[0].expr, Place)):
+                    continue
+                try:
+                    key = self.eval_spec(
+                        clause.expr, state, result, bindings=bindings, local_scope=False
+                    )
+                except UnsupportedConstruct:
+                    continue
+                raw = self._key_value(state, key)
+                if raw is None:
+                    continue
+                table = self.object_members(state, args[0].expr.cell, raw.sort())
+                state.members[args[0].expr.cell] = z3.Store(
+                    table, raw, z3.BoolVal(value)
+                )
+
         # 戻り値が、その状態そのものを表す（has_value など）。
         for clause in callee_spec.of_kind("returns"):
             if not isinstance(clause.expr, spec_mod.Ref) or result is None:
@@ -7096,6 +7151,19 @@ class Verifier:
                 return z3.And(z3.Not(z3.fpIsNaN(x)), z3.Not(z3.fpIsInf(x)))
             if node.name == "cond" and len(args) == 3:
                 return z3.If(self._to_bool(args[0]), args[1], args[2])
+            if node.name == "contains" and len(node.args) == 2:
+                # `contains m k`。連想コンテナが鍵 k を持っているか。
+                target = recur(node.args[0])
+                key = recur(node.args[1])
+                if not (isinstance(target, Value) and isinstance(target.expr, Place)):
+                    raise UnsupportedConstruct("`contains` の第1引数が入れ物でない")
+                raw = self._key_value(state, key)
+                if raw is None:
+                    raise UnsupportedConstruct(
+                        "`contains` の鍵が整数でない（文字列の鍵はまだ扱えない）"
+                    )
+                table = self.object_members(state, target.expr.cell, raw.sort())
+                return z3.Select(table, raw)
             if len(node.args) == 1:
                 # `engaged this` や `size this` のように、オブジェクトの状態を問う。
                 target = recur(node.args[0])

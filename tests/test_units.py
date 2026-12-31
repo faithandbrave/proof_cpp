@@ -1023,6 +1023,45 @@ class VariantContractTest(unittest.TestCase):
         )
 
 
+class KeyMembershipTest(unittest.TestCase):
+    """鍵が整数の連想コンテナだけ、鍵ごとの在否を追うこと。"""
+
+    INT_AT = (
+        "_ZNKSt3__13mapIiiNS_4lessIiEENS_9allocatorINS_4pairIKiiEEEEE2at"
+        "B11n240000qe23ERKi"
+    )
+    STRING_AT = (
+        "_ZNKSt3__13mapINS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEE"
+        "iNS_4lessIS6_EENS4_INS_4pairIKS6_iEEEEE2atB11n240000qe23ERKS6_"
+    )
+
+    def test_an_integer_key_is_followed(self) -> None:
+        spec = stdlib.lookup(self.INT_AT)
+        self.assertIsNotNone(spec)
+        self.assertEqual(
+            [c.source for c in spec.of_kind("throws")], ["¬ contains this arg1"]
+        )
+
+    def test_a_key_that_cannot_be_followed_gets_no_throws(self) -> None:
+        # 追えないまま「投げうる」とだけ言うと、正しく守ったコードまで咎める。
+        spec = stdlib.lookup(self.STRING_AT)
+        self.assertIsNotNone(spec)
+        self.assertEqual(spec.of_kind("throws"), [])
+
+    def test_inserting_and_erasing_move_the_key(self) -> None:
+        inserts = stdlib.lookup(
+            "_ZNSt3__13mapIiiNS_4lessIiEENS_9allocatorINS_4pairIKiiEEEEEixB11n240000qe23ERKi"
+        )
+        self.assertIsNotNone(inserts)
+        self.assertEqual([c.source for c in inserts.of_kind("inserts")], ["arg1"])
+        removes = stdlib.lookup(
+            "_ZNSt3__13mapIiiNS_4lessIiEENS_9allocatorINS_4pairIKiiEEEEE5erase"
+            "B11n240000qe23ERS5_"
+        )
+        self.assertIsNotNone(removes)
+        self.assertEqual([c.source for c in removes.of_kind("removes")], ["arg1"])
+
+
 class ObserverContractTest(unittest.TestCase):
     """観測する操作の契約。投げるものと未定義動作になるものを分ける。"""
 

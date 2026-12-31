@@ -1,0 +1,57 @@
+// 連想コンテナから引く。
+// Looking a key up in an associative container.
+//
+// `std::map::at` は、要素が無ければ `std::out_of_range` を投げる（[map.access]）。
+// 未定義動作ではないので事前条件にはできないが、投げないと宣言した関数の中で
+// 飛べば `std::terminate` が呼ばれる。
+// `std::map::at` throws `std::out_of_range` when the element is not there
+// ([map.access]). That is not undefined behaviour, so it cannot be a
+// precondition, but a throw inside a function declared not to throw calls
+// `std::terminate`.
+//
+// 鍵が整数なら、どの鍵を持っているかを鍵ごとに追える。`contains` で確かめてから
+// `at` を呼べば、投げないことが証明できる。別の鍵を確かめた形は通らない。
+// With an integer key, which keys are held is followed key by key: checking with
+// `contains` before calling `at` proves it does not throw, while checking a
+// different key does not go through.
+//
+// 鍵が文字列などのときは追えないので、`at` に投げうるという契約も付けない。
+// 追えないまま「投げうる」とだけ言うと、正しく守ったコードまで咎めてしまう。
+// With a key that cannot be followed -- a string, say -- no contract saying it
+// can throw is attached either: saying only that much, while unable to follow
+// the guard, would hold correctly guarded code at fault.
+#include <map>
+
+// 確かめずに引いている。
+// Looked up without checking.
+int unchecked(const std::map<int, int>& m, int k) noexcept
+{
+    return m.at(k);
+}
+
+// 確かめてから引いている。
+// Checked first.
+int checked(const std::map<int, int>& m, int k) noexcept
+{
+    if (m.contains(k)) {
+        return m.at(k);
+    }
+    return 0;
+}
+
+// 入れてから引いている。`operator[]` は要素が無ければ挿入する。
+// Inserted, then looked up: `operator[]` inserts when the element is not there.
+int inserted(std::map<int, int>& m, int k) noexcept
+{
+    m[k] = 1;
+    return m.at(k);
+}
+
+// 取り除いてから引いている。
+// Erased, then looked up.
+int erased(std::map<int, int>& m, int k) noexcept
+{
+    m[k] = 1;
+    m.erase(k);
+    return m.at(k);
+}

@@ -443,6 +443,9 @@ _CLAUSE_KINDS = (
     "throws",
     "may_return_null",
     "blocking",
+    # 連想コンテナが、その鍵を持つようになる／持たなくなる。
+    "inserts",
+    "removes",
 )
 
 

@@ -1101,6 +1101,7 @@ Standard library functions carry no annotations. Their bodies are not part of wh
 | `std::shared_mutex::lock_shared` / `unlock_shared` | A read lock, taken and released |
 | `std::mutex::try_lock` / `std::unique_lock::release` | Whether the lock was taken is decided by the return value, and release drops ownership without unlocking, so verification stops there |
 | `at` / `operator[]` / `find` on `std::map` and `unordered_map` | at throws out_of_range when the element is absent, which is defined behaviour; operator[] inserts; find returns end() when nothing matches |
+| An associative container with an integer key | Which keys are held is followed key by key: checking with `contains` before `at` proves it does not throw, and what `operator[]` inserts and `erase` removes is followed too. With a key that cannot be followed -- a string, say -- no contract saying `at` can throw is attached either |
 | `std::deque` / `list` / `forward_list` | Element count. front, back and pop_back require a non-empty container |
 | `std::atomic` operations | load, store, fetch_add and the rest. Atomic operations do not race with one another ([intro.races]/17), so no lock is needed |
 | `std::thread::detach` | A detached thread keeps running after the function returns; a local handed to it is reported |
@@ -1797,6 +1798,12 @@ The examples are split into one directory per category. Their comments are writt
 | Example | What it covers | What happens |
 |---|---|---|
 | [`jump.cpp`](examples/43-goto/jump.cpp) | `goto` and labels | A loop written with a backward `goto` is proved from the invariant and the measure put on its label. The cleanup idiom is shown free of leaks and double releases with no contract at all; the version that mistakes its target and the one that jumps over an assignment are each refuted |
+
+### 49-assoc
+
+| Example | What it covers | What happens |
+|---|---|---|
+| [`lookup.cpp`](examples/49-assoc/lookup.cpp) | Whether a key is held | Checking with `contains` before `at` proves it does not throw; calling without checking, and calling after an erase, are refuted |
 
 ### 48-convert
 

@@ -126,6 +126,9 @@ _NS = r"St(?:\d+__[a-z0-9]+)?"
 _TAG = r"(?:B\d+[0-9a-z_]+)?"
 # const / volatile / 左辺値参照 / 右辺値参照の修飾。`&&` 修飾は O になる。
 _CV = r"[KVRO]*"
+# 整数の鍵。Itanium のマングルでは 1 文字で表される（int なら i）。
+# 鍵が整数なら、どの鍵を持っているかを値として追える。
+_INT_KEY = r"[abcdhijlmnostwxy]"
 
 _LOCKABLE = r"(?:mutex|timed_mutex|shared_mutex|shared_timed_mutex|__shared_mutex_base)"
 _RECURSIVE = r"(?:recursive_mutex|recursive_timed_mutex)"
@@ -542,6 +545,36 @@ ENTRIES: list[StdEntry] = [
     # --- 連想コンテナ -------------------------------------------------------
     # map::at は要素が無ければ out_of_range を投げる（[map.access]）。未定義動作
     # ではないので、事前条件にしてはいけない。
+    # 鍵が整数なら、どの鍵を持っているかを追える。`contains` で確かめてから
+    # `at` を呼ぶ形が、投げないことを示せるようになる。鍵が文字列などのときは
+    # 追えないので、下の一般の項目に落ちる（投げうることも言わない）。
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*(?:map|unordered_map)I{_INT_KEY}.*E2at",
+        "std::map::at（整数の鍵）",
+        [("throws", "¬ contains this arg1"), ("derives", "this")],
+        "要素が無ければ out_of_range を投げる。未定義動作ではない",
+        "map の要素",
+    ),
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*(?:map|set|unordered_map|unordered_set)I{_INT_KEY}.*E8contains{_TAG}",
+        "std::map::contains（整数の鍵）",
+        [("returns_pred", "contains this arg1")],
+        "その鍵を持っているかを返す",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*(?:map|unordered_map)I{_INT_KEY}.*Eix",
+        "std::map::operator[]（整数の鍵）",
+        [("inserts", "arg1"), ("invalidates", "this")],
+        "要素が無ければ挿入する（try_emplace(k).first->second と等価）",
+        "map の要素",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*(?:map|set|unordered_map|unordered_set)I{_INT_KEY}"
+        rf".*E5erase{_TAG}ER",
+        "std::map::erase（整数の鍵）",
+        [("removes", "arg1"), ("invalidates", "this")],
+        "その鍵を取り除く",
+    ),
     _entry(
         rf"^_ZN{_CV}{_NS}\d*(?:map|unordered_map)I.*E2at",
         "std::map::at",

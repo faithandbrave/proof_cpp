@@ -1,0 +1,22 @@
+-- ライブラリの契約は書かない。`at` が投げる条件も、`contains` が返すものも、
+-- `operator[]` と `erase` が鍵の在否に与える影響も、証明器が知っている。
+-- No contract is written for the library: when `at` throws, what `contains`
+-- returns, and what `operator[]` and `erase` do to whether a key is held are
+-- all known to the verifier.
+fn unchecked (m : const map&, k : int) -> int {
+    throws { false }
+}
+
+fn checked (m : const map&, k : int) -> int {
+    throws { false }
+}
+
+fn inserted (m : map*, k : int) -> int {
+    throws { false }
+}
+
+-- 取り除いたあとに引いているので、投げる。
+-- Looked up after being erased, so it throws.
+fn erased (m : map*, k : int) -> int {
+    throws { false }
+}
