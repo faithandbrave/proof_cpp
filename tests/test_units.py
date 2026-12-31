@@ -492,6 +492,18 @@ class StdlibTest(unittest.TestCase):
         self.assertEqual([c.source for c in spec.of_kind("tries_acquire")], ["arg1"])
         self.assertEqual([c.source for c in spec.of_kind("owns")], ["arg1"])
 
+    def test_a_bare_predicate_name_says_what_to_write(self) -> None:
+        """述語の名前だけ書いたとき、対象を並べて書くよう案内すること。
+
+        `ensures { engaged }` と書きたくなるが、どのオブジェクトの話かを
+        並べて書く。ただの「解決できない」だと、名前が間違っているのか
+        書き方が違うのかが分からない。
+        """
+        for name in ("engaged", "locked", "size", "contains", "valid"):
+            self.assertIn(name, symexec._STATE_PREDICATES)
+        # 述語でない名前は、これまでどおりの案内になる。
+        self.assertNotIn("foo", symexec._STATE_PREDICATES)
+
     def test_a_name_only_clause_rejects_a_condition(self) -> None:
         """状態の名前を 1 つ書く節に、条件式を書いたら読み込みで止まること。
 

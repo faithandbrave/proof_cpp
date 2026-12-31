@@ -223,6 +223,22 @@ DEFAULT_SPEC_WIDTH = 64
 # 個数として扱う状態の名前。これ以外は真偽値の状態として扱う。
 COUNTER_NAMES = {"size", "length", "capacity", "count"}
 
+# 対象を並べて書く述語。名前だけ書かれたら、そう案内する。
+_STATE_PREDICATES = frozenset(
+    COUNTER_NAMES
+    | {
+        "engaged",
+        "held",
+        "locked",
+        "valid",
+        "nul",
+        "bytes_of",
+        "contains",
+        "past_end",
+        "owned",
+    }
+)
+
 # optional などが持っている値に付ける名前。数えるものではないので 0 以上とは
 # 仮定しない。呼び出しのたびに捨て、置く契約のある呼び出しだけが置き直す。
 HELD_VALUE = "held"
@@ -8432,6 +8448,13 @@ class Verifier:
                     return value  # ポインタは場所のまま運ぶ
                 return self._value_to_bv(value)
 
+        if name in _STATE_PREDICATES:
+            # 状態を問う述語を、対象を書かずに名前だけ書いた形。`engaged` と
+            # 書きたくなるが、どのオブジェクトの話かを並べて書く。
+            raise UnsupportedConstruct(
+                f"`{name}` は状態を問う述語なので、対象を並べて書くこと"
+                f"（`{name} o` のように）。識別子としては解決できない"
+            )
         raise UnsupportedConstruct(
             f"仕様の識別子 `{name}` を解決できない"
             "（引数名か、この関数の局所変数か、`argN`、`this`、`result` を書くこと。"
