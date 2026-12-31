@@ -319,6 +319,14 @@ def recheck(directory: Path, *, timeout_ms: int = 10000) -> list[RecheckResult]:
             for field, key in (("function", "owner"), ("symbol", "symbol"))
             if field in head and entry.get(key) and head[field] != entry[key]
         ]
+        # 何を前提に置いたかも突き合わせる。問いの中身には前提が残るので証明
+        # 自体は健全だが、目録から消せば「何に依っているか」の記録が嘘になる。
+        in_head = [part for part in head.get("assumed", "").split(", ") if part]
+        if sorted(in_head) != sorted(entry.get("assumptions") or []):
+            mismatch.append(
+                f"前提（見出し {len(in_head)} 件 ／ 目録"
+                f" {len(entry.get('assumptions') or [])} 件）"
+            )
         if mismatch:
             results.append(
                 RecheckResult(
