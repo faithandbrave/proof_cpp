@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -1561,6 +1562,68 @@ def check_certificate() -> int:
         return 0
 
 
+def check_dependent_repo() -> int:
+    """値に依存する型のライブラリが、単体で配れる形に組み立つことを確かめる。
+
+    ヘッダと、検証器が持っているその知識は、食い違うと利用側が気づけない。
+    別リポジトリとして配るときは写しを置かずにここから組み立てるので、その
+    組み立てが通ること、そして組み立てたものが素のコンパイラだけで動くことを
+    見る（proof_cpp を使わなくてもライブラリとして成り立っている、という主張の
+    裏付けになる）。
+    """
+    script = ROOT / "tools" / "dependent-repo" / "make.sh"
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "proof_cpp_dependent"
+        built = subprocess.run(
+            [str(script), str(out)], capture_output=True, text=True
+        )
+        if built.returncode != 0:
+            print("NG  ライブラリの切り出し: 組み立てに失敗した")
+            print(built.stdout + built.stderr)
+            return 1
+        missing = [
+            name
+            for name in (
+                "include/proof/dependent.hpp",
+                "README.md",
+                "README.ja.md",
+                "LICENSE",
+                "CMakeLists.txt",
+                "tests/standalone.cpp",
+            )
+            if not (out / name).exists()
+        ]
+        if missing:
+            print("NG  ライブラリの切り出し: " + "、".join(missing) + " が無い")
+            return 1
+        binary = out / "standalone"
+        compiled = subprocess.run(
+            [
+                CLANG,
+                "-std=c++17",
+                "-Wall",
+                "-Wextra",
+                f"-I{out / 'include'}",
+                str(out / "tests" / "standalone.cpp"),
+                "-o",
+                str(binary),
+            ],
+            capture_output=True,
+            text=True,
+        )
+        if compiled.returncode != 0:
+            print("NG  ライブラリの切り出し: 素のコンパイラで通らなかった")
+            print(compiled.stdout + compiled.stderr)
+            return 1
+        ran = subprocess.run([str(binary)], capture_output=True, text=True)
+        if ran.returncode != 0:
+            print("NG  ライブラリの切り出し: 組み立てたものが走らなかった")
+            print(ran.stdout + ran.stderr)
+            return 1
+        print("OK  ライブラリを単体で配れる形に組み立てる")
+        return 0
+
+
 def main() -> int:
     failures = 0
     for name, std, options, want_code, want_text in CASES:
@@ -1579,6 +1642,7 @@ def main() -> int:
         else:
             print(f"OK  {label}")
     extra = check_certificate()
+    extra += check_dependent_repo()
     print()
     print(f"{len(CASES) - failures}/{len(CASES)} 件が期待どおり")
     return 1 if (failures or extra) else 0

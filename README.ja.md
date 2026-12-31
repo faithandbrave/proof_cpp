@@ -1680,6 +1680,21 @@ int first_and_last(int* p, unsigned long n)
 
 全体は [`examples/38-dependent/`](examples/38-dependent/) と [`examples/41-nonempty/`](examples/41-nonempty/) にある。
 
+#### ライブラリだけを単体で配る
+
+このライブラリはヘッダ 1 つで、C++17 のほかに何も要らない。
+proof_cpp を使わなくても「不変条件を自分で持つ型」としてのふつうの利点はある。
+単体で配れる形は、次で組み立てる。
+
+```sh
+./tools/dependent-repo/make.sh            # 既定は ../proof_cpp_dependent
+```
+
+ヘッダと、検証器が持っているその知識（[`cirproof/dependent.py`](cirproof/dependent.py)）は、食い違うと利用側が気づけない。
+写しを別リポジトリに置くとそこから離れていくので、写しは置かず、配るときにここから組み立てる。
+組み立てたものが素のコンパイラだけで走ることは、例のテストが毎回確かめている。
+公開するかどうかは人が決めることなので、このスクリプトはリモートを作らないし push もしない。最後にその手順を表示するだけである。
+
 ### 本体の途中に書く (proof_assert / proof_assume)
 
 事前条件と事後条件は関数の入口と出口にしか置けない。
@@ -2347,6 +2362,7 @@ C++ の型は実行時の値に依存できない。
 | [`cirproof/axioms.py`](cirproof/axioms.py) | 検証の出発点。言語仕様と標準ライブラリについて前提として置いていること（`--list-axioms`） |
 | [`cirproof/symexec.py`](cirproof/symexec.py) | 記号実行と検証条件の生成 |
 | [`cirproof/dependent.py`](cirproof/dependent.py) | 値に依存する型のライブラリを処理系として知っている。実体ごとに契約を組み立てる |
+| [`tools/dependent-repo/`](tools/dependent-repo/) | そのライブラリを、単体で配れる形に組み立てる |
 | [`cirproof/certificate.py`](cirproof/certificate.py) | 証明の成果物。検証条件を SMT-LIB2 として書き出し、解き直す（`--emit-proof` / `--recheck`） |
 | [`cirproof/driver.py`](cirproof/driver.py) | Clang の呼び出し、Z3 での充足可能性判定、報告 |
 

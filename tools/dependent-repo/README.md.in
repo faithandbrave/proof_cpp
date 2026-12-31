@@ -1,0 +1,62 @@
+# proof_cpp_dependent
+
+Value-dependent types for C++: refinement types and a dependent pair, as a
+single header.
+
+A C++ type cannot depend on a runtime value -- only constants may appear as
+template arguments -- so a length-indexed type is out of reach as a language
+type. Dependence on a value can still be carried as the invariant of a type,
+which is what a refinement type is and what this header provides.
+
+```cpp
+#include "proof/dependent.hpp"
+
+int clamp_to_percent(int raw)
+{
+    if (raw < 0) { raw = 0; }
+    if (raw > 100) { raw = 100; }
+    proof::ranged<int, 0, 100> p(raw);   // the range is now the type's business
+    p.add(10);                           // no overflow is possible here
+    return p.get();
+}
+```
+
+| Type | What the type carries | What it removes |
+|---|---|---|
+| `proof::ranged<T, Lo, Hi>` | the value is in `[Lo, Hi]` | the precondition against overflow |
+| `proof::fin<N>` | the index is below `N` | the bounds check on a subscript |
+| `proof::vec<T, N>` | a length of exactly `N` | the bounds check in `at` |
+| `proof::sized<T>` | a length held at run time | the length argument travelling separately |
+| `proof::non_empty<T>` | at least one element | the precondition of `front` and `back` |
+| `proof::not_null<T>` | the pointer is not null | the null check at a dereference |
+| `proof::nonzero<T>` | the value is not zero | the condition on a divisor |
+
+The header is plain C++17 and needs nothing else. On its own it gives the usual
+benefit of a type that holds its own invariant: the invariant is established
+once, where the object is built.
+
+## Proving it
+
+[proof_cpp](https://github.com/faithandbrave/proof_cpp) -- a theorem prover
+between ClangIR and LLVM IR -- knows this library. Finding an instantiation in
+the translation unit, it builds the invariants and the contracts of the members
+itself, so the checks the type removes are *proved* away rather than assumed.
+Not a line of contract is written about these types at the use site.
+
+```
+── function clamp_to_percent ──
+  → proved: no undefined behaviour, and the postcondition holds (partial correctness)
+```
+
+Without proof_cpp the preconditions are not checked at all, in the same way any
+other precondition in C++ is not.
+
+## Where this file comes from
+
+This repository is generated from proof_cpp, which holds the header and the
+knowledge the verifier has of it side by side, so the two cannot drift apart.
+Regenerate with `tools/dependent-repo/make.sh` there.
+
+## Licence
+
+MIT.

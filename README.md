@@ -1388,6 +1388,16 @@ A real linked list -- a recursive data structure -- cannot be quantified over in
 
 The whole of it is in [`examples/38-dependent/`](examples/38-dependent/) and [`examples/41-nonempty/`](examples/41-nonempty/).
 
+#### Shipping the library on its own
+
+The library is a single header and needs nothing beyond C++17. Without proof_cpp it still gives the usual benefit of a type that holds its own invariant. A form that can be shipped on its own is built with:
+
+```sh
+./tools/dependent-repo/make.sh            # ../proof_cpp_dependent by default
+```
+
+The header and what the verifier knows of it ([`cirproof/dependent.py`](cirproof/dependent.py)) cannot drift apart without the use site losing out, and a copy kept in another repository would drift. So no copy is kept: the shippable form is built from here when it is shipped. That what is built runs with a plain compiler is checked by the example tests every time. Whether to publish it is a person's decision, so the script creates no remote and pushes nothing; it prints those steps at the end.
+
 ### Inside the body (proof_assert / proof_assume)
 
 Pre- and postconditions sit only at the entry and the exit. To check what is known in between, an assertion goes in the body.
@@ -1978,6 +1988,7 @@ The first of those five can be dropped, with [the proof artifact](#leaving-the-p
 | [`cirproof/axioms.py`](cirproof/axioms.py) | The starting point: what is assumed about the language and the standard library (`--list-axioms`) |
 | [`cirproof/symexec.py`](cirproof/symexec.py) | Symbolic execution and generation of verification conditions |
 | [`cirproof/dependent.py`](cirproof/dependent.py) | The verifier's knowledge of the library of value-dependent types; writes out the contracts of each instantiation |
+| [`tools/dependent-repo/`](tools/dependent-repo/) | Builds that library into a form that can be shipped on its own |
 | [`cirproof/certificate.py`](cirproof/certificate.py) | The proof artifact: verification conditions written out as SMT-LIB2 and solved again (`--emit-proof` / `--recheck`) |
 | [`cirproof/driver.py`](cirproof/driver.py) | Invoking Clang, discharging conditions with Z3, reporting |
 
