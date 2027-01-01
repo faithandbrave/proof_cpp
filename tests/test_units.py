@@ -2401,6 +2401,35 @@ def _module_with(symbol: str) -> object:
 
 
 
+class IrHeadlineTest(unittest.TestCase):
+    """IR に付ける見出しが、並べた関数の数と合っていること。
+
+    1 つも印が付かないのに「以下の関数は検証を通した」と書くと、読んだ人は
+    書き漏れだと思う。緩めた分しか問いが無かったときにそうなる。
+    Saying "the functions listed here were verified" with nothing listed reads as
+    an omission, which happens when every obligation was among what was relaxed.
+    """
+
+    def test_an_empty_list_says_so(self):
+        """印が 1 つも無いときは、その旨を書くこと。"""
+        from cirproof.certificate import annotate_llvm_ir
+
+        text = "define i32 @_Z3addii(i32 %0) {\n  ret i32 0\n}\n"
+        out = annotate_llvm_ir(text, {}, "0" * 64, silenced=["signed-overflow"])
+        self.assertIn("印を付けた関数は無い", out)
+        self.assertIn("No function is marked", out)
+        self.assertNotIn("以下の関数は", out)
+
+    def test_a_non_empty_list_is_introduced_as_such(self):
+        """印が付いているときは、これまでどおりの見出しにすること。"""
+        from cirproof.certificate import annotate_llvm_ir
+
+        text = "define i32 @_Z3addii(i32 %0) {\n  ret i32 0\n}\n"
+        out = annotate_llvm_ir(text, {"_Z3addii": 2}, "0" * 64)
+        self.assertIn("以下の関数は検証を通した", out)
+        self.assertIn("!proof_cpp.verified", out)
+
+
 class ClauseKindUsedTest(unittest.TestCase):
     """契約に書ける節の種類が、検証器で実際に使われていること。
 

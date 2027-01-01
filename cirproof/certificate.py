@@ -566,20 +566,42 @@ def annotate_llvm_ir(
         + relaxed_note
         + "}"
     )
-    headline = (
-        "; proof_cpp: 以下の関数は検証を通した。"
-        if not silenced
-        else "; proof_cpp: 以下の関数は、緩めた分（"
-        + "、".join(silenced)
-        + "）を除いて検証を通した。緩めた分は確かめていない。"
-    )
-    headline_en = (
-        "; The functions listed here were verified; see the manifest named by the hash."
-        if not silenced
-        else "; The functions listed here were verified except for what was relaxed ("
-        + ", ".join(silenced)
-        + "), which was not checked."
-    )
+    if not per_symbol:
+        headline = (
+            "; proof_cpp: 印を付けた関数は無い。"
+            + (
+                "緩めた分（" + "、".join(silenced) + "）を除くと、"
+                "証明できた検証条件が 1 件も無かった。"
+                if silenced
+                else "証明できた検証条件が 1 件も無かった。"
+            )
+        )
+    elif not silenced:
+        headline = "; proof_cpp: 以下の関数は検証を通した。"
+    else:
+        headline = (
+            "; proof_cpp: 以下の関数は、緩めた分（"
+            + "、".join(silenced)
+            + "）を除いて検証を通した。緩めた分は確かめていない。"
+        )
+    if not per_symbol:
+        headline_en = (
+            "; No function is marked: not one verification condition came out"
+            + (
+                " once what was relaxed (" + ", ".join(silenced) + ") is set aside."
+                if silenced
+                else "."
+            )
+        )
+    else:
+        headline_en = (
+            "; The functions listed here were verified;"
+            " see the manifest named by the hash."
+            if not silenced
+            else "; The functions listed here were verified except for what was relaxed ("
+            + ", ".join(silenced)
+            + "), which was not checked."
+        )
     lines = [
         "",
         headline,
