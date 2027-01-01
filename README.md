@@ -203,7 +203,7 @@ The manifest also records which version of the tool wrote it and how many langua
 
 The answer recorded in the manifest is not covered by a hash, so it is checked another way. A `status` and the `expect` of the same entry that cannot both hold mean one of them was rewritten -- turning a `refuted` into a `proved` is enough to make the report read "all re-solved". Entries can also be removed altogether, so a query that is present while nothing in the manifest points at it is reported too. An entry can also be pointed at another query -- an easy one in place of a hard obligation -- which is caught by matching the function and mangled name written in the query's own header against the entry. What was assumed is matched the same way: the query itself still carries its assumptions, so the proof stays sound, but dropping them from the manifest would misstate what it rests on. Refuted conditions are written out too, recorded as expecting `sat` -- a counterexample exists -- so that a counterexample quietly disappearing is also reported as a disagreement.
 
-Writing out and re-solving all 120 translation units of the examples across the 71 categories re-solved every one of the 51 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run, and the whole sweep is run with [`tools/roundtrip.py`](tools/roundtrip.py), which takes each example's standard version and extra arguments from the regression table so that nothing is missed.
+Writing out and re-solving all 121 translation units of the examples across the 71 categories re-solved every one of the 51 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run, and the whole sweep is run with [`tools/roundtrip.py`](tools/roundtrip.py), which takes each example's standard version and extra arguments from the regression table so that nothing is missed.
 
 Passing `--emit-proof` together with `--emit-llvm` marks the functions in the LLVM IR that was written out.
 
@@ -1869,6 +1869,7 @@ The examples are split into one directory per category. Their comments are writt
 
 | Example | What it covers | What happens |
 |---|---|---|
+| [`waiting.cpp`](examples/72-guard/waiting.cpp) | `condition_variable::wait` and `std::atomic` | Both had contracts in the table that no example reached. Waiting while holding only that lock is right, and waiting while holding another is reported. That a non-atomic member beside an atomic one does not slip by is watched too |
 | [`std_mutex.cpp`](examples/72-guard/std_mutex.cpp) | `guarded_by` with a `std::mutex` | `guarded_by` worked with a Mutex that was only declared but not with a `std::mutex`, where an access was reported as a race even while the lock was held: useless in the form anyone would write. The cause was a difference in spelling, the name for the first member being `this.m` when something touches inside it and `this+0` when nothing does. A `std::mutex` is the former and a declared-only Mutex the latter, and only one was looked at |
 
 ### 71-mutual

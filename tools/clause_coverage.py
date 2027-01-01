@@ -13,12 +13,14 @@ sys.path.insert(0, str(root))
 
 from cirproof import spec, stdlib  # noqa: E402
 
+# 節の種類で絞らない。`std::condition_variable::wait` の `blocking` は人も
+# 書ける種類なので、ライブラリ専用の節だけを見ていたときは素通りしていた。
+# 契約の項目はどれも、例のどれかが当てていないと、壊れても気づけない。
 lib = set(spec._LIBRARY_ONLY_KINDS)
 wanted: dict[str, set[str]] = {}
 for e in stdlib.ENTRIES:
     for k, _ in e.clauses:
-        if k in lib:
-            wanted.setdefault(k, set()).add(e.name)
+        wanted.setdefault(("*" if k not in lib else k), set()).add(e.name)
 
 tests = (root / "tests" / "test_examples.py").read_text()
 paths = sorted(set(re.findall(r'"(\d\d-[\w-]+/[\w.]+\.cpp)"', tests)))
@@ -36,9 +38,12 @@ bad = 0
 for k in sorted(wanted):
     missing = sorted(n for n in wanted[k] if n not in text)
     bad += len(missing)
-    print(f"{'○' if not missing else '—'} {k:<22} 当たらない: {missing if missing else 'なし'}")
+    label = "（人も書ける節）" if k == "*" else k
+    print(f"{'○' if not missing else '—'} {label:<22} 当たらない: {len(missing)} 項目")
+    for n in missing:
+        print(f"    {n}")
 if bad:
     print(f"\n例のどれも当てていない契約が {bad} 項目ある。"
           "当たっていない契約は、壊れても気づけない")
     raise SystemExit(1)
-print("\nライブラリ専用の節を持つ契約は、すべて例から当たっている")
+print("\n契約の項目は、すべて例から当たっている")

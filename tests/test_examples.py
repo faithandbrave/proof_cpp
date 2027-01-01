@@ -327,6 +327,28 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # 待ち合わせとアトミック。
+    (
+        "72-guard/waiting.cpp",
+        "c++17",
+        {"only": ["waits", "peek_hits", "read_total"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "72-guard/waiting.cpp",
+        "c++17",
+        {"only": ["waits_holding"]},
+        1,
+        [],
+    ),
+    (
+        "72-guard/waiting.cpp",
+        "c++17",
+        {"only": ["peek_total"]},
+        1,
+        ["データ競合"],
+    ),
     # std::mutex で守ったメンバ。ロックを取っていれば通る。
     (
         "72-guard/std_mutex.cpp",

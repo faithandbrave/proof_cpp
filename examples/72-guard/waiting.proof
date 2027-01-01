@@ -1,0 +1,36 @@
+type Mixed {
+    guarded_by m { total }
+}
+
+-- そのロックだけなら待ってよい。
+-- Waiting is fine while holding only that lock.
+fn waits (s : Shared*) {
+    requires { s ≢ nullptr }
+    throws   { false }
+}
+
+-- 別のロックを持ったまま待つ。反例が出る。
+-- Waiting while holding another lock: a counterexample.
+fn waits_holding (s : Shared*, other : mutex&) {
+    requires { s ≢ nullptr }
+    throws   { false }
+}
+
+-- ロックを取らずに触る。反例が出る。
+-- Touched without the lock: a counterexample.
+fn peek_total (x : Mixed*) -> int {
+    requires { x ≢ nullptr }
+    throws   { false }
+}
+
+-- アトミックなので、ロックなしでよい。
+-- Atomic, so no lock is needed.
+fn peek_hits (x : Mixed*) -> int {
+    requires { x ≢ nullptr }
+    throws   { false }
+}
+
+fn read_total (x : Mixed*) -> int {
+    requires { x ≢ nullptr }
+    throws   { false }
+}
