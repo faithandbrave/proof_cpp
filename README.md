@@ -2310,7 +2310,13 @@ from there on.
 ### Rewriting the artifact to make it pass
 
 What `--emit-proof` writes is there to be audited. Nine ways of rewriting the
-manifest alone to make it look as though the proof passed were tried and closed.
+manifest alone to make it look as though the proof passed were tried and closed. Every
+obligation is traceable either to a place in the source (`file_name`) or to a
+function (`owner`); those that come from a contract -- `ensures`, the frame
+condition, a type invariant -- are tied to no source line and are traced by the
+function. Every file an obligation came from, headers included, is hashed and
+compared on a recheck: with the source alone, editing a header went unnoticed,
+which is exactly the case when the substance of the proof lives in a header.
 
 | Rewrite | How it is caught |
 |---|---|

@@ -3433,6 +3433,16 @@ class ManifestTamperTest(unittest.TestCase):
                 self.skipTest("成果物を書き出せなかった")
             manifest = json.loads((base / "manifest.json").read_text())
             self.assertTrue(manifest.get("entries"), "目録に問いが無い")
+            # どの問いも、ソースの位置か関数名のどちらかで辿れること。どちらも
+            # 無い問いは、何についてのものか読んだ人に分からない。契約から出る
+            # 問い（`ensures` など）はソースの行に結び付かないので、関数名の
+            # ほうで辿る。
+            orphans = [
+                entry
+                for entry in manifest["entries"]
+                if not entry.get("file_name") and not entry.get("owner")
+            ]
+            self.assertEqual(orphans, [], "出どころも関数名も無い問いがある")
             self.assertFalse(
                 self._recheck_fails(base), "書き換えていない成果物が落ちた"
             )
