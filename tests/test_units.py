@@ -2400,6 +2400,69 @@ def _module_with(symbol: str) -> object:
 
 
 
+class BilingualCommentTest(unittest.TestCase):
+    """例のコメントが、日本語と英語の両方で書かれていること。
+
+    例は読み物でもあるので、どちらの言語でも追えるようにしている。書いている
+    途中で片方を忘れても気づけない（実際、区切りの見出し 3 つで英語が
+    抜けていた）。
+    """
+
+    ROOT = Path(__file__).resolve().parent.parent
+    JAPANESE = re.compile(r"[ぁ-んァ-ヶ一-龥]")
+
+    @staticmethod
+    def _has_english(line: str) -> bool:
+        body = line.lstrip("/ ").strip().strip("-").strip()
+        if not body or body.startswith(".venv"):
+            return False
+        # `日本語 / English` の区切りもあるので、日本語を外した残りで数える。
+        tail = BilingualCommentTest.JAPANESE.sub(" ", body)
+        return bool(re.findall(r"[A-Za-z][A-Za-z'’\-]+", tail))
+
+    def _monolingual_blocks(self, text: str) -> list[tuple[int, str]]:
+        found: list[tuple[int, str]] = []
+        block: list[str] = []
+        start = 0
+        lines = text.splitlines()
+
+        def flush() -> None:
+            if not block:
+                return
+            if any(self.JAPANESE.search(x) for x in block) and not any(
+                self._has_english(x) for x in block
+            ):
+                found.append((start + 1, block[0].strip()))
+
+        for index, line in enumerate(lines):
+            if line.lstrip().startswith("//"):
+                if not block:
+                    start = index
+                block.append(line)
+            else:
+                flush()
+                block = []
+        flush()
+        return found
+
+    def test_every_example_comment_has_english(self):
+        """例のコメントの塊に、英語が1語も無いものが無いこと。"""
+        offenders = []
+        for source in sorted((self.ROOT / "examples").rglob("*.cpp")):
+            for line_no, head in self._monolingual_blocks(source.read_text()):
+                offenders.append(
+                    f"{source.relative_to(self.ROOT / 'examples')}:{line_no} {head}"
+                )
+        self.assertEqual(offenders, [], "英語の無いコメントがある")
+
+    def test_the_check_notices_a_japanese_only_comment(self):
+        """日本語だけのコメントを見落とさないこと。"""
+        text = "// 日本語だけの説明。\nint f() { return 0; }\n"
+        self.assertEqual(len(self._monolingual_blocks(text)), 1)
+        both = "// 日本語の説明。\n// An English line.\nint f() { return 0; }\n"
+        self.assertEqual(self._monolingual_blocks(both), [])
+
+
 class RecordBytesTest(unittest.TestCase):
     """クラス・構造体のバイト数が、実寸と合っていること。
 
