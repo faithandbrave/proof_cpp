@@ -518,7 +518,16 @@ def solve(
     solver = z3.Solver()
     solver.set("timeout", timeout_ms)
     solver.add(obligation.path)
-    solver.add(z3.Not(obligation.condition))
+    try:
+        solver.add(z3.Not(obligation.condition))
+    except z3.Z3Exception as exc:
+        # 真偽値でないものが条件に来た。述語の本体に数を書いた場合などで、
+        # 利用者の入力で起きる。そのまま投げると Python の traceback が出る
+        # ので、契約の誤りとして報告する。
+        raise spec_mod.SpecError(
+            f"条件が真偽値になっていない（{obligation.message}）。"
+            "数を真偽値の場所に書いていないか確かめること"
+        ) from exc
     outcome = solver.check()
     if outcome == z3.unsat:
         return CheckResult(obligation, "proved")
@@ -2519,32 +2528,41 @@ def main(argv: list[str] | None = None) -> int:
         )
         certificate.relaxed = relaxed
 
-    status = verify_file(
-        args.source,
-        spec_path,
-        std=std,
-        clang=args.clang,
-        unroll=args.unroll,
-        alias_limit=args.alias_limit,
-        timeout_ms=args.timeout,
-        only=args.only,
-        show_cir=args.show_cir,
-        show_env=args.env,
-        check_all=args.check_all,
-        check_nan=args.check_nan,
-        extra_args=extra_args or None,
-        strict_spec=args.strict_spec,
-        spec_is_default=not args.spec,
-        ignore_kinds=frozenset(
+    # 契約の誤りは、検証の途中で分かることもある（述語の本体に数を書いた場合
+    # など、解く直前まで真偽値でないと分からない）。traceback を見せずに、
+    # 仕様ファイルの誤りとして報告する。
+    try:
+        status = verify_file(
+            args.source,
+            spec_path,
+            std=std,
+            clang=args.clang,
+            unroll=args.unroll,
+            alias_limit=args.alias_limit,
+            timeout_ms=args.timeout,
+            only=args.only,
+            show_cir=args.show_cir,
+            show_env=args.env,
+            check_all=args.check_all,
+            check_nan=args.check_nan,
+            extra_args=extra_args or None,
+            strict_spec=args.strict_spec,
+            spec_is_default=not args.spec,
+            ignore_kinds=frozenset(
             kind for entry in (args.ignore_kind or []) for kind in entry.split(",")
-        ),
-        baseline=args.baseline,
-        write_baseline=args.write_baseline,
-        fail_on=args.fail_on,
-        json_out=args.json_out,
-        certificate=certificate,
-        instantiate=args.instantiate,
-    )
+            ),
+            baseline=args.baseline,
+            write_baseline=args.write_baseline,
+            fail_on=args.fail_on,
+            json_out=args.json_out,
+            certificate=certificate,
+            instantiate=args.instantiate,
+        )
+    except spec_mod.SpecError as exc:
+        paths = spec_path if isinstance(spec_path, list) else [spec_path]
+        where = "、".join(str(x) for x in paths if x) or str(args.source)
+        print(f"仕様ファイル {where} の誤り: {exc}", file=sys.stderr)
+        return 2
 
     manifest_sha = ""
     if certificate is not None:

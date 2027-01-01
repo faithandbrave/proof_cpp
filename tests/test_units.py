@@ -2792,5 +2792,29 @@ class ExampleExpectationTest(unittest.TestCase):
             + "、".join(bad),
         )
 
+
+class MalformedSpecTest(unittest.TestCase):
+    """壊れた契約で、検証器が落ちないこと。
+
+    述語の本体に数を書くと、解く直前まで真偽値でないと分からない。そのまま
+    投げると Python の traceback が出て、利用者には何が悪いのか分からない。
+    契約の誤りとして報告する。
+    """
+
+    ROOT = Path(__file__).resolve().parent.parent
+
+    def test_a_non_boolean_condition_is_reported_as_a_spec_error(self):
+        source = (self.ROOT / "cirproof" / "driver.py").read_text()
+        self.assertIn(
+            "条件が真偽値になっていない",
+            source,
+            "真偽値でない条件を契約の誤りとして報告していない",
+        )
+        self.assertIn(
+            "except spec_mod.SpecError as exc:\n        paths = spec_path",
+            source,
+            "検証の途中で出た契約の誤りを受け止めていない",
+        )
+
 if __name__ == "__main__":
     unittest.main()
