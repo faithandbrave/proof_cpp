@@ -102,11 +102,13 @@ int second_handler()
     return 0;
 }
 
-// 派生を投げて基底で受ける。実際は捕まるが、継承の関係を見ていないので
-// 確かとは言えない。確かめていないと報告する。
-// A derived object thrown and caught by its base: it is caught in fact, but the
-// inheritance is not looked at, so it cannot be called certain. Reported as
-// unchecked.
+// 派生を投げて基底で受ける。公開の単一継承（仮想でない）なら、型情報から
+// 基底をたどれるので確かだと言える。private 継承・仮想継承・多重継承は
+// たどらないので、確かめていないと報告する（実際には捕まる場合も含む）。
+// A derived object thrown and caught by its base: with public single
+// non-virtual inheritance the base can be followed through the type info, so it
+// is certain. Private, virtual and multiple inheritance are not followed and
+// are reported as unchecked, including where it is caught in fact.
 int caught_by_base()
 {
     try {
@@ -117,8 +119,8 @@ int caught_by_base()
     return 0;
 }
 
-// 型が合わない。例外は出ていく。
-// The type does not match: the exception leaves.
+// 継承の関係が無い。例外は出ていく。
+// No inheritance relation: the exception leaves.
 int caught_by_other_type()
 {
     try {

@@ -40,8 +40,9 @@ fn second_handler () -> int {
     throws { false }
 }
 
--- 派生を基底で受ける。継承を見ていないので確かとは言えない。
--- Derived caught by its base: the inheritance is not looked at.
+-- 派生を基底で受ける。公開の単一継承なので、型情報から基底をたどれる。
+-- Derived caught by its base: public single inheritance, so the base can be
+-- followed through the type info.
 fn caught_by_base () -> int {
     throws { false }
 }

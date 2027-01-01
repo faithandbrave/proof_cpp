@@ -238,6 +238,14 @@ _CATCH_TYPE_RE = re.compile(r"catch \[type #cir\.global_view<@([\w.]+)>")
 # `cir.throw %4 : !cir.ptr<!rec_Failure>, @_ZTI7Failure` の型。
 # The type of what is thrown.
 _THROW_TYPE_RE = re.compile(r"cir\.throw\s+\S+\s*:[^,]+,\s*@([\w.]+)")
+# 型情報の種類と、並んだ `@_ZTI…`。公開の単一継承（仮想でない）のときだけ
+# `__si_class_type_info` になり、3つめが基底である。private 継承・仮想継承・
+# 多重継承は `__vmi_class_type_info` になるので、基底をたどらない。
+# Itanium ABI uses `__si_class_type_info` for exactly one public non-virtual
+# base at offset zero, and its third entry is that base. Private, virtual and
+# multiple inheritance use `__vmi_class_type_info`, whose bases are not followed.
+_SI_CLASS_RE = re.compile(r"__cxxabiv120__si_class_type_infoE")
+_TYPEINFO_REF_RE = re.compile(r"global_view<@(_ZTI[\w.]+)>")
 
 RETURN_TYPE_RE = re.compile(
     r"->\s*\(?\s*(![\w.<>,!+~@:/\- ]+?)\s*(?:\{[^}]*\})?\s*\)?\s*$"
@@ -747,6 +755,9 @@ class Verifier:
         self.current_op: Op | None = None
         # オブジェクトごとの vptr の置き場所。
         self._vptr_cells: dict[int, int] = {}
+        # CIR が大きさ（バイト）を書いている記憶域。型から計算しない。
+        # Storage whose byte size CIR states; not computed from the type.
+        self._cell_bytes: dict[int, int] = {}
         # 記号の名前と、それが符号なしの型かどうか。反例の表示に使う。
         self.unsigned_symbols: set[str] = set()
         self.fspec: spec_mod.FunctionSpec | None = None
@@ -1740,6 +1751,9 @@ class Verifier:
         """
         if place.is_null or place.cell not in self.cells:
             return z3.BitVecVal(0, self.spec_width)
+        stated = self._cell_bytes.get(place.cell)
+        if stated is not None:
+            return z3.BitVecVal(stated, self.spec_width)
         info = self.cells[place.cell]
         width = self._element_bytes(info.elem_ty)
         count = self.element_count(state, place.cell)
@@ -6782,10 +6796,43 @@ class Verifier:
         ty = self.ty(tym.group(1)) if tym else PtrType(OpaqueType("!void"))
         pointee = ty.pointee if isinstance(ty, PtrType) else OpaqueType("!void")
         cell = self.new_cell("例外オブジェクト", pointee, 1)
+        # `cir.alloc.exception 8` の 8 は、その型のバイト数である。
+        sizem = re.search(r"cir\.alloc\.exception\s+(\d+)", op.header)
+        if sizem:
+            self._cell_bytes[cell] = int(sizem.group(1))
         self.alloc_state_cell(state, cell, initialized=True)
         if op.results:
             state.vals[op.results[0]] = Value(ty, Place(cell, _zero_offset()))
         return None
+
+    def _type_and_public_bases(self, type_id: str) -> list[str]:
+        """型と、その公開の単一基底を根までたどった並び。
+
+        `catch (const Base&)` が `Derived` を捕まえるのは、基底が公開で
+        曖昧でないときである。`__si_class_type_info` はその場合にだけ使われる
+        ので、たどってよい。
+        The type and its public single bases up to the root. A `catch (const
+        Base&)` catches a `Derived` when the base is public and unambiguous,
+        which is exactly when `__si_class_type_info` is used.
+        """
+        chain = [type_id]
+        seen = {type_id}
+        current = type_id
+        while True:
+            info = self.module.globals.get(current)
+            if info is None or not _SI_CLASS_RE.search(info.init_text):
+                break
+            refs = [
+                name
+                for name in _TYPEINFO_REF_RE.findall(info.init_text)
+                if name != current
+            ]
+            if not refs or refs[0] in seen:
+                break
+            current = refs[0]
+            seen.add(current)
+            chain.append(current)
+        return chain
 
     def op_cir_throw(self, op: Op, state: State):
         """例外を投げる。このパスは正常には戻らない。
@@ -6807,13 +6854,14 @@ class Verifier:
                 op.header.strip(),
             )
         thrown_type = _THROW_TYPE_RE.search(op.header)
-        surely_caught = state.in_try > 0 and (
-            (bool(self._try_catches_all) and self._try_catches_all[-1])
-            or (
-                thrown_type is not None
-                and bool(self._try_catch_types)
-                and thrown_type.group(1) in self._try_catch_types[-1]
+        caught_by_type = False
+        if thrown_type is not None and self._try_catch_types:
+            listed = self._try_catch_types[-1]
+            caught_by_type = any(
+                name in listed for name in self._type_and_public_bases(thrown_type.group(1))
             )
+        surely_caught = state.in_try > 0 and (
+            (bool(self._try_catches_all) and self._try_catches_all[-1]) or caught_by_type
         )
         if self._throw_points and state.in_try > 0:
             self._throw_points[-1].append(state.fork())
