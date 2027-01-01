@@ -405,7 +405,7 @@ CASES = [
     (
         "50-range/algorithm.cpp",
         "c++17",
-        {"only": ["count_positive", "fill_in_order", "select_median"]},
+        {"only": ["count_positive", "fill_in_order", "select_median", "holds_value"]},
         0,
         ["証明できた"],
     ),
@@ -413,6 +413,13 @@ CASES = [
         "50-range/algorithm.cpp",
         "c++17",
         {"only": ["count_across_two"]},
+        1,
+        ["別々の列から取ったイテレータ"],
+    ),
+    (
+        "50-range/algorithm.cpp",
+        "c++17",
+        {"only": ["holds_across_two"]},
         1,
         ["別々の列から取ったイテレータ"],
     ),

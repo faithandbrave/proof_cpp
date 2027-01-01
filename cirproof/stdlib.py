@@ -1536,7 +1536,7 @@ ENTRIES: list[StdEntry] = [
     # Algorithms that only take a range pair; a pair from two sequences is
     # caught.
     _entry(
-        rf"^_ZN{_NS}\d*(?:10__count_if|8count_if|5count|4iota|11partial_sum|19adjacent_difference){_TAG}I",
+        rf"^_ZN{_NS}\d*(?:10__count_if|8count_if|5count|4iota|11partial_sum|19adjacent_difference|13binary_search|8includes|9is_sorted|15is_sorted_until|9iter_swap|11equal_range|5equal|8mismatch|23lexicographical_compare){_TAG}I",
         "std::count_if / iota / partial_sum など",
         [("same_range", "true")],
         "`[first, last)` が範囲であること（[algorithms.requirements]/1）",

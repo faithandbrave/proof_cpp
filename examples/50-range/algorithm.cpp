@@ -119,3 +119,15 @@ void select_median(std::vector<int>& v)
 {
     std::nth_element(v.begin(), v.begin(), v.end());
 }
+
+// 探すだけ・見るだけのアルゴリズムも、対が同じ列から来ていなければならない。
+// Algorithms that only search or inspect need the pair from one sequence too.
+bool holds_value(std::vector<int>& v, int wanted)
+{
+    return std::binary_search(v.begin(), v.end(), wanted);
+}
+
+bool holds_across_two(std::vector<int>& a, std::vector<int>& b, int wanted)
+{
+    return std::binary_search(a.begin(), b.end(), wanted);
+}

@@ -68,3 +68,15 @@ fn fill_in_order (v : vector&) -> void {
 fn select_median (v : vector&) -> void {
     throws { false }
 }
+
+-- 同じ列。通る。
+-- One sequence: it goes through.
+fn holds_value (v : vector&, wanted : int) -> bool {
+    throws { false }
+}
+
+-- 別々の列。範囲にならない。
+-- Two sequences: no range.
+fn holds_across_two (a : vector&, b : vector&, wanted : int) -> bool {
+    throws { false }
+}
