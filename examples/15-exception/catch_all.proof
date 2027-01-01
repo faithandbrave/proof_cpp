@@ -1,0 +1,31 @@
+-- すべて捕まえるので、投げないと言える。
+-- Everything is caught, so it can be said not to throw.
+fn caught_by_all () -> int {
+    ensures { result ≡ 1 }
+    throws  { false }
+}
+
+-- 投げ直すので、投げないとは言えない。
+-- Rethrown, so it cannot be said not to throw.
+fn rethrown () -> int {
+    throws { false }
+}
+
+-- また投げるので、投げないとは言えない。
+-- Thrown again, so it cannot be said not to throw.
+fn thrown_again () -> int {
+    throws { false }
+}
+
+-- 内側で捕まえきる。
+-- Caught by the inner handler.
+fn caught_inside () -> int {
+    ensures { result ≡ 1 }
+    throws  { false }
+}
+
+-- 型を並べた catch。当たるかどうかを見ていない。
+-- A catch listing a type: whether it applies is not looked at.
+fn caught_by_type () -> int {
+    throws { false }
+}

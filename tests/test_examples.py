@@ -333,6 +333,35 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # `catch (...)` は捕まえ先が確かだが、catch の本体は実行する。
+    (
+        "15-exception/catch_all.cpp",
+        "c++17",
+        {"only": ["caught_by_all", "caught_inside"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "15-exception/catch_all.cpp",
+        "c++17",
+        {"only": ["rethrown"]},
+        1,
+        ["投げ"],
+    ),
+    (
+        "15-exception/catch_all.cpp",
+        "c++17",
+        {"only": ["thrown_again"]},
+        1,
+        ["投げ"],
+    ),
+    (
+        "15-exception/catch_all.cpp",
+        "c++17",
+        {"only": ["caught_by_type"]},
+        1,
+        ["どの catch が当たるか"],
+    ),
     # 行き先の分からない関数ポインタを呼ぶと、知っていたことを捨てる。
     (
         "44-funcptr/dispatch.cpp",

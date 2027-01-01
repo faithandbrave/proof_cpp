@@ -722,6 +722,9 @@ class Verifier:
         # 進んだ状態から catch へ入るので、資源の持ち主もその時点の
         # ものになる。入れ子の try のぶんだけ積む。
         self._throw_points: list[list[State]] = []
+        # 実行中の try が `catch (...)` を持つか（内側から順）。
+        # Whether each try being executed has a `catch (...)`, innermost last.
+        self._try_catches_all: list[bool] = []
         self._fn_address: dict[str, int] = {}
         self._address_fn: dict[int, str] = {}
         # 仮想呼び出しとして扱った行き先。報告に出す。
@@ -6272,10 +6275,15 @@ class Verifier:
 
         self._throw_points.append([])
         state.in_try += 1
+        # `catch (...)` は飛んできた例外をすべて捕まえる。CIR では
+        # `} catch all (...) {` と綴られ、型を並べた `} catch [type ...] {`
+        # と見分けられる。
+        self._try_catches_all.append("catch all" in op.header)
         try:
             states = self.exec_ops(op.region(0), [state])
         finally:
             state.in_try -= 1
+            self._try_catches_all.pop()
             points = self._throw_points.pop()
         for st in states:
             st.in_try = max(0, st.in_try - 1)
@@ -6773,9 +6781,17 @@ class Verifier:
                 "投げないと宣言した関数が `throw` に達している",
                 op.header.strip(),
             )
-        self.gaps.append(
-            "`throw` から先（例外が飛んだあと）は検証していない"
+        surely_caught = (
+            state.in_try > 0
+            and bool(self._try_catches_all)
+            and self._try_catches_all[-1]
         )
+        if self._throw_points and state.in_try > 0:
+            self._throw_points[-1].append(state.fork())
+        if not surely_caught:
+            self.gaps.append(
+                "`throw` から先（例外が飛んだあと）は検証していない"
+            )
         state.status = "return"
         state.threw = True
         # この経路は `throw` で抜ける。出口で分かる誤り（解放忘れなど）は、
