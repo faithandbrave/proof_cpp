@@ -2401,6 +2401,57 @@ def _module_with(symbol: str) -> object:
 
 
 
+class RegisteredNameTest(unittest.TestCase):
+    """登録が名指ししている関数が、実在すること。
+
+    `--only` に当たる関数が無くても終了コードは 0 なので、名前を打ち間違えた
+    登録は、何も検証しないまま通ることがある。期待する字面まで外れれば落ちるが、
+    字面がゆるい登録は素通りする。
+    """
+
+    ROOT = Path(__file__).resolve().parent.parent
+
+    def test_every_registered_function_exists(self):
+        """登録の `only` に書いた名前が、例か仕様かヘッダに出てくること。"""
+        try:
+            from tests import test_examples
+        except ImportError:
+            import test_examples
+
+        haystacks: dict[Path, str] = {}
+        headers = "".join(
+            path.read_text() for path in (self.ROOT / "include").rglob("*.h*")
+        )
+        missing = []
+        checked = 0
+        for case in test_examples.CASES:
+            path, options = case[0], case[2]
+            names = options.get("only", []) if isinstance(options, dict) else []
+            if not names:
+                continue
+            source = self.ROOT / "examples" / path
+            self.assertTrue(source.exists(), f"{path} が無い")
+            if source not in haystacks:
+                text = source.read_text()
+                proof = source.with_suffix(".proof")
+                if proof.exists():
+                    text += proof.read_text()
+                haystacks[source] = text + headers
+            for name in names:
+                checked += 1
+                bare = name.split("::")[-1]
+                # テンプレートの実体化（`twice<int>`）と解体子（`~Guard`）は、
+                # 綴りがソースと違う。実体化の引数を外し、`~` を落として探す。
+                bare = re.sub(r"<.*>", "", bare).strip().lstrip("~")
+                if not bare:
+                    continue
+                if not re.search(r"\b" + re.escape(bare) + r"\b", haystacks[source]):
+                    missing.append(f"{path}: {name}")
+        # 走査が空振りしたまま通ると、何も調べずに「きれい」と言ってしまう。
+        self.assertGreaterEqual(checked, 500, "登録の名前を読めていない")
+        self.assertEqual(missing, [], "登録が実在しない関数を名指ししている")
+
+
 class SpecNotationTest(unittest.TestCase):
     """例の仕様が読めること、記法の約束を守っていること。
 
