@@ -152,3 +152,33 @@ int through_abstract(const Abstract& a) noexcept
 {
     return a.value();
 }
+
+// 範囲外のオブジェクトへの仮想呼び出し。vptr を読むところで範囲を見ないと、
+// 検証条件が 1 つも作られないまま「証明できた」になる。
+// A virtual call on an object out of range. Without checking the range where
+// the vptr is read, not one verification condition is raised and it comes out
+// as proved.
+struct Counted
+{
+    virtual int value() const { return 1; }
+    virtual ~Counted() = default;
+};
+
+struct Doubled : Counted
+{
+    int value() const override { return 2; }
+};
+
+int call_past_the_end()
+{
+    Doubled items[4];
+    Counted* p = items;
+    return (p + 4)->value();
+}
+
+int call_within_range()
+{
+    Doubled items[4];
+    Counted* p = items;
+    return (p + 3)->value();
+}

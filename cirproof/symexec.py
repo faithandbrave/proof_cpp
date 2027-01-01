@@ -6845,6 +6845,8 @@ class Verifier:
         base = self.value_of(state, op.operands[0]) if op.operands else None
         if base is None or not isinstance(base.expr, Place):
             raise UnsupportedConstruct(f"読み取れない get_vptr: {op.header.strip()}")
+        if not base.expr.is_null:
+            self.check_bounds(state, base.expr, op)
         if base.expr.is_null or not self.check_access(
             state, base.expr, op, "仮想呼び出し（vptr の読み出し）"
         ):

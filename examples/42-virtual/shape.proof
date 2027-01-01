@@ -83,3 +83,29 @@ fn scaled_reading () -> int {
 fn through_abstract (a : const Abstract&) -> int {
     throws { false }
 }
+
+-- 仮想呼び出しの対象。契約を書いておかないと、注意が出るせいで
+-- 判定が弱まり、範囲の見落としが隠れてしまう。
+-- The target of the virtual call. Without a contract the verdict is weakened by
+-- a note, which hides the missed range check.
+fn Counted::value (this : const Counted*) -> int {
+    ensures { result ≥ 1 }
+    throws  { false }
+}
+
+fn Doubled::value (this : const Doubled*) -> int {
+    ensures { result ≥ 1 }
+    throws  { false }
+}
+
+-- 範囲外への仮想呼び出し。捕まる。
+-- A virtual call out of range: caught.
+fn call_past_the_end () -> int {
+    throws { false }
+}
+
+-- 範囲内。通る。
+-- In range: it goes through.
+fn call_within_range () -> int {
+    throws { false }
+}

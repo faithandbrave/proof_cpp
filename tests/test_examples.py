@@ -333,6 +333,21 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # 範囲外のオブジェクトへの仮想呼び出し。vptr を読むところで範囲を見る。
+    (
+        "42-virtual/shape.cpp",
+        "c++17",
+        {"only": ["call_within_range", "Counted::value", "Doubled::value"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "42-virtual/shape.cpp",
+        "c++17",
+        {"only": ["call_past_the_end"]},
+        1,
+        ["範囲外"],
+    ),
     # 構造体のポインタを歩いたときの範囲。メンバを取り出すところで見る。
     (
         "04-pointer/struct_stride.cpp",
@@ -344,7 +359,21 @@ CASES = [
     (
         "04-pointer/struct_stride.cpp",
         "c++17",
-        {"only": ["past_the_end", "past_the_end_by_subscript", "copy_past_the_end"]},
+        {"only": ["past_the_end"]},
+        1,
+        ["範囲外"],
+    ),
+    (
+        "04-pointer/struct_stride.cpp",
+        "c++17",
+        {"only": ["past_the_end_by_subscript"]},
+        1,
+        ["範囲外"],
+    ),
+    (
+        "04-pointer/struct_stride.cpp",
+        "c++17",
+        {"only": ["copy_past_the_end"]},
         1,
         ["範囲外"],
     ),
@@ -462,9 +491,9 @@ CASES = [
     (
         "24-quantifier/forall.cpp",
         "c++17",
-        {"only": ["increment_all"]},
+        {"only": ["increment_all"], "check_all": True, "timeout_ms": 60000},
         0,
-        ["証明できた"],
+        ["検証条件: 15 件（証明 15 / 反例 0 / 不明 0）"],
     ),
     (
         "27-inference/effects.cpp",

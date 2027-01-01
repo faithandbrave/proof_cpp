@@ -8,6 +8,19 @@ import ast
 import pathlib
 import subprocess
 
+# 全正当性まで確かめたいが、確かめると不安定になる登録。理由つきで除外する。
+# Registrations where asserting total correctness would make the suite flaky.
+DELIBERATE = {
+    # 到達可能性の問い合わせが時間切れになると注意が付き、判定が
+    # 「検証条件はすべて成立した（注意つき）」へ下がる。走らせ方（`-m` か
+    # スクリプトか）で結果が変わったので、判定の字面は見ずに、検証条件の
+    # 内訳（15 件すべて証明）を確かめている。
+    # A reachability query that times out adds a note and weakens the verdict,
+    # which then depends on how the suite is run, so the breakdown of the
+    # conditions is checked instead of the verdict's wording.
+    ("24-quantifier/forall.cpp", ("increment_all",)),
+}
+
 root = pathlib.Path(__file__).resolve().parent.parent
 src = (root / "tests" / "test_examples.py").read_text(encoding="utf-8")
 tree = ast.parse(src)
@@ -33,6 +46,9 @@ for element in cases:
         # `-I{…}` のように組み立てている登録は読み飛ばす。
         continue
     if code != 0 or any("全正当性" in t for t in texts):
+        continue
+    if (path, tuple(opts.get("only", []))) in DELIBERATE:
+        # 判定が走らせ方で変わるもの。理由は下の表に書いてある。
         continue
     args = [str(root / "verify"), f"examples/{path}", "--std", std]
     for name in opts.get("only", []):
