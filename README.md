@@ -2233,6 +2233,26 @@ Not impossible in principle, but outside this design, which symbolically execute
 - Priority inversion, which needs a model of the scheduler and of priorities
 - A template itself, as opposed to an instantiation of it. ClangIR holds only instantiations, so only instantiations can be proved; parameter types written `auto` let one contract attach to all of them (see [A contract on a template](#a-contract-on-a-template))
 
+### What came of counting the commonly used types
+
+Contract entries were counted per type and the types with none were worked
+through. Saying "this type has no undefined behaviour" up front was wrong twice,
+so each was tried before anything was written about it.
+
+| Type | What came of it |
+|---|---|
+| `bitset` | An index out of range is undefined; the size is written in the type and can be read |
+| `valarray` | An index out of range is undefined; the size comes from the constructor |
+| `function` | Calling an empty one throws; it is not undefined |
+| `flat_map` | Keys read the same as a `map`: adding the spelling was enough |
+| `regex` | Taking a result out of a `match_results` that has not matched is undefined |
+| `filesystem` | Dereferencing a `directory_iterator` at the end is undefined |
+| `chrono` | Holds a length of time and a point in time; a receiving contract is enough |
+| `tuple` | The index of `std::get<N>` is checked at translation time, so there is no precondition to break. The value goes through the internal `__tuple_leaf`, so elements are not followed |
+| `complex` | No precondition to break: dividing by zero is not undefined but gives inf or NaN. The arithmetic happens inside the library, which the verifier does not enter, so `--check-nan` cannot follow NaN through it |
+| `inplace_vector` | libc++ does not have it yet |
+| `mdspan` | The verifier has no way to express a multi-dimensional range; an empty contract would be counted as covered, so none is written |
+
 ### What a caller cannot show
 
 A condition the caller has no way to show cannot be a precondition: writing it
