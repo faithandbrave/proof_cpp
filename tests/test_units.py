@@ -2404,9 +2404,15 @@ def _module_with(symbol: str) -> object:
 class RegisteredNameTest(unittest.TestCase):
     """登録が名指ししている関数が、実在すること。
 
-    `--only` に当たる関数が無くても終了コードは 0 なので、名前を打ち間違えた
-    登録は、何も検証しないまま通ることがある。期待する字面まで外れれば落ちるが、
-    字面がゆるい登録は素通りする。
+    `--only` に当たる関数が無ければ検証器は終了コード 2 を返すので、名前の
+    打ち間違えは例の回帰テストでも落ちる。ただし落ち方が「終了コードが 2 で
+    期待と違う」になるだけで、どの名前が悪いのかは出ない。ここで名指しする。
+    終了コード 2 を期待する登録があれば、打ち間違えても通ってしまう。いまは
+    そういう登録は 1 件も無いので、この見張りの値打ちは名指しするところにある。
+    The verifier exits with 2 when `--only` matches nothing, so a typo already
+    fails the example tests; it fails as an unexpected exit code, though, without
+    naming the function. No registration expects 2 today, so what this guard adds
+    is the name.
     """
 
     ROOT = Path(__file__).resolve().parent.parent
