@@ -2707,5 +2707,45 @@ class NamespacePatternTest(unittest.TestCase):
             self.assertIsNotNone(entry, symbol)
             self.assertIn(want, entry.name, f"{symbol} → {entry.name}")
 
+
+class NotationCoverageTest(unittest.TestCase):
+    """仕様の記法が、例のどれかで実際に書かれていること。
+
+    書けるのに一度も試していない記法は、壊れても気づけない。契約の節を数えた
+    ときと同じで、数えてみたら `≥` `λ` `predicate` `nul` `owned` の 5 つが
+    一度も書かれていなかった。
+    """
+
+    ROOT = Path(__file__).resolve().parent.parent
+
+    def test_every_construct_appears_in_an_example(self):
+        texts = "\n".join(
+            p.read_text(encoding="utf-8")
+            for p in (self.ROOT / "examples").rglob("*.proof")
+        )
+        wanted = {
+            "≡": "≡", "≢": "≢", "≤": "≤", "≥": "≥",
+            "× (論理積)": "×", "∨": "∨", "¬": "¬", "→": "→",
+            "∀": "∀", "∃": "∃", "λ": "λ",
+            "old": "old ", "result": "result",
+            "predicate": "predicate ", "ghost": "ghost ",
+            "type": "\ntype ", "axiom": "axiom ",
+            "invariant": "invariant", "decreases": "decreases",
+            "unroll": "unroll",
+            "elem": "elem ", "bytes_of": "bytes_of", "nul": "nul ",
+            "size": "size ", "contains": "contains ", "engaged": "engaged",
+            "past_end": "past_end", "locked": "locked ", "index": "index ",
+            "valid": "valid", "capacity": "capacity", "owned": "owned",
+        }
+        missing = sorted(
+            label for label, needle in wanted.items() if needle not in texts
+        )
+        self.assertEqual(
+            missing,
+            [],
+            "例のどれも使っていない記法がある。書けるのに試していない記法は、"
+            "壊れても気づけない: " + "、".join(missing),
+        )
+
 if __name__ == "__main__":
     unittest.main()

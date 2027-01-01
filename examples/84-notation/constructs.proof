@@ -1,0 +1,56 @@
+-- `≥` を使う。
+-- Using `≥`.
+fn at_least (n : int, limit : int) -> bool {
+    ensures { result ≡ (n ≥ limit) }
+    throws  { false }
+}
+
+-- `λ r. …` で戻り値を指す。`result` と書くのと同じである。
+-- Naming the result with `λ r. …`, the same as writing `result`.
+fn doubled (n : int) -> int {
+    requires { -1000 ≤ n × n ≤ 1000 }
+    ensures  { λ r. r ≡ 2 * n }
+    throws   { false }
+}
+
+-- `nul` は終端の位置。`strlen` が返すのはこの位置そのものである。
+-- `nul` is the position of the terminator, and `strlen` returns it.
+fn len_of (s : const char*) -> size_t {
+    requires { s ≢ nullptr }
+    ensures  { result ≡ nul s }
+    throws   { false }
+}
+
+-- 述語を定義する。全称のなかから呼べる。
+-- A predicate, callable from inside a quantifier.
+predicate small (x : int) { -1000 ≤ x × x ≤ 1000 }
+
+fn sum_small (v : const vector&) -> int {
+    requires  { size v ≤ 100 }
+    requires  { ∀ j. 0 ≤ j × j < size v → small (elem v j) }
+
+    -- ループの先頭では、呼び出しを受けた記憶域について知識が落ちる。使い続ける
+    -- ものは不変条件として書き直す。述語はここでも呼べる。
+    -- At the head of the loop, what is known about storage that receives calls
+    -- is dropped; what is still needed is restated. The predicate works here too.
+    invariant { size v ≤ 100 }
+    invariant { ∀ j. 0 ≤ j × j < size v → small (elem v j) }
+    invariant { 0 ≤ i × i ≤ size v }
+
+    -- 合計の大きさを添字で抑える。定数で抑えると、最後の 1 回で境界を越える
+    -- 経路が残って保存が崩れる（66-sum と同じ）。
+    -- The total is held down by the index; a constant bound leaves a path where
+    -- the last step crosses it (the same as in 66-sum).
+    invariant { -1000 * i ≤ total × total ≤ 1000 * i }
+
+    decreases { size v - i }
+    throws    { false }
+}
+
+-- `owned` は、ガードが握っている資源を指す。
+-- `owned` names the resource a guard is holding.
+fn takes (m : mutex&) {
+    acquires { m }
+    releases { owned }
+    throws   { false }
+}

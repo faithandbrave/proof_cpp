@@ -327,6 +327,22 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # 仕様の記法のうち、例のどれも使っていなかったもの。
+    (
+        "84-notation/constructs.cpp",
+        "c++17",
+        {
+            "only": [
+                "at_least",
+                "doubled",
+                "len_of",
+                "sum_small",
+                "takes",
+            ]
+        },
+        0,
+        ["証明できた"],
+    ),
     # 終端の directory_iterator を参照外しする。未定義動作。
     (
         "83-filesystem/entries.cpp",
