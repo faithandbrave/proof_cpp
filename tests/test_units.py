@@ -2434,7 +2434,11 @@ class SpecNotationTest(unittest.TestCase):
     def test_every_example_spec_parses(self):
         """例の仕様ファイルが、どれも読めること。"""
         unreadable = []
-        for path in sorted((self.ROOT / "examples").rglob("*.proof")):
+        paths = sorted((self.ROOT / "examples").rglob("*.proof"))
+        # 走査が空振りしたまま通ると、何も調べずに「きれい」と言ってしまう。
+        # Walking nothing would report everything clean without checking it.
+        self.assertGreaterEqual(len(paths), 100, "仕様ファイルを見つけられていない")
+        for path in paths:
             try:
                 spec_mod.Parser(spec_mod.tokenize(path.read_text())).parse_file()
             except Exception as exc:  # noqa: BLE001 - 理由ごと出したい
@@ -2448,7 +2452,9 @@ class SpecNotationTest(unittest.TestCase):
     def test_multiplication_is_not_written_as_conjunction(self):
         """`×` を数どうしに使っていないこと（乗算は `*`）。"""
         offenders = []
-        for path in sorted((self.ROOT / "examples").rglob("*.proof")):
+        paths = sorted((self.ROOT / "examples").rglob("*.proof"))
+        self.assertGreaterEqual(len(paths), 100, "仕様ファイルを見つけられていない")
+        for path in paths:
             items = spec_mod.Parser(spec_mod.tokenize(path.read_text())).parse_file()
             for item in items:
                 if (path.name, getattr(item, "name", "")) in self.DELIBERATE:
@@ -2579,7 +2585,9 @@ class BilingualCommentTest(unittest.TestCase):
     def test_every_example_comment_has_english(self):
         """例のコメントの塊に、英語が1語も無いものが無いこと。"""
         offenders = []
-        for source in sorted((self.ROOT / "examples").rglob("*.cpp")):
+        sources = sorted((self.ROOT / "examples").rglob("*.cpp"))
+        self.assertGreaterEqual(len(sources), 100, "例を見つけられていない")
+        for source in sources:
             for line_no, head in self._monolingual_blocks(source.read_text()):
                 offenders.append(
                     f"{source.relative_to(self.ROOT / 'examples')}:{line_no} {head}"
