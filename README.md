@@ -2234,6 +2234,12 @@ What a function guarantees cannot be derived automatically. No procedure decides
 
 Non-linear integer arithmetic is undecidable, and problems involving floating point or quantifiers are heavy in general. An undecided result is reported as unknown, never as proved. Raising the budget sometimes helps and sometimes does not.
 
+Measured here, the following forms stop coming out:
+
+- `old` under a quantifier (`∀ j. a[j] ≡ old (a[j]) + 1`). Matching the entry and the exit of the storage element by element did not come out in two minutes. Fixing the shape at entry, written as `requires { ∀ j. … → a[j] ≡ 0 }`, takes 0.3 seconds.
+- Verifying several functions with quantifiers in one run. It slows as the expressions pile up, so split them with `--only` or raise `--timeout`.
+- The obligation itself comes out, but whether a path is reachable does not. That too is left unchecked rather than reported as proved.
+
 A quantifier in the invariant of a *type* is where this bites hardest. A type for a sorted sequence was tried in the dependent-type library: its invariant is `∀ i. ∀ j. i ≤ j → data_[i] ≤ data_[j]`, which is unfolded at every member call. Even `return a.at(i) <= a.at(j);`, with no loop, did not finish in three minutes, and a binary search did not finish in seven. A range or non-emptiness fits in a type; a relation between values does not fit in a practical time today, so that type is not included.
 
 #### The specification saying what was meant

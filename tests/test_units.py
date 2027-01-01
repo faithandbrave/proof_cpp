@@ -2401,6 +2401,47 @@ def _module_with(symbol: str) -> object:
 
 
 
+class OptionCoverageTest(unittest.TestCase):
+    """CLI の選択肢が、両方の README に書いてあること。
+
+    選択肢を足しても書き忘れれば、誰も使えない。書き方はゆれる（`` `--all` ``
+    とも `--all` とも書く）ので、バッククォートは見ずに字面だけで探す。
+    """
+
+    ROOT = Path(__file__).resolve().parent.parent
+    # 書かなくてよいもの。理由つきで並べる。
+    SKIP = {
+        "--help": "argparse が出す",
+        "--spec": "短い綴りの `-s` のほうで書いてある",
+        "--clang": "`.env.local` で渡すので、使う人は直に書かない",
+    }
+
+    def test_every_option_is_documented(self):
+        """`--help` に出る選択肢が、両方の README にあること。"""
+        import subprocess
+
+        clang = None
+        env_file = self.ROOT / ".env.local"
+        if env_file.exists():
+            for line in env_file.read_text().splitlines():
+                if line.startswith("PROOF_CPP_CLANG="):
+                    clang = line.split("=", 1)[1].strip()
+        if clang is None or not Path(clang).exists():
+            self.skipTest("ClangIR 入りの clang++ が無い")
+        usage = subprocess.run(
+            [str(self.ROOT / "verify"), "--help"],
+            capture_output=True,
+            text=True,
+            cwd=self.ROOT,
+        ).stdout
+        options = sorted(set(re.findall(r"(--[a-z][a-z0-9-]+)", usage)) - set(self.SKIP))
+        self.assertGreaterEqual(len(options), 15, "選択肢を読み取れていない")
+        for name, readme in (("日本語", "README.ja.md"), ("英語", "README.md")):
+            text = (self.ROOT / readme).read_text()
+            missing = [option for option in options if option not in text]
+            self.assertEqual(missing, [], f"{name}の README に書いていない選択肢")
+
+
 class ExitCodeTest(unittest.TestCase):
     """終了コードが README に書いたとおりであること。
 
