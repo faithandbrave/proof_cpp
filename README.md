@@ -1553,7 +1553,7 @@ Axioms buried throughout the code make the premises of a proof unreadable. They 
     検査 / checked as: signed-overflow
 ```
 
-A unit test (`AxiomTableTest`) fails if a check for undefined behaviour is added without its axiom: once the two drift apart, an "undefined behaviour" in a report can no longer be traced to the rule in the standard that it comes from.
+A unit test (`AxiomTableTest`) fails if a check for undefined behaviour is added without its axiom: once the two drift apart, an "undefined behaviour" in a report can no longer be traced to the rule in the standard that it comes from. Both directions -- removing an axiom and adding a check with none -- were tried by breaking them.
 
 ### Target environment
 
