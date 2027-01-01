@@ -2415,37 +2415,28 @@ class SolverTheoryTest(unittest.TestCase):
 
     def test_a_ghost_function_stays_uninterpreted(self):
         """`ghost fn` が未解釈関数として、整数の上に置かれること。"""
-        import subprocess
-        import tempfile
+        import z3
 
-        if not (self.ROOT / ".env.local").exists():
-            self.skipTest("ClangIR 入りの clang が要る")
-        with tempfile.TemporaryDirectory() as tmp:
-            out = Path(tmp) / "ghost"
-            subprocess.run(
-                [
-                    str(self.ROOT / "verify"),
-                    "examples/37-ghost/summation.cpp",
-                    "--std",
-                    "c++23",
-                    "--all",
-                    "--emit-proof",
-                    str(out),
-                ],
-                capture_output=True,
-                text=True,
-                cwd=self.ROOT,
+        from cirproof import symexec
+
+        items = spec_mod.Parser(
+            spec_mod.tokenize(
+                "ghost fn sum_to (n : int) : int { axiom { sum_to 0 ≡ 0 } }\n"
             )
-            queries = sorted(out.glob("*.smt2"))
-            if not queries:
-                self.skipTest("成果物を書き出せなかった")
-            texts = [path.read_text() for path in queries]
-        uninterpreted = [
-            text for text in texts if re.search(r"\(declare-fun ghost\.\S+ \(Int", text)
-        ]
-        self.assertTrue(
-            uninterpreted,
-            "`ghost fn` が未解釈関数として置かれていない（README の記述と食い違う）",
+        ).parse_file()
+        ghosts = {item.name: item for item in items if hasattr(item, "params")}
+        self.assertIn("sum_to", ghosts, "`ghost fn` を読めていない")
+        verifier = symexec.Verifier.__new__(symexec.Verifier)
+        verifier.ghosts = ghosts
+        verifier.spec_width = 64
+        decl = verifier.ghost_decl("sum_to")
+        self.assertIsInstance(decl, z3.FuncDeclRef)
+        self.assertEqual(decl.name(), "ghost.sum_to", "名前が変わっている")
+        self.assertEqual(decl.arity(), 1)
+        self.assertEqual(
+            decl.domain(0).name(),
+            "Int",
+            "補題と公理は数学の整数として読む、と README にある",
         )
 
 
