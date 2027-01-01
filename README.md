@@ -2304,6 +2304,21 @@ manifest alone to make it look as though the proof passed were tried and closed.
 An artifact with no obligations at all (everything silenced by the relaxing
 flags) yields nothing on a recheck, so that is reported as a note.
 
+What was closed, though, is rewriting the manifest alone. Rewrite an obligation's
+contents and its hash in the manifest together -- keeping the header and
+replacing the formula with something trivially `unsat` -- and the recheck passes.
+
+What `--recheck` establishes is only that **re-solving the obligations the
+artifact contains gives the same answers**. It does not establish that those
+obligations were derived from the source. Establishing that means running the
+verifier again, which is what you do if you do not trust the artifact.
+
+The hashes of the source and the contracts are in the artifact and are compared
+against the files on disk when rechecking, so a forger must leave the real source
+and contracts in place. The claim -- that this source satisfies this contract --
+cannot be redirected, but the evidence behind it can be hollowed out. Without an
+external anchor such as a signature, that cannot be closed.
+
 The proof itself cannot be rewritten: each obligation's SMT-LIB2 carries a hash.
 What was closed is the record lying.
 
