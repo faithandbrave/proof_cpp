@@ -239,7 +239,13 @@ CASES = [
         1,
         ["内側の配列（要素数 3）の外を読み書きしている"],
     ),
-    ("02-loop/sum_to.cpp", "c++17", {}, 0, ["ループ不変条件（保存）", "証明できた"]),
+    (
+        "02-loop/sum_to.cpp",
+        "c++17",
+        {},
+        0,
+        ["ループ不変条件（保存）", "証明できた", "全正当性"],
+    ),
     ("05-contract/contract_in_source.cpp", "c++17", {}, 0, ["ソース内の契約", "証明できた"]),
     # 左シフトは C++17 では未定義動作、C++20 以降は定義された動作。
     (
@@ -356,7 +362,7 @@ CASES = [
             ]
         },
         0,
-        ["証明できた"],
+        ["証明できた", "全正当性"],
     ),
     # 終端の directory_iterator を参照外しする。未定義動作。
     (
@@ -1741,7 +1747,7 @@ CASES = [
         "c++17",
         {"only": ["io_outside_lock", "bounded_loop_while_locked"], "check_all": True},
         0,
-        ["証明できた"],
+        ["証明できた", "全正当性"],
     ),
     (
         "20-starvation/holding.cpp",
@@ -2427,7 +2433,7 @@ CASES = [
         "c++17",
         {"only": ["drain_but_one", "grow_then_read"], "check_all": True},
         0,
-        ["証明できた"],
+        ["証明できた", "全正当性"],
     ),
     (
         "02-loop/container_size.cpp",
