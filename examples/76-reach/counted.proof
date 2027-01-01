@@ -1,0 +1,27 @@
+-- 収まっている。
+-- It fits.
+fn fill_fits () { throws { false } }
+fn copy_fits () { throws { false } }
+
+-- 越えている。反例が出る。
+-- It overruns: a counterexample.
+fn fill_overruns () { throws { false } }
+fn copy_overruns () { throws { false } }
+
+-- 大きさを書いてある。確かめられる。
+-- The size is written, so it can be checked.
+fn fill_sized (p : int*, n : int) {
+    requires { p ≢ nullptr }
+    requires { 0 ≤ n × n ≤ size p }
+    modifies { p }
+    throws   { false }
+}
+
+-- 大きさを書いていない。確かめていないことが報告される。
+-- The size is not written, and the check is reported as not done.
+fn fill_unsized (p : int*, n : int) {
+    requires { p ≢ nullptr }
+    requires { 0 ≤ n }
+    modifies { p }
+    throws   { false }
+}

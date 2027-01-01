@@ -327,6 +327,28 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # 個数で区切るアルゴリズム。
+    (
+        "76-reach/counted.cpp",
+        "c++17",
+        {"only": ["fill_fits", "copy_fits", "fill_sized"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "76-reach/counted.cpp",
+        "c++17",
+        {"only": ["fill_overruns", "copy_overruns"]},
+        1,
+        ["収まっている"],
+    ),
+    (
+        "76-reach/counted.cpp",
+        "c++17",
+        {"only": ["fill_unsized"]},
+        1,
+        ["確かめていない"],
+    ),
     # 照合表にあって例のどれも当てていなかった契約（確保とロック）。
     (
         "76-reach/allocation.cpp",

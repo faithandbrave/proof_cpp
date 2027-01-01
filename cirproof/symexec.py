@@ -5458,6 +5458,32 @@ class Verifier:
             return z3.SignExt(64 - width, value)
         return value
 
+    def _named_argument(
+        self,
+        name: str,
+        args: list[Value],
+        bindings: dict[str, Value],
+        result: Value | None,
+    ) -> Value:
+        """`arg0` や仮引数の名前から、その実引数を引く。"""
+        if name == "this":
+            if not args:
+                raise UnsupportedConstruct("`this` を指定したが引数がない")
+            return args[0]
+        if name == "result":
+            if result is None:
+                raise UnsupportedConstruct("`result` を指定したが戻り値がない")
+            return result
+        m = re.fullmatch(r"arg(\d+)", name)
+        if m is not None:
+            index = int(m.group(1))
+            if index >= len(args):
+                raise UnsupportedConstruct(f"`{name}` に対応する引数がない")
+            return args[index]
+        if name in bindings:
+            return bindings[name]
+        raise UnsupportedConstruct(f"`{name}` を解決できない")
+
     def _resource_target(
         self,
         clause: spec_mod.Clause,
@@ -7281,6 +7307,55 @@ class Verifier:
         # 列を書き換えるアルゴリズム。イテレータの由来にある列の要素を捨てる。
         # 捨てないと「並べ替えたあとも 0 番目は 3 のまま」という嘘を証明できて
         # しまう（実際に作り込んだ）。
+        # 先頭と個数で表す範囲。大きさの分かる領域でだけ、その個数が収まって
+        # いることを確かめる。分からない領域では、確かめていないことを報告する。
+        for clause in callee_spec.of_kind("counted_range"):
+            parts = clause.expr if isinstance(clause.expr, spec_mod.Ref) else None
+            names = (parts.name if parts else clause.source).split()
+            if len(names) != 2:
+                self._note_ignored_clause(
+                    clause, callee_spec.name, "先頭と個数の 2 つを書くこと"
+                )
+                continue
+            where, how_many = names
+            try:
+                place_arg = self._named_argument(where, args, bindings, result)
+                count_arg = self._named_argument(how_many, args, bindings, result)
+            except UnsupportedConstruct as exc:
+                self._note_ignored_clause(clause, callee_spec.name, str(exc))
+                continue
+            place = place_arg.expr
+            if not isinstance(place, Place) or place.is_null:
+                continue
+            if place.cell not in self.cells:
+                continue
+            info = self.cells[place.cell]
+            known = self.element_count(state, place.cell)
+            if known is None:
+                note = (
+                    f"`{info.name}` の大きさが分からないので、"
+                    f"{callee_spec.name} が触る個数が収まっているかどうかを"
+                    "確かめていない（契約に `size p` を書くと確かめられる）"
+                )
+                if note not in self.gaps:
+                    self.gaps.append(note)
+                continue
+            bound = known[0]
+            if bound.size() != 64:
+                bound = (
+                    z3.ZeroExt(64 - bound.size(), bound)
+                    if bound.size() < 64
+                    else z3.Extract(63, 0, bound)
+                )
+            how = self._to_offset(self._value_to_bv(count_arg))
+            self.require(
+                state,
+                z3.ULE(how + self._to_offset(place.offset), bound),
+                "out-of-bounds",
+                f"{callee_spec.name} が触る個数が `{info.name}` に収まっている",
+                op.header.strip(),
+            )
+
         # 終端まで読む文字列。大きさの分かる領域でだけ、終端がその中にあること
         # を確かめる。分からない領域で言うと、`strlen(p)` が `const char*` の
         # 引数では必ず落ちる。呼び出し側がそれを示す手立ては無いので、事前条件
