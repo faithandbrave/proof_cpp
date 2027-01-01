@@ -2400,6 +2400,55 @@ def _module_with(symbol: str) -> object:
 
 
 
+class JapaneseLineBreakTest(unittest.TestCase):
+    """日本語の文章を、文の途中で改行していないこと。
+
+    読むときに行の切れ目が意味の切れ目に見えるので、文は 1 行で書く。差分も
+    読みやすくなる。表・箇条書き・コードの中は対象にしない。
+    """
+
+    ROOT = Path(__file__).resolve().parent.parent
+    ENDERS = ("。", "：", "|", ")", "*", "`", ">", "-", "…", "）", "：")
+    SKIP_HEADS = ("#", "|", "-", "*", ">", "```")
+
+    def _broken_lines(self, text: str) -> list[tuple[int, str]]:
+        found: list[tuple[int, str]] = []
+        lines = text.splitlines()
+        in_code = False
+        for index, line in enumerate(lines):
+            if line.strip().startswith("```"):
+                in_code = not in_code
+                continue
+            stripped = line.strip()
+            if in_code or not stripped:
+                continue
+            if stripped.startswith(self.SKIP_HEADS) or re.match(r"^\d+\.", stripped):
+                continue
+            following = lines[index + 1].strip() if index + 1 < len(lines) else ""
+            if not following or following.startswith(self.SKIP_HEADS):
+                continue
+            if re.match(r"^\d+\.", following):
+                continue
+            if not line.rstrip().endswith(self.ENDERS):
+                found.append((index + 1, stripped[-40:]))
+        return found
+
+    def test_the_japanese_readme_breaks_only_between_sentences(self):
+        """日本語の README に、文の途中の改行が無いこと。"""
+        broken = self._broken_lines((self.ROOT / "README.ja.md").read_text())
+        self.assertEqual(
+            [f"{line}: …{text}" for line, text in broken],
+            [],
+            "文の途中で改行している",
+        )
+
+    def test_the_check_notices_a_break_inside_a_sentence(self):
+        """文の途中の改行を見落とさないこと。"""
+        text = "前半があって、\n後半が続く。\n"
+        self.assertEqual(len(self._broken_lines(text)), 1)
+        self.assertEqual(self._broken_lines("一文で書いてある。\n次の文である。\n"), [])
+
+
 class BilingualCommentTest(unittest.TestCase):
     """例のコメントが、日本語と英語の両方で書かれていること。
 
