@@ -660,6 +660,7 @@ class Verifier:
         self.cells: dict[int, Cell] = {}
         self.obligations: list[Obligation] = []
         self.warnings: list[str] = []
+        self.hints: list[str] = []
         self._counter = 0
         self._loop_counter = 0
         self.scope_depth = 0
@@ -1840,6 +1841,7 @@ class Verifier:
     def run_function(self, func: Func, fspec: spec_mod.FunctionSpec | None) -> FunctionResult:
         self.obligations = []
         self.warnings = []
+        self.hints = []
         self.assumed_calls = []
         self.unchecked_calls = []
         self.virtual_calls = []
@@ -2255,6 +2257,7 @@ class Verifier:
             states=finals,
             obligations=list(self.obligations),
             warnings=list(self.warnings),
+            hints=list(self.hints),
             assumed_calls=sorted(set(self.assumed_calls)),
             virtual_calls=sorted(set(self.virtual_calls)),
             stdlib_used=sorted(set(self.stdlib_used)),
@@ -7649,6 +7652,22 @@ class Verifier:
 
         self.assumed_calls.append(callee_spec.name)
 
+        # 本体から効果だけを読み取った構築。どこを書き換えたかは分かるが、書いた
+        # 値は分からない。既定のメンバ初期化子がこれにあたり、`p.a + p.b` が
+        # 桁あふれしうると報告される理由がここにある。判定は下げず、注意として
+        # 伝える（契約を書けば値まで使える）。
+        if (
+            callee_spec.clauses
+            and all(c.origin == "inferred" for c in callee_spec.clauses)
+        ) and re.search(
+            r"C[12](?:B\d+[0-9a-z_]+)?(?:I.*)?E", symbol
+        ):
+            self.hints.append(
+                f"`{callee_spec.name}` からは効果（どこを書き換えたか）だけを"
+                "読み取っている。書いた値は分からないので、既定のメンバ初期化子の"
+                "値は使えない（構築に契約を書けば使える）"
+            )
+
         # 取れたかどうかが戻り値で決まる操作（try_lock）。取れた道と取れなかった
         # 道の両方を作る。どちらか一方に決めてしまうと、続く unlock を誤って
         # 咎めるか、取れていないのに握っていることにしてしまう。
@@ -9118,6 +9137,9 @@ class FunctionResult:
     states: list[State]
     obligations: list[Obligation]
     warnings: list[str]
+    # 証明できなかったときだけ出す手がかり。通ったときに出すと、ただの雑音に
+    # なる（構築の値が分からないことは、通る関数には関係しない）。
+    hints: list[str] = field(default_factory=list)
     assumed_calls: list[str] = field(default_factory=list)
     # 仮想呼び出しとして扱った行き先。静的な型の契約だけで要約している。
     virtual_calls: list[str] = field(default_factory=list)

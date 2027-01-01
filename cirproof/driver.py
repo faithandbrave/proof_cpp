@@ -2137,6 +2137,10 @@ def verify_function(
         print(f"  [注意] {warning}")
 
     if refuted or unknown:
+        # 証明できなかったときだけ、手がかりを出す。通ったときに出すと雑音に
+        # なる（構築の値が分からないことは、通る関数には関係しない）。
+        for hint in dict.fromkeys(getattr(result, "hints", [])):
+            print(f"  [手がかり] {hint}")
         print("  → 証明できなかった")
     elif result.gaps:
         print("  → 証明しきれていない（検証が届いていない箇所がある）")
