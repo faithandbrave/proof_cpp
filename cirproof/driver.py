@@ -2340,6 +2340,12 @@ def run_recheck(directory: Path, timeout_ms: int) -> int:
     for spec_note in cert_mod.specs_are_current(directory):
         print(f"  {spec_note}")
         current = False
+    # 問いの出どころになったファイル（ヘッダを含む）も突き合わせる。ソースだけ
+    # 見ていたので、依存型ライブラリのようにヘッダ側に中身がある場合に、
+    # 書き換えても気づけなかった。
+    for input_note in cert_mod.inputs_are_current(directory):
+        print(f"  {input_note}")
+        current = False
     # 問いが 1 件も無い成果物。緩める旗で全部を黙らせると、こうなる。解き直し
     # ても何も出てこないので、「すべて解き直せた」とだけ見えるのは具合が悪い。
     if not (manifest.get("entries") or []):

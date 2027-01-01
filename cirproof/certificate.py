@@ -262,6 +262,16 @@ class Certificate:
             "source_sha256": (
                 sha256_file(self.source) if self.source and self.source.exists() else None
             ),
+            "inputs": [
+                {"path": path, "sha256": sha256_file(Path(path))}
+                for path in sorted(
+                    {
+                        entry.file_name
+                        for entry in self.entries
+                        if entry.file_name and Path(entry.file_name).exists()
+                    }
+                )
+            ],
             "specs": [
                 {
                     "path": str(path),
@@ -456,6 +466,29 @@ def source_is_current(directory: Path) -> tuple[bool, str]:
     if sha256_file(path) == digest:
         return True, f"ソース {name} は証明を書いたときと同じ"
     return False, f"ソース {name} は証明を書いたあとに変わっている"
+
+
+def inputs_are_current(directory: Path) -> list[str]:
+    """問いの出どころになったファイルが、証明を書いたときと同じかを見る。
+
+    ソースだけを照合していたので、ヘッダを書き換えても気づけなかった。依存型
+    ライブラリのように、証明の中身がヘッダ側にある場合に効かない。
+    Only the source was compared, so editing a header went unnoticed -- which
+    matters when the substance of the proof lives in a header.
+    """
+    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    notes: list[str] = []
+    for item in manifest.get("inputs", []):
+        name, digest = item.get("path"), item.get("sha256")
+        if not name or not digest:
+            continue
+        path = Path(name)
+        if not path.exists():
+            notes.append(f"入力 {name} が見つからないので照合しない")
+            continue
+        if sha256_file(path) != digest:
+            notes.append(f"入力 {name} は証明を書いたあとに変わっている")
+    return notes
 
 
 def specs_are_current(directory: Path) -> list[str]:

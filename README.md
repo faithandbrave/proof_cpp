@@ -2309,7 +2309,7 @@ from there on.
 
 ### Rewriting the artifact to make it pass
 
-What `--emit-proof` writes is there to be audited. Eight ways of rewriting the
+What `--emit-proof` writes is there to be audited. Nine ways of rewriting the
 manifest alone to make it look as though the proof passed were tried and closed.
 
 | Rewrite | How it is caught |
