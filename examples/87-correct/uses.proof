@@ -27,3 +27,53 @@ fn find_letter (text : const char*) -> const char* {
     requires { text ≢ nullptr }
     throws   { false }
 }
+
+fn any_as_int (held : any&) -> int {
+    throws { true }
+}
+
+fn third_bit (bits : bitset&) -> bool {
+    throws { false }
+}
+
+fn five_milliseconds () -> long {
+    throws { false }
+}
+
+fn callable_starts_empty () -> bool {
+    ensures { result ≡ false }
+    throws  { false }
+}
+
+fn first_of (values : initializer_list) -> int {
+    requires { 0 < size values }
+    throws   { false }
+}
+
+fn erase_one (m : map&) -> void {
+    throws { false }
+}
+
+fn queue_back (q : queue&) -> int {
+    requires { 0 < size q }
+    throws   { false }
+}
+
+fn stack_pop (s : stack&) -> void {
+    requires { 0 < size s }
+    throws   { false }
+}
+
+fn wait_a_moment () -> void {
+    throws { false }
+}
+
+fn built_from_nullopt () -> bool {
+    ensures { result ≡ false }
+    throws  { false }
+}
+
+fn build_four (p : int*) -> void {
+    requires { p ≢ nullptr × 4 ≤ size p }
+    throws   { false }
+}

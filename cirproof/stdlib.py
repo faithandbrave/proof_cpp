@@ -1594,6 +1594,15 @@ ENTRIES: list[StdEntry] = [
         "`[first, last)` が範囲であること（[algorithms.requirements]/1）。"
         "`iter_swap` は別々の列の要素を交換してよいので、ここには入れない",
     ),
+    # `iter_swap` は 2 つの要素を交換する（[alg.swap]）。別々の列の要素を
+    # 交換してよいので「対が同じ列から」は課さない。どちらも参照外しできる
+    # 場所でなければならないことだけを言う。
+    _entry(
+        rf"^_ZN{_NS}\d*" + _names("iter_swap") + rf"{_TAG}I",
+        "std::iter_swap",
+        [("writes_elements", "true")],
+        "2 つの要素を交換する。別々の列の要素でもよい",
+    ),
     # 対を 2 つ取るアルゴリズム（[alg.set.operations] ほか）。どちらの対も
     # 同じ列から来ていなければならない。1 つめだけ見ていたころは、
     # `includes(a.begin(), a.end(), b.begin(), c.end())` が素通りしていた。

@@ -19,10 +19,18 @@
 // failure, the reverse of the detection examples.
 //
 //   .venv/bin/python -m cirproof examples/87-correct/uses.cpp --std c++17
+#include <any>
+#include <bitset>
+#include <chrono>
 #include <cstring>
+#include <functional>
+#include <initializer_list>
+#include <map>
 #include <memory>
+#include <queue>
 #include <optional>
 #include <stack>
+#include <thread>
 #include <vector>
 
 // 列を空にする。
@@ -68,4 +76,83 @@ int stack_size(std::stack<int>& s)
 const char* find_letter(const char* text)
 {
     return std::strchr(text, 'a');
+}
+
+// 取り出す型が合っていれば投げない（投げうることだけを言う契約なので、
+// `throws { true }` で受ける）。
+// Casting to the type held does not throw; the contract only says it may.
+int any_as_int(std::any& held)
+{
+    return std::any_cast<int>(held);
+}
+
+// 範囲内の添字。
+// An index in range.
+bool third_bit(std::bitset<8>& bits)
+{
+    return bits.test(3);
+}
+
+// 時間の長さを数える。
+// Counting a duration.
+long five_milliseconds()
+{
+    std::chrono::milliseconds span{5};
+    return span.count();
+}
+
+// 空の function を尋ねる。呼ばなければ未定義動作は無い。
+// Asking an empty function: not calling it is no undefined behaviour.
+bool callable_starts_empty()
+{
+    std::function<int()> action;
+    return static_cast<bool>(action);
+}
+
+// 空でない初期化子並びの先頭。
+// The first of a non-empty initializer list.
+int first_of(std::initializer_list<int> values)
+{
+    return *values.begin();
+}
+
+// 持っていない鍵を消してもよい。
+// Erasing a key not held is allowed.
+void erase_one(std::map<int, int>& m)
+{
+    m.erase(1);
+}
+
+// 空でないアダプタの末尾と取り出し。
+// The back and the pop of a non-empty adaptor.
+int queue_back(std::queue<int>& q)
+{
+    return q.back();
+}
+
+void stack_pop(std::stack<int>& s)
+{
+    s.pop();
+}
+
+// 少し待つ。ロックを持っていなければ咎めない。
+// Waiting a little, which is not faulted while holding no lock.
+void wait_a_moment()
+{
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+}
+
+// `nullopt` から作る。値は入っていない。
+// Built from `nullopt`: no value is held.
+bool built_from_nullopt()
+{
+    std::optional<int> value = std::nullopt;
+    return value.has_value();
+}
+
+// まだ構築していない領域へ、個数ぶんを作る。大きさを書いてあるので収まる。
+// Constructing a count of objects in raw storage, which fits: the size is given.
+void build_four(int* p)
+{
+    std::uninitialized_fill_n(p, 4, 0);
 }
