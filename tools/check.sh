@@ -11,7 +11,8 @@
 # 契約が例から当たっているかの確認（tools/clause_coverage.py）、
 # 契約の無い呼び出しが残っていないかの確認（tools/uncovered_calls.py）、
 # 登録がいちばん強い判定まで確かめているかの確認
-# （tools/expectation_strength.py）も回す。
+# （tools/expectation_strength.py）、登録がどれも確かめていない関数が
+# 無いかの確認（tools/unchecked_functions.py）も回す。
 # 例を 132 件ぶん何度か通すので数分かかる。検証条件の種別や契約の項目を足したときに使う。
 set -e
 cd "$(dirname "$0")/.."
@@ -40,6 +41,9 @@ if [ "$1" = "--roundtrip" ]; then
 
     echo "== 登録が確かめている判定の強さ =="
     "$python" tools/expectation_strength.py
+
+    echo "== 登録が確かめていない関数 =="
+    "$python" tools/unchecked_functions.py
 fi
 
 echo

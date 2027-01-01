@@ -333,6 +333,115 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # 登録で確かめていなかった関数。いまの振る舞いを留める。
+    (
+        "18-cmemory/memcpy.cpp",
+        "c++17",
+        {"only": ["compare_fits"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "18-cmemory/memcpy.cpp",
+        "c++17",
+        {"only": ["compare_too_far"]},
+        1,
+        ["呼び出し先の事前条件"],
+    ),
+    (
+        "38-dependent/dependent.cpp",
+        "c++17",
+        {"extra_args": ["-Iinclude"], "only": ["element_at"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "24-quantifier/forall.cpp",
+        "c++17",
+        {"only": ["increment_all"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "27-inference/effects.cpp",
+        "c++17",
+        {"only": ["append"]},
+        1,
+        ["事後条件"],
+    ),
+    (
+        "29-class/stack.cpp",
+        "c++17",
+        {
+            "only": [
+                "Stack::full",
+                "Stack::pop",
+                "Stack::size",
+            ]
+        },
+        0,
+        ["証明できた"],
+    ),
+    (
+        "36-template/generic.cpp",
+        "c++17",
+        {
+            "only": [
+                "twice_int",
+                "twice_long",
+                "Ring<int, 4>::Ring",
+                "Ring<int, 4>::size",
+                "Ring<int, 4>::full",
+            ]
+        },
+        0,
+        ["証明できた"],
+    ),
+    (
+        "42-virtual/shape.cpp",
+        "c++17",
+        {
+            "only": [
+                "Reading::read",
+                "Shape::area",
+                "Sized::bytes",
+                "Square::Square",
+                "broken_area",
+                "record_bytes",
+            ]
+        },
+        0,
+        ["証明できた"],
+    ),
+    (
+        "44-funcptr/dispatch.cpp",
+        "c++17",
+        {
+            "only": [
+                "Counter::get",
+                "Counter::twice",
+                "Tagged::kind",
+                "add_one",
+                "add_two",
+            ]
+        },
+        0,
+        ["証明できた"],
+    ),
+    (
+        "45-ctor/forgot.cpp",
+        "c++17",
+        {
+            "only": [
+                "Both::Both",
+                "Both::sum",
+                "Pair::Pair",
+                "Pair::sum",
+            ]
+        },
+        0,
+        ["証明できた"],
+    ),
     # 既定のメンバ初期化子の値。契約を書けば使える。
     (
         "85-defaults/members.cpp",
