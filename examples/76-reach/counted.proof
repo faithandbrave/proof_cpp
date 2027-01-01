@@ -25,3 +25,12 @@ fn fill_unsized (p : int*, n : int) {
     modifies { p }
     throws   { false }
 }
+
+-- 越えている。反例が出る。
+-- It overruns: a counterexample.
+fn generate_overruns () { throws { false } }
+fn uninitialized_overruns () { throws { false } }
+
+-- 収まっている。
+-- It fits.
+fn generate_fits () { throws { false } }

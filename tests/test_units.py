@@ -2546,5 +2546,51 @@ class PredicateKindTest(unittest.TestCase):
             "数として表す状態を、真偽値の場所に書いている: " + "、".join(bad),
         )
 
+
+class MangledLengthTest(unittest.TestCase):
+    """マングル名の長さ接頭辞が、その名前の文字数と合っていること。
+
+    Itanium ABI は名前の前にその文字数を置く。数え違えると一度も当たらない
+    契約になり、中身が間違っていても気づけない。実際、`allocate_shared` が
+    20（正しくは 15）、`wait_for` が 9（8）、`wait_until` が 11（10）、
+    `find_first_of` と `adjacent_find` が 12（どちらも 13）と書いてあった。
+    """
+
+    def test_every_length_prefix_matches_its_name(self):
+        from cirproof import stdlib
+
+        bad = []
+        for entry in stdlib.ENTRIES:
+            pattern = entry.pattern.pattern
+            # 選択肢の中と `\d*` の直後に並ぶ「数字＋名前」を見る。名前の後ろに
+            # 続く `I`（テンプレート）や `B`（ABI タグ）、次の長さ接頭辞は
+            # 名前の一部ではないので、切り離してから数える。
+            for m in re.finditer(r"(?:\||\(\?:|\\d\*|[a-z_])(\d+)([a-z_]+)", pattern):
+                digits, name = m.group(1), m.group(2)
+                if len(name) == int(digits):
+                    continue
+                # `4sto[ilfd]` のように、名前の頭だけを書いて続きを文字クラスや
+                # 入れ子の選択肢に任せる形は通す。名前がそこで終わっているとき
+                # （次が `|` か `)` か末尾）だけを、数え違いとして拾う。
+                tail = pattern[m.end() :]
+                # 名前がそこで終わっていると言えるのは、末尾か、選択肢の区切り
+                # か、閉じ括弧か、ABI タグ（`(?:B\d+...)`）が続くときである。
+                # `4sto[ilfd]` や `5sto(?:ul|ll)` のように続きを任せる形は、
+                # 名前がまだ終わっていないので見ない。
+                complete = (
+                    tail == ""
+                    or tail[0] in "|)"
+                    or tail.startswith("(?:B")
+                )
+                if not complete:
+                    continue
+                bad.append((entry.name, digits, name, len(name)))
+        self.assertEqual(
+            bad,
+            [],
+            "長さ接頭辞が名前の文字数と合っていない: "
+            + "、".join(f"{n}: {d}{s} は {r} 文字" for n, d, s, r in bad),
+        )
+
 if __name__ == "__main__":
     unittest.main()

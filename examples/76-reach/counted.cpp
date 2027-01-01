@@ -64,3 +64,28 @@ void fill_unsized(int* p, int n)
 {
     std::fill_n(p, n, 0);
 }
+
+// 作って入れる側も、個数で範囲が決まる。
+// Generating into a range is bounded by a count too.
+#include <memory>
+
+void generate_overruns()
+{
+    int a[4];
+    std::generate_n(a, 100, [] { return 0; });
+}
+
+void generate_fits()
+{
+    int a[4];
+    std::generate_n(a, 4, [] { return 0; });
+}
+
+// まだ構築していない記憶域へ作る側も同じ。
+// Constructing into raw storage is the same.
+void uninitialized_overruns()
+{
+    alignas(int) char buf[16];
+    int* p = reinterpret_cast<int*>(buf);
+    std::uninitialized_fill_n(p, 100, 0);
+}

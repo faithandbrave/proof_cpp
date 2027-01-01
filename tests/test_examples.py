@@ -331,14 +331,21 @@ CASES = [
     (
         "76-reach/counted.cpp",
         "c++17",
-        {"only": ["fill_fits", "copy_fits", "fill_sized"]},
+        {"only": ["fill_fits", "copy_fits", "fill_sized", "generate_fits"]},
         0,
         ["証明できた"],
     ),
     (
         "76-reach/counted.cpp",
         "c++17",
-        {"only": ["fill_overruns", "copy_overruns"]},
+        {
+            "only": [
+                "fill_overruns",
+                "copy_overruns",
+                "generate_overruns",
+                "uninitialized_overruns",
+            ]
+        },
         1,
         ["収まっている"],
     ),

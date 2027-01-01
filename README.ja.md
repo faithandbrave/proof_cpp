@@ -2221,7 +2221,7 @@ size_t の幅        : 64 bit
 
 | 例 | 扱い | 内容 |
 |---|---|---|
-| [`counted.cpp`](examples/76-reach/counted.cpp) | `fill_n` / `copy_n` | 終端ではなく個数で触る範囲が決まる操作。収まることを事前条件として書くと、大きさの分からないポインタを渡す呼び出しが必ず落ちる。契約表だけに置ける節 `counted_range` を足し、大きさの分かる領域でだけ確かめ、分からない領域では確かめていないことを報告する。契約に `size p` を書けば確かめられる |
+| [`counted.cpp`](examples/76-reach/counted.cpp) | `fill_n` / `copy_n` / `generate_n` / `uninitialized_fill_n` | 終端ではなく個数で触る範囲が決まる操作。収まることを事前条件として書くと、大きさの分からないポインタを渡す呼び出しが必ず落ちる。契約表だけに置ける節 `counted_range` を足し、大きさの分かる領域でだけ確かめ、分からない領域では確かめていないことを報告する。契約に `size p` を書けば確かめられる |
 | [`allocation.cpp`](examples/76-reach/allocation.cpp) | `new (nothrow)` / `new[] (nothrow)`、`allocate_shared`、`strdup` | 投げない確保は null を返すので、確かめる義務が呼び出し側に移る。当てたところ `allocate_shared` の正規表現が `20allocate_shared` になっていた。`allocate_shared` は 15 文字なので、一度も当たっていなかった |
 | [`locks.cpp`](examples/76-reach/locks.cpp) | `lock_guard（adopt_lock）`、`unique_lock::unlock`、`shared_mutex::lock_shared` | 当てたところ検証器が z3 の例外で落ちた。`adopt_lock` の事前条件が `held this` と書いてあり、`held` は optional などが持っている値、つまり数である。ロックの保持は `locked` で書く。数を真偽値の場所に書いていないことを単体テストで見張るようにした |
 | [`containers.cpp`](examples/76-reach/containers.cpp) | `deque::pop_front`、`vector::reserve` / `data`、`string_view::remove_prefix` / `remove_suffix`、`variant::index`、`memset`、鍵が整数でない `map::count`、イテレータの対を取るアルゴリズム | 照合表にあるのに、例のどれも当てていなかった契約。当たっていない契約は、壊れても気づけない。空の `deque` から取り除く形、`data` が返したポインタを育てたあとに使う形、長さを超えて前を削る形は、どれも反例になる。`memset` を当てようとして、表の項目が届かないことが分かった。ClangIR が `cir.libc.memset` へ落とすためである。その組み込みの側は書き始めの位置しか見ておらず、`memset(a, 0, 100)` が 8 バイトの配列で通っていた。長さの検査を足し、届かない表の項目は消した |

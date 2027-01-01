@@ -626,7 +626,7 @@ ENTRIES: list[StdEntry] = [
     ),
     _entry(
         rf"^_ZN{_NS}\d*(?:18condition_variable|22condition_variable_any)"
-        rf"(?:4wait|9wait_for|11wait_until)",
+        rf"(?:4wait|8wait_for|10wait_until)",
         "std::condition_variable::wait",
         [("blocking", "true")],
         "通知が来るまで待つ。渡したロックは待っているあいだ手放される",
@@ -907,6 +907,26 @@ ENTRIES: list[StdEntry] = [
             ("writes_elements", "true"),
         ],
         "先頭から個数ぶんを埋める",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*10generate_n{_TAG}I",
+        "std::generate_n",
+        [
+            ("counted_range", "arg0 arg1"),
+            ("writes_elements", "true"),
+        ],
+        "先頭から個数ぶんを作って入れる",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*uninitialized_"
+        rf"(?:fill_n|copy_n|value_construct_n|default_construct_n)"
+        rf"{_TAG}I",
+        "std::uninitialized_fill_n など",
+        [
+            ("counted_range", "arg0 arg1"),
+            ("writes_elements", "true"),
+        ],
+        "まだ構築していない記憶域に、先頭から個数ぶんを作る",
     ),
     _entry(
         rf"^_ZN{_NS}\d*6copy_n{_TAG}I",
@@ -1224,7 +1244,7 @@ ENTRIES: list[StdEntry] = [
     # `min_element` / `max_element` は、終端を返すのが「範囲が空のとき」であって
     # 探索の失敗ではないため、ここには入れない。
     _entry(
-        rf"^_ZN{_NS}\d*(?:4find|7find_if|11find_if_not|12find_first_of|12adjacent_find"
+        rf"^_ZN{_NS}\d*(?:4find|7find_if|11find_if_not|13find_first_of|13adjacent_find"
         rf"|6search|8search_n|11lower_bound|11upper_bound|15partition_point){_TAG}I",
         "std::find など（探す側のアルゴリズム）",
         [("sets_result_unknown", "past_end"), ("same_range", "true")],
