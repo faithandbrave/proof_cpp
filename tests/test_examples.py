@@ -383,10 +383,20 @@ CASES = [
                 "shrink_suffix",
                 "variant_is_first",
                 "fill_bytes",
+                "has_name",
+                "count_ones",
+                "fill_fits",
             ]
         },
         0,
         ["証明できた"],
+    ),
+    (
+        "76-reach/containers.cpp",
+        "c++17",
+        {"only": ["fill_too_far"]},
+        1,
+        ["範囲外"],
     ),
     (
         "76-reach/containers.cpp",

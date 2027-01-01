@@ -11,6 +11,7 @@
 // and neither surfaced until it was reached.
 //
 //   .venv/bin/python -m cirproof examples/76-reach/containers.cpp --std c++17
+#include <algorithm>
 #include <cstring>
 #include <deque>
 #include <string>
@@ -105,4 +106,36 @@ bool variant_is_first(const std::variant<int, double>& v)
 void fill_bytes(char* p, int n)
 {
     std::memset(p, 0, static_cast<std::size_t>(n));
+}
+
+// 鍵が整数でない連想コンテナでも、探す操作は「その列から出たイテレータ」を返す。
+// In an associative container whose key is not an integer, a lookup still
+// returns an iterator that came out of that container.
+#include <map>
+
+bool has_name(const std::map<std::string, int>& m, const std::string& key)
+{
+    return m.count(key) != 0;
+}
+
+// イテレータの対で渡すアルゴリズム。同じ列から取っていれば通る。
+// An algorithm taking a pair of iterators: taken from the same sequence, it
+// goes through.
+long count_ones(const std::vector<int>& v)
+{
+    return std::count(v.begin(), v.end(), 1);
+}
+
+// 埋める長さが領域を越える。組み込みの memset で捕まる。
+// The length filled exceeds the region, caught by the built-in memset.
+void fill_too_far()
+{
+    char a[8];
+    std::memset(a, 0, 100);
+}
+
+void fill_fits()
+{
+    char a[8];
+    std::memset(a, 0, 8);
 }

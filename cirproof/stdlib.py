@@ -828,15 +828,11 @@ ENTRIES: list[StdEntry] = [
         ],
         "memcpy と違い、領域が重なっていてもよい",
     ),
-    _entry(
-        r"^_?memset$|^__memset_chk$",
-        "memset",
-        [
-            ("requires", "arg0 ≢ nullptr"),
-            ("modifies", "arg0[0 .. arg2 - 1]"),
-        ],
-        "",
-    ),
+    # memset はここに置かない。ClangIR が `cir.libc.memset` へ落とすので、
+    # この表には届かない。届かない契約を置いておくと、効いているつもりで
+    # 中身が間違っていても気づけない（`std::lock_guard（adopt_lock）` が
+    # 実際にそうなっていた）。書き込み先と長さの検査は symexec の
+    # `op_cir_libc_memset` にある。
     _entry(
         r"^_?memcmp$",
         "memcmp",

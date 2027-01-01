@@ -4699,6 +4699,36 @@ class Verifier:
             raise UnsupportedConstruct("memset の書き込み先がオブジェクトを指していない")
         self.check_access(state, target.expr, op, "書き込み", writing=True)
 
+        # 埋める長さが領域に収まっていること。`check_access` が見るのは書き始め
+        # の位置だけなので、長さを別に確かめないと `memset(a, 0, 100)` が 8 バイト
+        # の配列で通ってしまう。memcpy と同じ数え方をする。
+        length = self._to_offset(self._value_to_bv(self.value_of(state, m.group(1))))
+        limit = self._region_bytes(state, target.expr)
+        if limit.size() != length.size():
+            limit = (
+                z3.Extract(length.size() - 1, 0, limit)
+                if limit.size() > length.size()
+                else z3.ZeroExt(length.size() - limit.size(), limit)
+            )
+        info = self.cells.get(target.expr.cell)
+        if info is not None and (
+            info.count is not None or (target.expr.cell, "size") in state.counters
+        ):
+            self.require(
+                state,
+                z3.ULE(length + self._to_offset(target.expr.offset), limit),
+                "out-of-bounds",
+                f"memset の長さが `{info.name}` の領域に収まっている",
+                op.header.strip(),
+            )
+        else:
+            note = (
+                "memset の書き込み先の大きさが分からないため、長さが収まるか"
+                "どうかを確かめていない（契約に `size p` を書くと確かめられる）"
+            )
+            if note not in self.gaps:
+                self.gaps.append(note)
+
         filler = self.value_of(state, m.group(3))
         zeroed = (
             isinstance(filler.expr, z3.BitVecNumRef) and filler.expr.as_long() == 0

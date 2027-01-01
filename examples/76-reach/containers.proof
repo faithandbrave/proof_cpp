@@ -60,3 +60,25 @@ fn fill_bytes (p : char*, n : int) {
     modifies { p }
     throws   { false }
 }
+
+-- 鍵が整数でない連想コンテナ。
+-- An associative container whose key is not an integer.
+fn has_name (m : const map&, key : const string&) -> bool {
+    throws { false }
+}
+
+-- イテレータの対で渡す。同じ列から取っている。
+-- Passed as a pair of iterators taken from the same sequence.
+fn count_ones (v : const vector&) -> long {
+    throws { false }
+}
+
+-- 長さが領域を越える。反例が出る。
+-- The length exceeds the region: a counterexample.
+fn fill_too_far () {
+    throws { false }
+}
+
+fn fill_fits () {
+    throws { false }
+}
