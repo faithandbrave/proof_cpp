@@ -104,6 +104,18 @@ class UnsupportedConstruct(Exception):
     """検証器がまだ意味を与えていない構文に出会った。"""
 
 
+class NotationError(UnsupportedConstruct):
+    """記法の取り違え。短絡評価で飲み込まず、そのまま知らせる。
+
+    `result ≡ 2 × 3` のように乗算のつもりで `×` を書くと、`(result ≡ 2) × 3`
+    と読まれる。右側が読めないときの短絡評価がこれを飲み込むと、ただの反例に
+    なって、書き手には取り違えだと分からない。
+    A mistaken notation, not swallowed by the short-circuit: otherwise writing
+    `result ≡ 2 × 3` for multiplication comes out as a plain counterexample and
+    the writer cannot tell what went wrong.
+    """
+
+
 # --- 値と場所 --------------------------------------------------------------
 
 
@@ -8679,6 +8691,9 @@ class Verifier:
                 # an ordinary clause costs no extra solving.
                 try:
                     rhs = self._logical_operand(recur(node.rhs), op, node.rhs)
+                except NotationError:
+                    # 記法の取り違えは、左側で話が尽きていても知らせる。
+                    raise
                 except UnsupportedConstruct:
                     # 右側が読めなかった。左側で話が尽きているなら、読む必要も
                     # ない。求解を1回だけここで使う。
@@ -9465,7 +9480,7 @@ class Verifier:
         来たところで止める。
         """
         if not isinstance(value, Value) and not z3.is_bool(value):
-            raise UnsupportedConstruct(
+            raise NotationError(
                 f"`{op}` の項に数が来ている（`{spec_mod.unparse(node)}`）。"
                 "`×` は論理積で、乗算は `*` と書く。"
                 "真偽として使いたいなら `≢ 0` のように比較を書くこと"

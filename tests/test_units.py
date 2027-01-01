@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 import tempfile
@@ -2398,6 +2399,87 @@ def _module_with(symbol: str) -> object:
 
     return _Module()
 
+
+
+class SpecNotationTest(unittest.TestCase):
+    """例の仕様が読めること、記法の約束を守っていること。
+
+    この記法では `×` が論理積で、乗算は `*` である。見た目が近いので取り違え
+    やすい。字面で探すと `0 ≤ i × i ≤ 4` のように、別々の連言にまたがった
+    `4 × 0` を拾ってしまうので、構文木で見る。
+    """
+
+    ROOT = Path(__file__).resolve().parent.parent
+
+    @staticmethod
+    def _numeric_conjunctions(node, found: list) -> None:
+        if node is None or node.__class__.__module__ != spec_mod.__name__:
+            return
+        numbers = (spec_mod.Num, spec_mod.Real)
+        if isinstance(node, spec_mod.Binary) and node.op in ("×", "∨"):
+            # `×` は優先順位がいちばん低いので、誤用は「両側が数」ではなく
+            # 「項の一方が数」の形で現れる。
+            if isinstance(node.lhs, numbers) or isinstance(node.rhs, numbers):
+                found.append(node)
+        if not dataclasses.is_dataclass(node):
+            return
+        for field in dataclasses.fields(node):
+            value = getattr(node, field.name)
+            if isinstance(value, list):
+                for item in value:
+                    SpecNotationTest._numeric_conjunctions(item, found)
+            else:
+                SpecNotationTest._numeric_conjunctions(value, found)
+
+    def test_every_example_spec_parses(self):
+        """例の仕様ファイルが、どれも読めること。"""
+        unreadable = []
+        for path in sorted((self.ROOT / "examples").rglob("*.proof")):
+            try:
+                spec_mod.Parser(spec_mod.tokenize(path.read_text())).parse_file()
+            except Exception as exc:  # noqa: BLE001 - 理由ごと出したい
+                unreadable.append(f"{path.name}: {exc}")
+        self.assertEqual(unreadable, [])
+
+    # わざと誤りを書いてある例。止まることを見せるためのもの。
+    # Deliberately wrong, to show that the run stops.
+    DELIBERATE = {("constructs.proof", "six_by_multiplication")}
+
+    def test_multiplication_is_not_written_as_conjunction(self):
+        """`×` を数どうしに使っていないこと（乗算は `*`）。"""
+        offenders = []
+        for path in sorted((self.ROOT / "examples").rglob("*.proof")):
+            items = spec_mod.Parser(spec_mod.tokenize(path.read_text())).parse_file()
+            for item in items:
+                if (path.name, getattr(item, "name", "")) in self.DELIBERATE:
+                    continue
+                for clause in getattr(item, "clauses", []):
+                    found: list = []
+                    self._numeric_conjunctions(clause.expr, found)
+                    if found:
+                        offenders.append(f"{path.name}: {clause.source}")
+        self.assertEqual(offenders, [], "`×` は論理積で、乗算は `*` である")
+
+    def test_the_check_notices_a_number_used_as_a_conjunct(self):
+        """数が連言の項になっている形を見落とさないこと。
+
+        `×` は優先順位がいちばん低いので、`result ≡ 2 × 3` は
+        `(result ≡ 2) × 3` と読まれる。誤用は「両側が数」ではなく
+        「項の一方が数」の形で現れる。
+        """
+        items = spec_mod.Parser(
+            spec_mod.tokenize("fn f () -> int { ensures { result ≡ 2 × 3 } }")
+        ).parse_file()
+        found: list = []
+        self._numeric_conjunctions(items[0].clauses[0].expr, found)
+        self.assertEqual(len(found), 1)
+
+        fine = spec_mod.Parser(
+            spec_mod.tokenize("fn g () -> int { ensures { result ≡ 2 * 3 } }")
+        ).parse_file()
+        found = []
+        self._numeric_conjunctions(fine[0].clauses[0].expr, found)
+        self.assertEqual(found, [])
 
 
 class JapaneseLineBreakTest(unittest.TestCase):

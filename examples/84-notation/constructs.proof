@@ -54,3 +54,10 @@ fn takes (m : mutex&) {
     releases { owned }
     throws   { false }
 }
+
+-- 乗算を `×` と書いた契約。記法の取り違えとして止まる。
+-- A contract writing multiplication as `×`: stopped as a mistaken notation.
+fn six_by_multiplication () -> int {
+    ensures { result ≡ 2 × 3 }
+    throws  { false }
+}

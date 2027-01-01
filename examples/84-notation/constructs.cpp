@@ -56,3 +56,14 @@ void takes(std::mutex& m)
 {
     m.lock();
 }
+
+// 乗算のつもりで `×` を書いた場合。`×` は論理積で優先順位がいちばん低いので、
+// `result ≡ 2 × 3` は `(result ≡ 2) × 3` と読まれる。黙って別の意味になるので、
+// 数が連言の項に来たところで止めて、取り違えだと伝える。
+// Writing `×` for multiplication. It is conjunction and binds loosest, so
+// `result ≡ 2 × 3` reads as `(result ≡ 2) × 3`. The meaning changes silently,
+// so a number as a conjunct stops the run and is reported as the mix-up it is.
+int six_by_multiplication()
+{
+    return 2 * 3;
+}
