@@ -492,6 +492,9 @@ def annotate_llvm_ir(
 
     out = _DEFINE_RE.sub(attach, text)
     summary_id = next_id
+    # 緩めた分は、まとめの節にも残す。関数ごとの節にしか入れていなかったので、
+    # 書き出す関数が 1 つも無いときに、緩めたことがどこにも出ていなかった。
+    relaxed_note = (', !"ignored: ' + ", ".join(silenced) + '"') if silenced else ""
     nodes.append(
         "!"
         + str(summary_id)
@@ -499,12 +502,27 @@ def annotate_llvm_ir(
         + manifest_sha
         + '", i64 '
         + str(len(per_symbol))
+        + relaxed_note
         + "}"
+    )
+    headline = (
+        "; proof_cpp: 以下の関数は検証を通した。"
+        if not silenced
+        else "; proof_cpp: 以下の関数は、緩めた分（"
+        + "、".join(silenced)
+        + "）を除いて検証を通した。緩めた分は確かめていない。"
+    )
+    headline_en = (
+        "; The functions listed here were verified; see the manifest named by the hash."
+        if not silenced
+        else "; The functions listed here were verified except for what was relaxed ("
+        + ", ".join(silenced)
+        + "), which was not checked."
     )
     lines = [
         "",
-        "; proof_cpp: 以下の関数は検証を通した。",
-        "; The functions listed here were verified; see the manifest named by the hash.",
+        headline,
+        headline_en,
         f"!proof_cpp.verified = !{{{', '.join('!' + str(i) for i in per_symbol.values())}}}"
         if per_symbol
         else "!proof_cpp.verified = !{}",

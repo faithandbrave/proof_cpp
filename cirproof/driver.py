@@ -2520,6 +2520,16 @@ def main(argv: list[str] | None = None) -> int:
         )
         if status == 0:
             emit_llvm_ir(args.source, std, args.clang, args.emit_llvm, extra_args or None)
+            if certificate is None and relaxed:
+                # 成果物を書き出さないときでも、緩めた分は IR に残す。残さないと、
+                # 緩めて通した IR と、検査を全部通した IR が見分けられない。
+                # 4 つの出口（画面・IR の印・成果物・JSON）のうち、ここだけが
+                # 黙っていた。
+                text = args.emit_llvm.read_text(encoding="utf-8")
+                args.emit_llvm.write_text(
+                    cert_mod.annotate_llvm_ir(text, {}, "", relaxed),
+                    encoding="utf-8",
+                )
             if certificate is not None:
                 # 検証を通った関数に、LLVM IR のメタデータとして印を付ける。
                 # 後段の道具から「どの関数が検証済みか」を読めるようにする。

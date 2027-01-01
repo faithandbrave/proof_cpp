@@ -2592,5 +2592,35 @@ class MangledLengthTest(unittest.TestCase):
             + "、".join(f"{n}: {d}{s} は {r} 文字" for n, d, s, r in bad),
         )
 
+
+class RelaxedIrMarkTest(unittest.TestCase):
+    """緩めて通した LLVM IR に、緩めた分が残ること。
+
+    画面・成果物・JSON には出していたが、IR の印だけは `--emit-proof` を
+    付けたときにしか書いておらず、しかも関数ごとの節にしか入れていなかった。
+    書き出す関数が 1 つも無いと、緩めたことがどこにも出なかった。
+    """
+
+    def test_the_mark_says_what_was_relaxed(self):
+        from cirproof import certificate as cert_mod
+
+        text = cert_mod.annotate_llvm_ir(
+            "define i32 @f() {\n  ret i32 0\n}\n",
+            {},
+            "",
+            ["division-by-zero"],
+        )
+        self.assertIn("division-by-zero", text, "緩めた分が IR に残っていない")
+        self.assertIn("ignored: division-by-zero", text, "節に残っていない")
+
+    def test_a_clean_run_does_not_claim_anything_was_relaxed(self):
+        from cirproof import certificate as cert_mod
+
+        text = cert_mod.annotate_llvm_ir(
+            "define i32 @f() {\n  ret i32 0\n}\n", {"f": 3}, "abc", None
+        )
+        self.assertNotIn("ignored", text)
+        self.assertIn("検証を通した", text)
+
 if __name__ == "__main__":
     unittest.main()
