@@ -2065,7 +2065,8 @@ class Verifier:
             if not kept:
                 self.gaps.append(
                     "事前条件を同時に満たす入力が無い（契約が矛盾しているため、"
-                    "この関数については何も確かめられていない）"
+                    "この関数については何も確かめられていない）。"
+                    "`requires` を 1 つずつ外して、どれが矛盾しているかを見ること"
                 )
             states = kept
 
@@ -7024,7 +7025,8 @@ class Verifier:
             # 黙って外部関数として扱うと、解放漏れの検査が消えてしまう。
             self.gaps.append(
                 f"`{symbol}` は確保または解放の関数に見えるが、既知の形に当たらない"
-                "（資源の検査が行われていない）"
+                "（資源の検査が行われていない）。契約に `allocates` や `frees` を"
+                "書けば検査できる"
             )
 
         if callee_spec is None:
@@ -7857,7 +7859,8 @@ class Verifier:
         if holding and not measures:
             self.gaps.append(
                 "ロック（" + "、".join(holding) + "）を保持したままのループに"
-                "停止性の測度が無い。止まる保証がないと、ほかのスレッドが待たされ続ける"
+                "停止性の測度が無い。止まる保証がないと、ほかのスレッドが"
+                "待たされ続ける。`decreases` を書けば止まることを示せる"
             )
         if invariants or measures:
             # ループ不変条件でも `old` を使えるようにする。入口からどう変わったか
