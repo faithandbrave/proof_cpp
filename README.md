@@ -909,6 +909,14 @@ type Counter {
 }
 ```
 
+Misspelling the lock's name leaves that member guarded by a lock that does not exist, and nothing will make it pass. The name appears in the report as written, so a name you do not recognise is a spelling to check. A member's name appears only in ClangIR's `get_member`, so the verifier cannot say that the type has no such member.
+
+```
+── function Counter::peek ──
+  [counterexample] data race: access to shared data without the lock
+         `this.value` is guarded by `this.mutex_typo`, but read without holding the lock
+```
+
 The declaration applies not only to `this` but to any object of that type passed in as an argument. If `transfer(Account& to)` touches `to.balance`, then `to.guard` must be held. Its own lock guards nothing over there.
 
 ```
