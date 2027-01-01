@@ -333,6 +333,21 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # 構造体のポインタを歩いたときの範囲。メンバを取り出すところで見る。
+    (
+        "04-pointer/struct_stride.cpp",
+        "c++17",
+        {"only": ["within_range"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "04-pointer/struct_stride.cpp",
+        "c++17",
+        {"only": ["past_the_end", "past_the_end_by_subscript"]},
+        1,
+        ["範囲外"],
+    ),
     # memset の長さが領域に収まっているか。詰め物を含めて数える。
     (
         "18-cmemory/memset.cpp",

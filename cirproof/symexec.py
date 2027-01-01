@@ -252,11 +252,13 @@ def _split_record_members(body: str) -> list[str]:
     members: list[str] = []
     depth = 0
     current: list[str] = []
+    previous = ""
     for ch in body:
         if ch in "<([":
             depth += 1
-        elif ch in ">)]":
+        elif ch in ">)]" and not (ch == ">" and previous == "-"):
             depth -= 1
+        previous = ch
         if ch == "," and depth == 0:
             members.append("".join(current))
             current = []
@@ -5474,6 +5476,11 @@ class Verifier:
         if not self.check_access(state, base.expr, op, "メンバへのアクセス"):
             state.vals[op.results[0]] = Value(ptr_ty, null_place())
             return None
+        # メンバを取り出す先が、そのオブジェクトの範囲に入っていること。
+        # メンバごとに別の記憶域として扱うので、ここで見ないと範囲外の位置が
+        # 先頭 0 の記憶域に化けて、以後どこでも捕まらない。
+        # `S* p = a; (p + 4)->a` が通っていた。
+        self.check_bounds(state, base.expr, op)
         parent = self.cell_of(base.expr)
         if parent is None:
             raise UnsupportedConstruct("メンバを取り出す先の記憶域が分からない")
@@ -9049,9 +9056,13 @@ class Verifier:
             lo = hi = zero
         return (place, place.offset + lo, place.offset + hi)
 
-    @staticmethod
-    def _element_bytes(ty) -> int:
-        """要素1つの大きさ。バイト単位の範囲を添字に直すのに使う。"""
+    def _element_bytes(self, ty) -> int:
+        """要素1つの大きさ。バイト単位の範囲を添字に直すのに使う。
+
+        クラス・構造体は実寸を数える。1 と数えると、`S* p = a;` のあとの
+        `(p + 4)->a` が 4 バイトしか進まず、32 バイトの領域に収まって
+        見えてしまう。数えられないときだけ 1 に落とす。
+        """
         if isinstance(ty, (IntType, FloatType)):
             return max(1, ty.width // 8)
         if isinstance(ty, BoolType):
@@ -9059,7 +9070,11 @@ class Verifier:
         if isinstance(ty, PtrType):
             return 8
         if isinstance(ty, ArrayType):
-            return Verifier._element_bytes(ty.element)
+            return self._element_bytes(ty.element)
+        if isinstance(ty, OpaqueType):
+            size = self._record_bytes(ty)
+            if size is not None:
+                return size
         return 1
 
     def _spans_disjoint(self, a, b):

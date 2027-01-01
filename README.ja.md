@@ -227,7 +227,7 @@ $ ./verify --recheck proof/
 ソースのハッシュも控えてあるので、コードを直したあとの古い証明が、新しいコードの証明として通ることもない。
 反例が出た検証条件も書き出す。そちらは `sat`（反例がある）を期待する側として記録し、解き直して反例が消えていれば食い違いとして報告する。
 
-全 85 カテゴリ・140 翻訳単位の例を書き出して解き直したところ、51 種別の検証条件がすべて解き直せた。
+全 85 カテゴリ・141 翻訳単位の例を書き出して解き直したところ、51 種別の検証条件がすべて解き直せた。
 この掃き出しは [`tools/roundtrip.py`](tools/roundtrip.py) で回す。
 例ごとの言語バージョンと追加引数は回帰テストの一覧から読むので、`-Iinclude` が要る例や、C++17 でしか出ない種別（シフトの検査など）を取りこぼさない。
 例のテストでは、種別が互いに違う 5 例を毎回往復させている。
@@ -1995,6 +1995,8 @@ size_t の幅        : 64 bit
 | [`lifetime.cpp`](examples/04-pointer/lifetime.cpp) | 寿命 | ダングリングポインタ・null・未初期化ポインタを検出 |
 | [`pointer.cpp`](examples/04-pointer/pointer.cpp) / [`pointer.proof`](examples/04-pointer/pointer.proof) | ポインタ引数 | null を渡されうることを前提に検査する |
 | [`alias.cpp`](examples/04-pointer/alias.cpp) / [`alias.proof`](examples/04-pointer/alias.proof) | 別名 | 2つ、および3つのポインタ引数が同じオブジェクトを指す場合を調べる。分け方ごとに経路を分ける |
+| [`struct_stride.cpp`](examples/04-pointer/struct_stride.cpp) | 構造体のポインタを歩いたときの範囲 | メンバは別の記憶域として扱うので、メンバを取り出すところで範囲を見ないと、範囲外の位置が先頭 0 の記憶域に化けて以後どこでも捕まらない。歩幅は構造体の実寸（詰め物を含む）である |
+
 
 ### 05-contract — 契約と関数をまたぐ検証
 

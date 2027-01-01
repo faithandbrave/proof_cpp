@@ -2451,6 +2451,19 @@ class RecordBytesTest(unittest.TestCase):
         nested = '!cir.struct<"Nest" {data !rec_Pad, data !s8i}>'
         self.assertEqual(verifier._record_bytes(nested), 12)
 
+    def test_a_function_pointer_member_is_split_correctly(self):
+        """関数の型の `->` を括弧として数えないこと。
+
+        数えると深さが狂い、要素の切れ目を見失う。44-funcptr の例が
+        「型が読めない」で止まった。
+        """
+        verifier = self._verifier({})
+        text = (
+            '!cir.struct<"Holder" {data !cir.ptr<!cir.func<(!s32i) -> !s32i>>,'
+            " data !s32i}>"
+        )
+        self.assertEqual(verifier._record_bytes(text), 16)
+
     def test_an_unsizeable_member_gives_none(self):
         """数えられない要素があれば None を返すこと。
 

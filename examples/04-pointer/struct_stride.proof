@@ -1,0 +1,18 @@
+-- 範囲内。通る。
+-- In range: it goes through.
+fn within_range () -> int {
+    ensures { result ≡ 7 }
+    throws  { false }
+}
+
+-- 末尾の次。範囲外として捕まる。
+-- One past the end: caught as out of bounds.
+fn past_the_end () -> int {
+    throws { false }
+}
+
+-- 添字で書いても同じ。
+-- The same written with a subscript.
+fn past_the_end_by_subscript () -> int {
+    throws { false }
+}
