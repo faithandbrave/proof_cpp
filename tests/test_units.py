@@ -2594,6 +2594,8 @@ class MangledLengthTest(unittest.TestCase):
 
 
 class RelaxedIrMarkTest(unittest.TestCase):
+    ROOT = Path(__file__).resolve().parent.parent
+
     """緩めて通した LLVM IR に、緩めた分が残ること。
 
     画面・成果物・JSON には出していたが、IR の印だけは `--emit-proof` を
@@ -2612,6 +2614,19 @@ class RelaxedIrMarkTest(unittest.TestCase):
         )
         self.assertIn("division-by-zero", text, "緩めた分が IR に残っていない")
         self.assertIn("ignored: division-by-zero", text, "節に残っていない")
+
+    def test_the_json_carries_the_assumptions(self):
+        """CI が読む JSON にも、置いた前提が出ること。
+
+        画面と成果物と解き直しには出していたが、JSON にだけ入っていなかった。
+        どの出口から見ても、証明が何の上に立っているかが分かるようにする。
+        """
+        source = (self.ROOT / "cirproof" / "driver.py").read_text()
+        self.assertIn(
+            '"assumptions": [',
+            source,
+            "関数ごとの JSON に assumptions が無い",
+        )
 
     def test_a_clean_run_does_not_claim_anything_was_relaxed(self):
         from cirproof import certificate as cert_mod

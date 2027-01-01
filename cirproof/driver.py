@@ -2113,6 +2113,14 @@ def verify_function(
                 "proved": len(proved),
                 "refuted": len(refuted),
                 "unknown": len(unknown),
+                # 検証せずに置いた前提。画面と成果物と解き直しには出していたが、
+                # CI が読む JSON にだけ入っていなかった。証明がこの前提の上に
+                # 立っていることは、どの出口でも分かるようにする。
+                "assumptions": [
+                    c.source
+                    for c in (fspec.of_kind("assume") if fspec else [])
+                    if c.origin != "inferred"
+                ],
                 "gaps": list(result.gaps),
                 "obligations": [
                     {
