@@ -1077,16 +1077,17 @@ def verify_file(
     # この翻訳単位にあって、検証の対象にしなかった関数。`--only` で絞った分や、
     # 契約の無い分がここに入る。成果物が「このファイルを検証した」と読まれない
     # ように、見ていない範囲も残す。
+    looked_at = {func.symbol for func, _ in targets}
+    not_verified = sorted(
+        demangle(symbol)
+        for symbol, func in module.funcs.items()
+        if func.body
+        and symbol not in looked_at
+        and stdlib.find(symbol) is None
+        and not is_generated(symbol)
+    )
     if certificate is not None:
-        looked_at = {func.symbol for func, _ in targets}
-        certificate.not_verified = sorted(
-            demangle(symbol)
-            for symbol, func in module.funcs.items()
-            if func.body
-            and symbol not in looked_at
-            and stdlib.find(symbol) is None
-            and not is_generated(symbol)
-        )
+        certificate.not_verified = list(not_verified)
 
     known = read_baseline(baseline) if baseline is not None else None
     report: list[dict] = []
@@ -1227,6 +1228,11 @@ def verify_file(
                     # 検査を緩めたなら、その内容。CI が読むのはこの出力なので、
                     # 残さないと「失敗なし」としか見えない。
                     "relaxed": _relaxed_note(ignore_kinds, baseline, fail_on),
+                    # 検証の出発点として置いた公理と、見ていない関数。成果物に
+                    # は残していたが、JSON には入っていなかった。CI から「何の
+                    # 上に立った証明か」「どこを見ていないか」を読めるようにする。
+                    "premises": [a.ident for a in axioms_mod.LANGUAGE_AXIOMS],
+                    "not_verified_functions": list(not_verified or []),
                     "functions": report,
                 },
                 ensure_ascii=False,
@@ -1236,6 +1242,17 @@ def verify_file(
             encoding="utf-8",
         )
         print(f"機械で読める結果を書き出した: {json_out}")
+
+    # 検査を緩めたことを、画面にも必ず出す。いちばん読まれる出口なのに、
+    # `--emit-llvm` を付けたときにしか出ていなかった。JSON と成果物には
+    # 残していたので、画面だけを見た人が「全部確かめた」と読む形だった。
+    relaxed_here = _relaxed_note(ignore_kinds, baseline, fail_on)
+    if relaxed_here:
+        print(
+            "検査を緩めて走らせた（"
+            + "、".join(relaxed_here)
+            + "）。緩めた分は確かめていない"
+        )
 
     if write_baseline is not None:
         write_baseline.write_text(

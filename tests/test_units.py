@@ -2628,6 +2628,26 @@ class RelaxedIrMarkTest(unittest.TestCase):
             "関数ごとの JSON に assumptions が無い",
         )
 
+    def test_the_screen_says_when_checks_were_relaxed(self):
+        """画面にも、緩めたことが出ること。
+
+        いちばん読まれる出口なのに、`--emit-llvm` を付けたときにしか出て
+        いなかった。JSON と成果物には残していたので、画面だけを見た人が
+        「全部確かめた」と読む形だった。
+        """
+        source = (self.ROOT / "cirproof" / "driver.py").read_text()
+        self.assertIn(
+            "検査を緩めて走らせた（",
+            source,
+            "緩めたことを画面に出していない",
+        )
+
+    def test_the_json_carries_the_premises_and_what_was_skipped(self):
+        """JSON にも、置いた公理と見ていない関数が出ること。"""
+        source = (self.ROOT / "cirproof" / "driver.py").read_text()
+        for key in ('"premises":', '"not_verified_functions":'):
+            self.assertIn(key, source, f"JSON に {key} が無い")
+
     def test_a_clean_run_does_not_claim_anything_was_relaxed(self):
         from cirproof import certificate as cert_mod
 
