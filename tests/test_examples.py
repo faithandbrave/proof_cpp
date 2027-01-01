@@ -358,9 +358,23 @@ CASES = [
     (
         "15-exception/catch_all.cpp",
         "c++17",
-        {"only": ["caught_by_type"]},
+        {"only": ["caught_by_type", "second_handler"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "15-exception/catch_all.cpp",
+        "c++17",
+        {"only": ["caught_by_base", "caught_by_other_type"]},
         1,
         ["どの catch が当たるか"],
+    ),
+    (
+        "15-exception/catch_all.cpp",
+        "c++17",
+        {"only": ["typed_rethrow"]},
+        1,
+        ["投げ"],
     ),
     # 行き先の分からない関数ポインタを呼ぶと、知っていたことを捨てる。
     (

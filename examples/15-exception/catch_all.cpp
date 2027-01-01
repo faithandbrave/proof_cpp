@@ -13,7 +13,9 @@
 // `catch (...) { throw; }` would pass for not throwing.
 //
 //   .venv/bin/python -m cirproof examples/15-exception/catch_all.cpp --std c++17
-struct Failure {};
+struct FailureBase {};
+struct Failure : FailureBase {};
+struct Other {};
 
 // すべて捕まえる。例外は出ていかない。
 // Everything is caught: no exception leaves.
@@ -67,15 +69,74 @@ int caught_inside()
     return 0;
 }
 
-// 型を並べた catch。当たるかどうかを見ていないので、確かめていないと報告する。
-// A catch listing a type: whether it applies is not looked at, so it is reported
-// as unchecked.
+// 型を並べた catch。投げた型と一致するので、捕まえ先は確かである。
+// A catch listing a type: it matches what is thrown, so the destination is
+// certain.
 int caught_by_type()
 {
     try {
         throw Failure{};
     } catch (const Failure&) {
         return 1;
+    }
+    return 0;
+}
+
+// 2つ並べたうちの後ろが当たる。どれかに当たることは分かるので、例外が
+// 出ていかないことは言える。ただし、どれが当たるかは見ていないので、catch は
+// すべて実行する。当たらない側の経路も課されるため、`result ≡ 2` のような
+// 事後条件は示せない。
+// The second of two handlers applies. That one of them does is known, so it can
+// be said that no exception leaves. Which one applies is not looked at, though,
+// so every handler is executed: the path of the one that does not apply is
+// required as well, and a postcondition such as `result ≡ 2` cannot be shown.
+int second_handler()
+{
+    try {
+        throw Failure{};
+    } catch (const Other&) {
+        return 1;
+    } catch (const Failure&) {
+        return 2;
+    }
+    return 0;
+}
+
+// 派生を投げて基底で受ける。実際は捕まるが、継承の関係を見ていないので
+// 確かとは言えない。確かめていないと報告する。
+// A derived object thrown and caught by its base: it is caught in fact, but the
+// inheritance is not looked at, so it cannot be called certain. Reported as
+// unchecked.
+int caught_by_base()
+{
+    try {
+        throw Failure{};
+    } catch (const FailureBase&) {
+        return 1;
+    }
+    return 0;
+}
+
+// 型が合わない。例外は出ていく。
+// The type does not match: the exception leaves.
+int caught_by_other_type()
+{
+    try {
+        throw Failure{};
+    } catch (const Other&) {
+        return 1;
+    }
+    return 0;
+}
+
+// 型は合うが投げ直す。出ていく。
+// The type matches but it is rethrown: it leaves.
+int typed_rethrow()
+{
+    try {
+        throw Failure{};
+    } catch (const Failure&) {
+        throw;
     }
     return 0;
 }

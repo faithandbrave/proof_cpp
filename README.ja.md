@@ -2126,7 +2126,7 @@ size_t の幅        : 64 bit
 | 例 | 内容 | 結果 |
 |----|------|------|
 | [`noexcept.cpp`](examples/15-exception/noexcept.cpp) / [`noexcept.proof`](examples/15-exception/noexcept.proof) | 例外の伝播 | 投げないと宣言した関数から `value()` / `at()` の例外が出ていく経路を検出。catch 節の中も、例外が飛んだ時点の状態から検証し、そこでの 0 による除算も、try の中で確保して外でしか解放しない資源も反例 |
-| [`catch_all.cpp`](examples/15-exception/catch_all.cpp) | `catch (...)` と型を並べた catch | `catch (...)` は飛んできた例外をすべて捕まえるので、そこから外へは出ていかないと言える。型を並べた catch は、どれが当たるかを見ていないので「確かめていない」と報告する。捕まえ先が確かでも catch の本体は実行するので、`catch (...) { throw; }` のように投げ直す形は捕まる |
+| [`catch_all.cpp`](examples/15-exception/catch_all.cpp) | `catch (...)` と型を並べた catch | `catch (...)` は飛んできた例外をすべて捕まえるので、そこから外へは出ていかないと言える。型を並べた catch は、投げた型と一致すれば確かだと分かる。基底クラスで受ける形は、継承の関係を見ていないので「確かめていない」と報告する。どれが当たるかは見ていないので catch はすべて実行し、当たらない側の経路も課される。捕まえ先が確かでも catch の本体は実行するので、`catch (...) { throw; }` のように投げ直す形は捕まる |
 
 
 ### 14-float — 浮動小数点数

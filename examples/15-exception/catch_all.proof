@@ -24,8 +24,36 @@ fn caught_inside () -> int {
     throws  { false }
 }
 
--- 型を並べた catch。当たるかどうかを見ていない。
--- A catch listing a type: whether it applies is not looked at.
+-- 型を並べた catch。投げた型と一致するので捕まえ先は確かである。
+-- A catch listing a type: it matches what is thrown, so the destination is
+-- certain.
 fn caught_by_type () -> int {
+    ensures { result ≡ 1 }
+    throws  { false }
+}
+
+-- 2つ並べたうちの後ろが当たる。出ていかないことは言えるが、catch はすべて
+-- 実行するので戻り値までは言えない。
+-- The second of two handlers applies. That nothing leaves can be said, but not
+-- what is returned, every handler being executed.
+fn second_handler () -> int {
+    throws { false }
+}
+
+-- 派生を基底で受ける。継承を見ていないので確かとは言えない。
+-- Derived caught by its base: the inheritance is not looked at.
+fn caught_by_base () -> int {
+    throws { false }
+}
+
+-- 型が合わない。出ていく。
+-- The type does not match: it leaves.
+fn caught_by_other_type () -> int {
+    throws { false }
+}
+
+-- 型は合うが投げ直す。出ていく。
+-- The type matches but it is rethrown: it leaves.
+fn typed_rethrow () -> int {
     throws { false }
 }

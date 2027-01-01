@@ -1772,7 +1772,7 @@ The examples are split into one directory per category. Their comments are writt
 | Example | Subject | Result |
 |---------|---------|--------|
 | [`noexcept.cpp`](examples/15-exception/noexcept.cpp) / [`noexcept.proof`](examples/15-exception/noexcept.proof) | Exception propagation | Catches paths where `value()` or `at()` throws out of a function declared not to throw. The body of a catch clause is verified too, from the state at the throw: a division by zero there is refuted, and so is a resource acquired in the try and released only after it |
-| [`catch_all.cpp`](examples/15-exception/catch_all.cpp) | `catch (...)` versus a catch listing types | `catch (...)` catches whatever arrives, so it can be said that nothing leaves through it. A catch listing types is reported as unchecked: which handler applies is not looked at. Even where the destination is certain the handler's body is executed, so a rethrow such as `catch (...) { throw; }` is caught |
+| [`catch_all.cpp`](examples/15-exception/catch_all.cpp) | `catch (...)` versus a catch listing types | `catch (...)` catches whatever arrives, so it can be said that nothing leaves through it. A catch listing types is certain where the type matches what is thrown; caught by a base class it is reported as unchecked, the inheritance not being looked at. Which handler applies is not looked at, so every handler is executed and the path of one that does not apply is required as well. Even where the destination is certain the handler's body is executed, so a rethrow such as `catch (...) { throw; }` is caught |
 
 
 ### 14-float

@@ -232,6 +232,13 @@ DEFAULT_SPEC_WIDTH = 64
 # 入ることがある（テンプレート実引数にラムダを渡すと、その綴りに現れる）。パスに
 # `-` を含むディレクトリは珍しくないので、字の並びに入れておく。入れていないと
 # 型が読めず、戻り値が置かれないまま「未定義の SSA 値」になる。
+# `} catch [type #cir.global_view<@_ZTI7Failure> : …] {` の型。
+# The type in a catch clause.
+_CATCH_TYPE_RE = re.compile(r"catch \[type #cir\.global_view<@([\w.]+)>")
+# `cir.throw %4 : !cir.ptr<!rec_Failure>, @_ZTI7Failure` の型。
+# The type of what is thrown.
+_THROW_TYPE_RE = re.compile(r"cir\.throw\s+\S+\s*:[^,]+,\s*@([\w.]+)")
+
 RETURN_TYPE_RE = re.compile(
     r"->\s*\(?\s*(![\w.<>,!+~@:/\- ]+?)\s*(?:\{[^}]*\})?\s*\)?\s*$"
 )
@@ -725,6 +732,14 @@ class Verifier:
         # 実行中の try が `catch (...)` を持つか（内側から順）。
         # Whether each try being executed has a `catch (...)`, innermost last.
         self._try_catches_all: list[bool] = []
+        # 実行中の try が並べている catch の型（`@_ZTI…`）。
+        # The types each try being executed lists in its catch clauses.
+        self._try_catch_types: list[set[str]] = []
+        # その try から例外が出ていきうるか。出ていかないなら unwind 経路は
+        # 通らないので、後始末だけの経路を検証しない。
+        # Whether an exception can leave that try; if none can, the unwind path
+        # is not taken.
+        self._try_escapes: list[bool] = []
         self._fn_address: dict[str, int] = {}
         self._address_fn: dict[int, str] = {}
         # 仮想呼び出しとして扱った行き先。報告に出す。
@@ -6279,11 +6294,15 @@ class Verifier:
         # `} catch all (...) {` と綴られ、型を並べた `} catch [type ...] {`
         # と見分けられる。
         self._try_catches_all.append("catch all" in op.header)
+        self._try_catch_types.append(set(_CATCH_TYPE_RE.findall(op.header)))
+        self._try_escapes.append(False)
         try:
             states = self.exec_ops(op.region(0), [state])
         finally:
             state.in_try -= 1
             self._try_catches_all.pop()
+            self._try_catch_types.pop()
+            escapes = self._try_escapes.pop()
             points = self._throw_points.pop()
         for st in states:
             st.in_try = max(0, st.in_try - 1)
@@ -6295,6 +6314,12 @@ class Verifier:
         # の中へ入るので、確保の途中だった資源もその時点のものが見える。
         # 呼び出し先が何をしてから投げたかは契約に書かれていないので、その
         # 呼び出しの効果は起きなかったものとして扱う。
+        if not escapes:
+            # 捕まえ先が確かなので、後始末だけして外へ流す経路（`cir.resume` で
+            # 終わるリージョン）は通らない。
+            handlers = [
+                h for h in handlers if not (h.ops and h.ops[-1].name == "cir.resume")
+            ]
         for handler in handlers:
             for thrown in points:
                 entering = thrown.fork()
@@ -6781,13 +6806,19 @@ class Verifier:
                 "投げないと宣言した関数が `throw` に達している",
                 op.header.strip(),
             )
-        surely_caught = (
-            state.in_try > 0
-            and bool(self._try_catches_all)
-            and self._try_catches_all[-1]
+        thrown_type = _THROW_TYPE_RE.search(op.header)
+        surely_caught = state.in_try > 0 and (
+            (bool(self._try_catches_all) and self._try_catches_all[-1])
+            or (
+                thrown_type is not None
+                and bool(self._try_catch_types)
+                and thrown_type.group(1) in self._try_catch_types[-1]
+            )
         )
         if self._throw_points and state.in_try > 0:
             self._throw_points[-1].append(state.fork())
+        if state.in_try > 0 and self._try_escapes and not surely_caught:
+            self._try_escapes[-1] = True
         if not surely_caught:
             self.gaps.append(
                 "`throw` から先（例外が飛んだあと）は検証していない"
@@ -6903,6 +6934,8 @@ class Verifier:
         if self._throw_points and state.in_try > 0:
             throw_point = state.fork()
             self._throw_points[-1].append(throw_point)
+            if self._try_escapes:
+                self._try_escapes[-1] = True
         # 呼び出しの直前の状態。事後条件の `old(...)` はここで読む。
         before_call = state.fork()
 
