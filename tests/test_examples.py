@@ -327,6 +327,21 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # optional が値を持っているかどうか。
+    (
+        "75-optional/holding.cpp",
+        "c++17",
+        {"only": ["deref_made", "deref_emplaced", "arrow_checked"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "75-optional/holding.cpp",
+        "c++17",
+        {"only": ["deref_nullopt", "deref_after_reset", "arrow_unchecked"]},
+        1,
+        ["呼び出し先の事前条件"],
+    ),
     # スマートポインタが中身を持っているかどうか。
     (
         "74-smartptr/holding.cpp",

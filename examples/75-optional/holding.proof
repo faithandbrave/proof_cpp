@@ -1,0 +1,17 @@
+-- 空のものを参照外しする。反例が出る。
+-- Dereferencing an empty one: a counterexample.
+fn deref_nullopt () -> int { throws { false } }
+fn deref_after_reset () -> int { throws { false } }
+
+-- 入れたものは持っている。
+-- Filled, it holds.
+fn deref_made () -> int { throws { false } }
+fn deref_emplaced () -> int { throws { false } }
+
+-- 確かめてから `operator->` を使う。
+-- `operator->` used after checking.
+fn arrow_checked (o : const optional&) -> int { throws { false } }
+
+-- 確かめずに使う。反例が出る。
+-- Used unchecked: a counterexample.
+fn arrow_unchecked (o : const optional&) -> int { throws { false } }

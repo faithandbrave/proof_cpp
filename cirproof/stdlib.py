@@ -1035,10 +1035,14 @@ ENTRIES: list[StdEntry] = [
         "値から構築すると、その値を持つ状態になる",
     ),
     _entry(
-        r"^_ZSt13make_optional",
+        rf"^_ZN?{_NS}\d*13make_optional",
         "std::make_optional",
-        [("sets", "engaged")],
-        "",
+        # 値を持った optional を返す自由関数なので、旗は戻り値に付ける。
+        # `sets { engaged }` は `this` の旗を立てる節で、この関数には `this` が
+        # 無い。正規表現が当たっていなかったため、この取り違えは一度も表に
+        # 出ていなかった。
+        [("sets_result", "engaged")],
+        "値を持った optional を返す",
     ),
     # コピー構築・ムーブ構築。要素数は相手と同じになる（[container.reqmts]）。
     # 代入と同じく、結んでおかないと別々の未知になる。
