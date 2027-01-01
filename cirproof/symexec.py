@@ -7712,6 +7712,11 @@ class Verifier:
                 continue
             if place.cell not in self.cells:
                 continue
+            derived = state.derived.get(place.cell)
+            if derived is not None:
+                origin = derived[0]
+                if origin in self.cells:
+                    place = Place(origin, _zero_offset())
             info = self.cells[place.cell]
             known = self.element_count(state, place.cell)
             if known is None:

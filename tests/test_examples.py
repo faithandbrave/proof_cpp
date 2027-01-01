@@ -440,6 +440,21 @@ CASES = [
         1,
         ["別々の列から取ったイテレータ"],
     ),
+    # コンテナのイテレータを渡す `copy_n`。指している列まで辿って測る。
+    (
+        "76-reach/counted.cpp",
+        "c++17",
+        {"only": ["copy_three_checked"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "76-reach/counted.cpp",
+        "c++17",
+        {"only": ["copy_three_unchecked"]},
+        1,
+        ["範囲外"],
+    ),
     # `std::clamp` は `hi < lo` のとき動作が未定義（[alg.clamp]/2）。
     (
         "50-range/algorithm.cpp",

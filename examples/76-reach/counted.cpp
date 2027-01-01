@@ -20,6 +20,7 @@
 //
 //   .venv/bin/python -m cirproof examples/76-reach/counted.cpp --std c++17
 #include <algorithm>
+#include <vector>
 
 // 収まっている。通る。
 // It fits, and it goes through.
@@ -88,4 +89,20 @@ void uninitialized_overruns()
     alignas(int) char buf[16];
     int* p = reinterpret_cast<int*>(buf);
     std::uninitialized_fill_n(p, 100, 0);
+}
+
+// コンテナのイテレータを渡す形。イテレータ自体は小さなオブジェクトなので、
+// そのまま測るとイテレータの大きさと個数を比べることになり、正しい呼び出しが
+// 必ず範囲外と報告される。指している列までたどってから測る。
+// Passing a container's iterator. The iterator is itself a small object:
+// measured as is, its own size is compared with the count and a correct call is
+// always reported out of bounds. The sequence it points into is followed first.
+void copy_three_checked(std::vector<int>& from, std::vector<int>& into)
+{
+    std::copy_n(from.begin(), 3, into.begin());
+}
+
+void copy_three_unchecked(std::vector<int>& from, std::vector<int>& into)
+{
+    std::copy_n(from.begin(), 3, into.begin());
 }

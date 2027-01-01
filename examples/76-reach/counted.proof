@@ -34,3 +34,16 @@ fn uninitialized_overruns () { throws { false } }
 -- 収まっている。
 -- It fits.
 fn generate_fits () { throws { false } }
+
+-- 大きさを書いてあるので通る。
+-- The sizes are given, so it goes through.
+fn copy_three_checked (from : vector&, into : vector&) -> void {
+    requires { 3 ≤ size from × 3 ≤ size into }
+    throws   { false }
+}
+
+-- 書いていないので、収まるかどうかを示せない。
+-- Without them, that it fits cannot be shown.
+fn copy_three_unchecked (from : vector&, into : vector&) -> void {
+    throws { false }
+}
