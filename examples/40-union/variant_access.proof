@@ -13,3 +13,15 @@ fn checked_get (v : const variant&) -> int {
 fn wrong_check (v : const variant&) -> int {
     throws { false }
 }
+
+-- 共用体の大きさ（要素の最大）ちょうど。通る。
+-- Exactly the union's size, its largest member: it goes through.
+fn fill_scalar_exactly () -> void {
+    throws { false }
+}
+
+-- 超える長さ。範囲外として捕まる。合計で数えていたら通ってしまう。
+-- A longer one: caught as out of bounds. Summing the members would let it pass.
+fn fill_scalar_too_far () -> void {
+    throws { false }
+}

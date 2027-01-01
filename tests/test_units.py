@@ -2426,6 +2426,10 @@ class RecordBytesTest(unittest.TestCase):
             8,
         ),
         ('!cir.struct<"Empty" {pad !u8i}>', 1),
+        # 共用体は要素が記憶域を共有するので、合計ではなく最大。
+        # 合計で数えると大きめになり、収まっていないものを見逃す。
+        ('!cir.union<"U" {data !s8i, data !s32i, data !cir.double}>', 8),
+        ('!cir.union<"Small" {data !s8i, data !s8i}>', 1),
         # 要素ごとの整列が効く例。最後の丸めだけでは 8 になってしまう。
         ('!cir.struct<"Mid" {data !s8i, data !s32i, data !s8i}>', 12),
         ('!cir.struct<"Wide" {data !s8i, data !cir.double, data !s8i}>', 24),
@@ -2443,6 +2447,15 @@ class RecordBytesTest(unittest.TestCase):
         for text, want in self.CASES:
             with self.subTest(text=text):
                 self.assertEqual(verifier._record_bytes(text), want)
+
+    def test_a_union_inside_a_struct_is_followed(self):
+        """構造体の中の共用体も、別名をたどって最大で数えること。"""
+        aliases = {
+            "!rec_U": '!cir.union<"U" {data !s8i, data !s32i, data !cir.double}>'
+        }
+        verifier = self._verifier(aliases)
+        nested = '!cir.struct<"WithU" {data !rec_U, data !s8i}>'
+        self.assertEqual(verifier._record_bytes(nested), 16)
 
     def test_a_nested_record_is_followed(self):
         """入れ子の構造体も、別名をたどって数えること。"""

@@ -1766,7 +1766,9 @@ class Verifier:
         return None
 
     # `!cir.struct<"S" {data !s32i, data !s8i}>` の本体。
-    _RECORD_BODY_RE = re.compile(r'^!cir\.struct<(?:"[^"]*"\s*)?(packed\s*)?\{(.*)\}>$')
+    _RECORD_BODY_RE = re.compile(
+        r'^!cir\.(struct|union)<(?:"[^"]*"\s*)?(packed\s*)?\{(.*)\}>$'
+    )
 
     def _record_bytes(self, ty) -> int | None:
         """クラス・構造体のバイト数。分からなければ None。
@@ -1787,16 +1789,21 @@ class Verifier:
         m = self._RECORD_BODY_RE.match(text.strip())
         if m is None:
             return None
-        packed = bool(m.group(1))
+        is_union = m.group(1) == "union"
+        packed = bool(m.group(2))
         offset = 0
         max_align = 1
-        for member in _split_record_members(m.group(2)):
+        for member in _split_record_members(m.group(3)):
             size, align = self._member_bytes(member)
             if size is None:
                 return None
             if not packed:
-                offset = -(-offset // align) * align
                 max_align = max(max_align, align)
+            if is_union:
+                offset = max(offset, size)
+                continue
+            if not packed:
+                offset = -(-offset // align) * align
             offset += size
         if not packed:
             offset = -(-offset // max_align) * max_align
@@ -1815,7 +1822,11 @@ class Verifier:
             return size, size
         if member == "!cir.vptr":
             return 8, 8
-        if member.startswith("!cir.struct<") or member.startswith("!rec_"):
+        if (
+            member.startswith("!cir.struct<")
+            or member.startswith("!cir.union<")
+            or member.startswith("!rec_")
+        ):
             size = self._record_bytes(member)
             if size is None:
                 return None, 1
@@ -1840,7 +1851,7 @@ class Verifier:
         if m is None:
             return 1
         align = 1
-        for member in _split_record_members(m.group(2)):
+        for member in _split_record_members(m.group(3)):
             _, member_align = self._member_bytes(member)
             align = max(align, member_align)
         return align

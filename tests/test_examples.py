@@ -377,6 +377,21 @@ CASES = [
         1,
         ["範囲外"],
     ),
+    # 共用体の大きさは要素の最大。合計で数えると、収まっていない長さを見逃す。
+    (
+        "40-union/variant_access.cpp",
+        "c++17",
+        {"only": ["fill_scalar_exactly"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "40-union/variant_access.cpp",
+        "c++17",
+        {"only": ["fill_scalar_too_far"]},
+        1,
+        ["範囲外"],
+    ),
     # memset の長さが領域に収まっているか。詰め物を含めて数える。
     (
         "18-cmemory/memset.cpp",

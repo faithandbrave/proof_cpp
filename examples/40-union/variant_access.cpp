@@ -20,6 +20,7 @@
 // `holds_alternative` returns is whether the index equals one, and what `get`
 // throws on is the index differing from it, so checking before taking is proved
 // not to throw.
+#include <cstring>
 #include <variant>
 
 // 確かめずに取り出している。投げないと宣言しているので、例外が出ていく。
@@ -47,4 +48,22 @@ int wrong_check(const std::variant<int, double>& v) noexcept
         return std::get<int>(v);
     }
     return 0;
+}
+
+// 共用体の大きさは、要素が記憶域を共有するので最大のもの。合計で数えると
+// 大きめになり、収まっていない長さを見逃す。
+// A union's size is its largest member, the members sharing storage. Summing
+// over-estimates and lets a length that does not fit through.
+union Scalar { char c; int i; double d; };
+
+void fill_scalar_exactly()
+{
+    Scalar value;
+    std::memset(&value, 0, sizeof(value));
+}
+
+void fill_scalar_too_far()
+{
+    Scalar value;
+    std::memset(&value, 0, 16);
 }
