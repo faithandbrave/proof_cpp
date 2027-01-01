@@ -2219,6 +2219,25 @@ class Verifier:
                         )
                     )
 
+        # `decreases` を書いたのに、測度が一度も義務として立たなかった場合。
+        # 自己再帰でない相互再帰がこれにあたり、`ping` が `pong` を呼んで
+        # `pong` が `ping` を呼ぶ形では、どちらも測度を見ていなかった。判定は
+        # 部分正当性のままなので嘘にはならないが、書いた節が何もしていない。
+        if (
+            fspec
+            and self.loops_with_measure == 0
+            and self.recursive_calls == 0
+        ):
+            for clause in fspec.of_kind("decreases"):
+                if clause.origin == "inferred":
+                    continue
+                self._note_ignored_clause(
+                    clause,
+                    fspec.name,
+                    "測度を見る場所が無い（ループも自分自身の呼び出しも無い。"
+                    "相互再帰の停止性は見ていない）",
+                )
+
         return FunctionResult(
             func=func,
             states=finals,
@@ -2450,6 +2469,11 @@ class Verifier:
                 meas = self.fspec.decreases_for_label(name)
                 if inv or meas:
                     cuts[name] = (inv, meas)
+                if meas:
+                    # ラベルで切った繰り返しも、測度を見る場所である。goto で
+                    # 作ったループがこれにあたる。数えておかないと、書いた節が
+                    # 効いていないと誤って報告してしまう。
+                    self.loops_with_measure += 1
 
         limit = (
             self.fspec.unroll

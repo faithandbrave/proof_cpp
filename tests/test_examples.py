@@ -327,6 +327,21 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # 相互再帰の停止性は見ていない。書いた測度が効かないことを報告する。
+    (
+        "71-mutual/recursion.cpp",
+        "c++17",
+        {"only": ["down_alone"]},
+        0,
+        ["全正当性"],
+    ),
+    (
+        "71-mutual/recursion.cpp",
+        "c++17",
+        {"only": ["even_step", "odd_step"]},
+        1,
+        ["測度を見る場所が無い"],
+    ),
     # 例のどれもが当てていなかったライブラリの契約。
     (
         "70-clause/library.cpp",

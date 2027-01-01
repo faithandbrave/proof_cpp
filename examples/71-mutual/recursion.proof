@@ -1,0 +1,22 @@
+-- 自分自身を呼ぶので、測度が効く。
+-- It calls itself, so the measure applies.
+fn down_alone (n : int) -> int {
+    requires  { 0 ≤ n × n ≤ 1000 }
+    decreases { n }
+    throws    { false }
+}
+
+-- 互いを呼ぶ。測度は書けるが、見る場所が無いと報告される。
+-- They call each other. The measure can be written, but it is reported as having
+-- nowhere to be looked at.
+fn even_step (n : int) -> int {
+    requires  { 0 ≤ n × n ≤ 1000 }
+    decreases { n }
+    throws    { false }
+}
+
+fn odd_step (n : int) -> int {
+    requires  { 0 ≤ n × n ≤ 1000 }
+    decreases { n }
+    throws    { false }
+}
