@@ -66,3 +66,21 @@ fn virtual_member (t : const Tagged&) -> int {
 fn tagged_kind () -> int {
     ensures { 1 ≤ result × result ≤ 9 }
 }
+
+-- 呼んだあとは値が分からない。7 だと言うと反例が出る。
+-- After the call the value is unknown; claiming 7 is refuted.
+fn written_then_called (p : int*, f : void*) -> int {
+    requires { p ≢ nullptr }
+    modifies { p }
+    ensures  { result ≡ 7 }
+    throws   { false }
+}
+
+-- 呼ばなければ分かる。
+-- Without the call it is known.
+fn written_without_call (p : int*) -> int {
+    requires { p ≢ nullptr }
+    modifies { p }
+    ensures  { result ≡ 7 }
+    throws   { false }
+}

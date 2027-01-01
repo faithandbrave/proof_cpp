@@ -333,6 +333,21 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # 行き先の分からない関数ポインタを呼ぶと、知っていたことを捨てる。
+    (
+        "44-funcptr/dispatch.cpp",
+        "c++17",
+        {"only": ["written_without_call"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "44-funcptr/dispatch.cpp",
+        "c++17",
+        {"only": ["written_then_called"]},
+        1,
+        ["事後条件"],
+    ),
     # 登録で確かめていなかった関数。いまの振る舞いを留める。
     (
         "18-cmemory/memcpy.cpp",

@@ -105,3 +105,22 @@ int tagged_kind()
     t.n_ = 0;
     return virtual_member(t);
 }
+
+// 行き先の分からない関数ポインタを呼んだあとは、届く記憶域について知っていた
+// ことを捨てる。呼び出し先が何をするか分からないので、書いた値が残っていると
+// は言えない。捨てるのをやめると、ここで偽の証明が通るようになる。
+// After calling a function pointer whose target is unknown, what was known about
+// the storage it can reach is discarded: there is no saying the value written is
+// still there. Stop discarding and a false proof goes through here.
+int written_then_called(int* p, void (*f)(int*))
+{
+    *p = 7;
+    f(p);
+    return *p;
+}
+
+int written_without_call(int* p)
+{
+    *p = 7;
+    return *p;
+}
