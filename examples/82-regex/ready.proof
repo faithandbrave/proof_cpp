@@ -1,0 +1,19 @@
+-- 照合せずに取り出す。反例が出る。
+-- Taken without matching: a counterexample.
+fn from_unready () -> string { throws { false } }
+
+-- 照合してから取り出す。
+-- Taken after matching.
+fn from_matched (s : const string&) -> string { throws { false } }
+
+-- 見つからなくても ready にはなる。
+-- It becomes ready even when nothing was found.
+fn from_searched (s : const string&) -> string { throws { false } }
+
+-- `ready()` で確かめてから取り出す。
+-- Checked with `ready()` before taking.
+fn from_checked (m : smatch&) -> string { throws { false } }
+
+-- 確かめずに取り出す。反例が出る。
+-- Taken unchecked: a counterexample.
+fn from_unchecked (m : smatch&) -> string { throws { false } }

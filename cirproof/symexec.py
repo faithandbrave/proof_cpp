@@ -7313,6 +7313,29 @@ class Verifier:
         # 列を書き換えるアルゴリズム。イテレータの由来にある列の要素を捨てる。
         # 捨てないと「並べ替えたあとも 0 番目は 3 のまま」という嘘を証明できて
         # しまう（実際に作り込んだ）。
+        # 引数のオブジェクトに旗を立てる。`regex_search` が `match_results` を
+        # 使える状態にする、といった形に要る。
+        for clause in callee_spec.of_kind("sets_arg"):
+            names = (
+                clause.expr.name
+                if isinstance(clause.expr, spec_mod.Ref)
+                else clause.source
+            ).split()
+            if len(names) != 2:
+                self._note_ignored_clause(
+                    clause, callee_spec.name, "引数と旗の 2 つを書くこと"
+                )
+                continue
+            which, flag = names
+            try:
+                target = self._named_argument(which, args, bindings, result)
+            except UnsupportedConstruct as exc:
+                self._note_ignored_clause(clause, callee_spec.name, str(exc))
+                continue
+            if not isinstance(target.expr, Place) or target.expr.is_null:
+                continue
+            state.flags[(target.expr.cell, flag)] = z3.BoolVal(True)
+
         # 先頭と個数で表す範囲。大きさの分かる領域でだけ、その個数が収まって
         # いることを確かめる。分からない領域では、確かめていないことを報告する。
         for clause in callee_spec.of_kind("counted_range"):

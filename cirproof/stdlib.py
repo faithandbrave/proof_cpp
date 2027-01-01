@@ -975,6 +975,57 @@ ENTRIES: list[StdEntry] = [
         [],
         "時間の長さと時刻。状態は持たない",
     ),
+    # `std::string s = "abc";` のように、終端つきの文字列から作る形。終端まで
+    # 読むので、列の中に終端が無ければ領域の外まで読む。長さは終端の位置に
+    # なる（[string.cons]）。
+    _entry(
+        rf"^_ZN{_NS}\d*basic_stringI.*C[12]{_TAG}?(?:I.*)?EPK[chwDs]",
+        "std::string の構築（終端つきの文字列から）",
+        [
+            ("requires", "arg1 ≢ nullptr"),
+            ("nul_terminated", "arg1"),
+            ("resizes", "nul arg1"),
+        ],
+        "終端までを写す。長さは終端の位置になる",
+    ),
+    # 正規表現そのもの。組み立てと照合の内側は、状態を変えない受け皿として
+    # 置く。置かないと、呼び出し側で「契約の無い関数」の注意が出る。
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*(?:basic_regex|regex_traits|sub_match)I",
+        "std::basic_regex / regex_traits / sub_match",
+        [],
+        "正規表現そのものと、その部品",
+    ),
+    # `std::match_results` から結果を取り出すには、先に照合していなければ
+    # ならない（[re.results.acc] の Preconditions: `ready() == true`）。
+    # 既定で構築したものは未準備で、そこから取り出すのは未定義動作である。
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*match_resultsI.*E"
+        rf"(?:3str|8position|6length|2ix|6prefix|6suffix|5begin|3end){_TAG}",
+        "std::match_results から取り出す",
+        [("requires", "engaged this")],
+        "先に照合していないと未定義動作（ready() が false のとき）",
+    ),
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*match_resultsI.*E5ready{_TAG}",
+        "std::match_results::ready",
+        [("returns_pred", "engaged this")],
+        "照合済みかどうかを返す",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*match_resultsI.*EC[12]{_TAG}?E",
+        "std::match_results の構築",
+        [("clears", "engaged")],
+        "まだ照合していない",
+    ),
+    # 照合すると、渡した `match_results` が使える状態になる。見つからなかった
+    # ときも ready にはなる（[re.alg.search]）。
+    _entry(
+        rf"^_ZN{_NS}\d*(?:12regex_search|11regex_match){_TAG}I",
+        "std::regex_search / regex_match",
+        [("sets_arg", "arg1 engaged")],
+        "照合すると、渡した match_results が使える状態になる",
+    ),
     # `std::function` の呼び出し。空のものを呼ぶと `bad_function_call` を投げる
     # （[func.wrap.func.inv]）。未定義動作ではないので、投げないと宣言した関数
     # からの呼び出しだけが咎められる。

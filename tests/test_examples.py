@@ -327,6 +327,21 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # 照合していない smatch から取り出す。未定義動作。
+    (
+        "82-regex/ready.cpp",
+        "c++17",
+        {"only": ["from_matched", "from_searched", "from_checked"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "82-regex/ready.cpp",
+        "c++17",
+        {"only": ["from_unready", "from_unchecked"]},
+        1,
+        ["呼び出し先の事前条件"],
+    ),
     # flat_map の鍵。map と同じ読み方でよい。
     (
         "81-flat/keys.cpp",
