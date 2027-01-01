@@ -2303,6 +2303,22 @@ def run_recheck(directory: Path, timeout_ms: int) -> int:
     for spec_note in cert_mod.specs_are_current(directory):
         print(f"  {spec_note}")
         current = False
+    # 前提の一覧そのものも突き合わせる。問いの中身には前提が残るので証明自体は
+    # 健全だが、目録から消せば「何に依っているか」の記録が嘘になる。問いごとの
+    # `assumed` は見出しと照らしてあるが、この一覧は誰も見ていなかった。
+    # 道具の版が違えば公理の数も変わりうるので、同じ版のときだけ食い違いとする。
+    if written_by == now:
+        expected = {a.ident for a in axioms_mod.LANGUAGE_AXIOMS}
+        recorded = set(premises)
+        if not recorded >= expected:
+            missing = sorted(expected - recorded)
+            print(
+                "  [食い違い] 目録の前提が、この道具が置く公理を網羅していない"
+                f"（足りない: {len(missing)} 件、例: {'、'.join(missing[:3])}）。"
+                "目録が書き換えられている可能性がある",
+                file=sys.stderr,
+            )
+            current = False
     # 検査を緩めたまま書き出した成果物なら、解き直す人に真っ先に伝える。
     # 緩めた分の問いはそもそも書き出されていないので、解き直しても出てこない。
     relaxed = manifest.get("relaxed") or []

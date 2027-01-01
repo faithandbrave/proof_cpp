@@ -2816,5 +2816,78 @@ class MalformedSpecTest(unittest.TestCase):
             "検証の途中で出た契約の誤りを受け止めていない",
         )
 
+
+class ManifestTamperTest(unittest.TestCase):
+    """成果物を書き換えて通そうとする手を、解き直しが捕まえること。
+
+    手で 4 通り試して塞いだが、回帰としては残っていなかった。字面を見るだけの
+    見張りでは、塞ぎ方が変わったときに素通りになる。実際に書き換えて、解き直し
+    が落ちることを確かめる。
+    """
+
+    ROOT = Path(__file__).resolve().parent.parent
+
+    def _emit(self, work: Path) -> bool:
+        import subprocess
+
+        out = subprocess.run(
+            [
+                str(self.ROOT / "verify"),
+                "examples/01-integer/add.cpp",
+                "--std",
+                "c++17",
+                "--emit-proof",
+                str(work),
+            ],
+            capture_output=True,
+            text=True,
+            cwd=self.ROOT,
+        )
+        return (work / "manifest.json").exists() and out.returncode == 0
+
+    def _recheck_fails(self, work: Path) -> bool:
+        import subprocess
+
+        return (
+            subprocess.run(
+                [str(self.ROOT / "verify"), "--recheck", str(work)],
+                capture_output=True,
+                text=True,
+                cwd=self.ROOT,
+            ).returncode
+            != 0
+        )
+
+    def test_four_ways_of_rewriting_the_manifest_are_caught(self):
+        import shutil
+
+        if not (self.ROOT / ".env.local").exists():
+            self.skipTest("ClangIR 入りの clang が要る")
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp) / "base"
+            if not self._emit(base):
+                self.skipTest("成果物を書き出せなかった")
+            manifest = json.loads((base / "manifest.json").read_text())
+            key = "obligations" if "obligations" in manifest else "entries"
+            self.assertTrue(manifest.get(key), "目録に問いが無い")
+
+            def attempt(name: str, change) -> None:
+                work = Path(tmp) / name
+                shutil.rmtree(work, ignore_errors=True)
+                shutil.copytree(base, work)
+                data = json.loads((work / "manifest.json").read_text())
+                change(data)
+                (work / "manifest.json").write_text(
+                    json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
+                )
+                self.assertTrue(
+                    self._recheck_fails(work), f"{name} が素通りした"
+                )
+
+            attempt("status", lambda d: d[key][0].update(status="refuted"))
+            attempt("expect", lambda d: d[key][0].update(expect="sat"))
+            attempt("drop", lambda d: d[key].pop())
+            attempt("premises", lambda d: d.update(premises=[]))
+
 if __name__ == "__main__":
     unittest.main()
