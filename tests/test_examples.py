@@ -327,6 +327,35 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # スマートポインタが中身を持っているかどうか。
+    (
+        "74-smartptr/holding.cpp",
+        "c++17",
+        {
+            "only": [
+                "deref_made_shared",
+                "checked_shared",
+                "checked_unique",
+                "through_get",
+            ]
+        },
+        0,
+        ["証明できた"],
+    ),
+    (
+        "74-smartptr/holding.cpp",
+        "c++17",
+        {
+            "only": [
+                "deref_empty_shared",
+                "deref_empty_unique",
+                "unchecked_shared",
+                "through_get_unchecked",
+            ]
+        },
+        1,
+        [],
+    ),
     # future から取り出せるのは 1 度だけ。
     (
         "73-future/once.cpp",

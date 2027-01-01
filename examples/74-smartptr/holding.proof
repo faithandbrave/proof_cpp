@@ -1,0 +1,25 @@
+-- 空のものを参照外しする。反例が出る。
+-- Dereferencing an empty one: a counterexample.
+fn deref_empty_shared () -> int { throws { false } }
+fn deref_empty_unique () -> int { throws { false } }
+
+-- 作ったものは持っている。
+-- Made, it holds.
+fn deref_made_shared () -> int { throws { false } }
+
+-- 確かめてから参照外しする。
+-- Checked before dereferencing.
+fn checked_shared (p : const shared_ptr&) -> int { throws { false } }
+fn checked_unique (p : const unique_ptr&) -> int { throws { false } }
+
+-- 確かめずに参照外しする。反例が出る。
+-- Dereferenced unchecked: a counterexample.
+fn unchecked_shared (p : const shared_ptr&) -> int { throws { false } }
+
+-- `get` の戻り値を確かめてから使う。
+-- The result of `get` is checked before use.
+fn through_get (p : const shared_ptr&) -> int { throws { false } }
+
+-- 確かめずに使う。反例が出る。
+-- Used unchecked: a counterexample.
+fn through_get_unchecked (p : const shared_ptr&) -> int { throws { false } }
