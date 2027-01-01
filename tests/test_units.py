@@ -2448,6 +2448,24 @@ class RecordBytesTest(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(verifier._record_bytes(text), want)
 
+    def test_padding_after_the_body_is_counted(self):
+        """本体のあとに続く `padding = {…}` を数えること。
+
+        `!cir.union<"X" {}, padding = {!u8i}>` のような綴りがある。釣り合った
+        括弧で切らないと本体に `}` が紛れ込み、型を読むところで例外になる。
+        """
+        verifier = self._verifier({})
+        text = '!cir.union<"X" {}, padding = {!u8i}>'
+        self.assertEqual(verifier._record_bytes(text), 1)
+        wider = '!cir.struct<"Y" {data !s8i}, padding = {!cir.array<!u8i x 3>}>'
+        self.assertEqual(verifier._record_bytes(wider), 4)
+
+    def test_an_unreadable_member_does_not_raise(self):
+        """読めない綴りがあっても落とさず、分からないとして返すこと。"""
+        verifier = self._verifier({})
+        text = '!cir.struct<"Z" {data !cir.array<!s8i x>}>'
+        self.assertIsNone(verifier._record_bytes(text))
+
     def test_a_union_inside_a_struct_is_followed(self):
         """構造体の中の共用体も、別名をたどって最大で数えること。"""
         aliases = {

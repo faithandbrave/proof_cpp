@@ -1766,9 +1766,41 @@ class Verifier:
         return None
 
     # `!cir.struct<"S" {data !s32i, data !s8i}>` の本体。
-    _RECORD_BODY_RE = re.compile(
-        r'^!cir\.(struct|union)<(?:"[^"]*"\s*)?(packed\s*)?\{(.*)\}>$'
+    _RECORD_HEAD_RE = re.compile(
+        r'^!cir\.(struct|union)<(?:"(?:[^"]*)"\s*)?(packed\s*)?(\{.*)>$'
     )
+
+    def _record_parts(
+        self, text: str
+    ) -> tuple[bool, bool, list[str], list[str]] | None:
+        """記録型の綴りを (共用体か, packed か, 要素, 詰め物) に分ける。
+
+        `!cir.union<"X" {}, padding = {!u8i}>` のように、本体のあとに詰め物が
+        続く綴りがある。釣り合った括弧で切らないと本体に `}` が紛れ込む。
+        """
+        m = self._RECORD_HEAD_RE.match(text)
+        if m is None:
+            return None
+        rest = m.group(3)
+        depth = 0
+        end = -1
+        for index, ch in enumerate(rest):
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    end = index
+                    break
+        if end < 0:
+            return None
+        members = _split_record_members(rest[1:end])
+        tail = rest[end + 1 :]
+        padding: list[str] = []
+        pad = re.search(r"padding\s*=\s*\{(.*)\}\s*$", tail)
+        if pad is not None:
+            padding = _split_record_members(pad.group(1))
+        return m.group(1) == "union", bool(m.group(2)), members, padding
 
     def _record_bytes(self, ty) -> int | None:
         """クラス・構造体のバイト数。分からなければ None。
@@ -1786,14 +1818,13 @@ class Verifier:
         text = str(ty)
         if text.startswith("!rec_") or not text.startswith("!cir.struct<"):
             text = self.module.aliases.get(text, text)
-        m = self._RECORD_BODY_RE.match(text.strip())
-        if m is None:
+        parts = self._record_parts(text.strip())
+        if parts is None:
             return None
-        is_union = m.group(1) == "union"
-        packed = bool(m.group(2))
+        is_union, packed, members, padding = parts
         offset = 0
         max_align = 1
-        for member in _split_record_members(m.group(3)):
+        for member in members:
             size, align = self._member_bytes(member)
             if size is None:
                 return None
@@ -1804,6 +1835,11 @@ class Verifier:
                 continue
             if not packed:
                 offset = -(-offset // align) * align
+            offset += size
+        for member in padding:
+            size, _ = self._member_bytes(member)
+            if size is None:
+                return None
             offset += size
         if not packed:
             offset = -(-offset // max_align) * max_align
@@ -1831,7 +1867,11 @@ class Verifier:
             if size is None:
                 return None, 1
             return size, self._record_align(member)
-        ty = self.ty(member)
+        try:
+            ty = self.ty(member)
+        except ValueError:
+            # 読めない綴り。大きさは分からないとして返す（落とさない）。
+            return None, 1
         if isinstance(ty, ArrayType):
             inner, align = self._member_bytes(str(ty.element))
             if inner is None:
@@ -1847,11 +1887,11 @@ class Verifier:
         text = str(ty)
         if text.startswith("!rec_") or not text.startswith("!cir.struct<"):
             text = self.module.aliases.get(text, text)
-        m = self._RECORD_BODY_RE.match(text.strip())
-        if m is None:
+        parts = self._record_parts(text.strip())
+        if parts is None:
             return 1
         align = 1
-        for member in _split_record_members(m.group(3)):
+        for member in parts[2]:
             _, member_align = self._member_bytes(member)
             align = max(align, member_align)
         return align
