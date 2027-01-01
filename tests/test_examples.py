@@ -1010,6 +1010,28 @@ CASES = [
         ["証明できた"],
     ),
     # 終端を書き換えたら長さは分からなくなる。古い長さが残ると嘘になる。
+    # 終端の無い列を、終端まで読む関数へ渡す。
+    (
+        "57-literal/bytes.cpp",
+        "c++23",
+        {"only": ["length_of_argument", "find_byte_fits"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "57-literal/bytes.cpp",
+        "c++23",
+        {"only": ["bounded_length_unterminated", "find_byte_too_far"]},
+        1,
+        [],
+    ),
+    (
+        "57-literal/bytes.cpp",
+        "c++23",
+        {"only": ["length_of_unterminated", "compare_unterminated"]},
+        1,
+        ["終端がその領域の中にある"],
+    ),
     (
         "57-literal/bytes.cpp",
         "c++23",

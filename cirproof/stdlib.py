@@ -854,14 +854,14 @@ ENTRIES: list[StdEntry] = [
     _entry(
         r"^_?(?:strcmp|strncmp|strcoll)$",
         "strcmp",
-        [("requires", "arg0 ≢ nullptr × arg1 ≢ nullptr")],
+        [("nul_terminated", "arg0"), ("nul_terminated", "arg1"), ("requires", "arg0 ≢ nullptr × arg1 ≢ nullptr")],
         "null を渡すのは未定義動作。戻り値の符号までは追わない",
     ),
     _entry(
         r"^_?(?:strchr|strrchr|strstr|strpbrk)$"
         r"|^_Z\d+(?:strchr|strrchr|strstr|strpbrk)[A-Za-z0-9_]*",
         "strchr",
-        [
+        [("nul_terminated", "arg0"),
             ("requires", "arg0 ≢ nullptr"),
             ("derives", "arg0"),
             ("may_return_null", "result"),
@@ -871,7 +871,7 @@ ENTRIES: list[StdEntry] = [
     _entry(
         r"^_?(?:strdup|strndup)$",
         "strdup",
-        [("requires", "arg0 ≢ nullptr"), ("allocates", "result"),
+        [("nul_terminated", "arg0"), ("requires", "arg0 ≢ nullptr"), ("allocates", "result"),
          ("may_return_null", "result")],
         "確保して複製を返す。free で解放する",
         "strdup で確保した記憶域",
@@ -896,10 +896,32 @@ ENTRIES: list[StdEntry] = [
     # strlen は、最初の 0 バイトの位置そのものを返す（ISO C 7.26.6.3）。その
     # 位置は定数の初期値から分かることがあり、書き込みのたびに捨てられる。
     # 分からないときは未知の値を返すだけなので、黙って通しても嘘にはならない。
+    # memchr は長さぶんのバイトを読む（見つかればそこで止まる）。終端は見ない
+    # ので、長さが領域に収まっていることが要る（ISO C 7.26.5.1）。
+    _entry(
+        r"^_?memchr$|^_?memrchr$"
+        r"|^_Z\d+(?:memchr|memrchr)[A-Za-z0-9_$]*",
+        "memchr",
+        [
+            ("requires", "arg0 ≢ nullptr"),
+            ("requires", "arg2 ≤ bytes_of arg0"),
+            ("derives", "arg0"),
+            ("may_return_null", "result"),
+        ],
+        "長さぶんのバイトから探す。見つからなければ null を返す",
+    ),
+    # strnlen は長さぶんまでしか読まないが、終端が無ければその長さまで読む。
+    # 大きさの分かる領域では、終端がその中にあることを確かめる。
+    _entry(
+        r"^_?strnlen$|^_?strnlen_s$",
+        "strnlen",
+        [("nul_terminated", "arg0"), ("requires", "arg0 ≢ nullptr")],
+        "終端までの長さを返す。長さを越えては読まない",
+    ),
     _entry(
         r"^_?strlen$|^_Z\d+strlen[A-Za-z0-9_]*",
         "strlen",
-        [("requires", "arg0 ≢ nullptr"), ("counts", "nul")],
+        [("nul_terminated", "arg0"), ("requires", "arg0 ≢ nullptr"), ("counts", "nul")],
         "最初の 0 バイトまでの長さを返す",
     ),
     # strcpy は、コピー元の終端までを書き込む（ISO C 7.26.2.3）。終端の位置が
@@ -909,7 +931,7 @@ ENTRIES: list[StdEntry] = [
     _entry(
         r"^_?strcpy$|^__strcpy_chk$",
         "strcpy",
-        [
+        [("nul_terminated", "arg1"),
             ("requires", "arg0 ≢ nullptr × arg1 ≢ nullptr"),
             ("requires", "nul arg1 < size arg0"),
             ("requires", "separated (bytes arg0 (nul arg1 + 1)) (bytes arg1 (nul arg1 + 1))"),
@@ -924,7 +946,7 @@ ENTRIES: list[StdEntry] = [
     _entry(
         r"^_?strcat$|^__strcat_chk$",
         "strcat",
-        [
+        [("nul_terminated", "arg0"), ("nul_terminated", "arg1"),
             ("requires", "arg0 ≢ nullptr × arg1 ≢ nullptr"),
             ("requires", "nul arg0 + nul arg1 < size arg0"),
             ("modifies", "arg0[nul arg0 .. nul arg0 + nul arg1]"),

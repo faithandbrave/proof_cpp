@@ -4666,6 +4666,15 @@ class Verifier:
                     state.counters[(target.expr.cell, NUL_INDEX)] = z3.BitVecVal(
                         values.index(0), self.spec_width
                     )
+                elif cell.count == len(values):
+                    # 写した中身が列を埋め切っていて、そのどこにも 0 が無い。
+                    # この列の中に終端は無いということである。捨ててしまうと、
+                    # 終端まで読む関数へ渡しても何も言えない。
+                    state.counters.pop((target.expr.cell, NUL_INDEX), None)
+                    nul = self.object_counter(state, target.expr.cell, NUL_INDEX)
+                    state.pc.append(
+                        nul >= z3.BitVecVal(len(values), self.spec_width)
+                    )
                 else:
                     state.counters.pop((target.expr.cell, NUL_INDEX), None)
         elif target.expr.cell in state.data:
@@ -4837,6 +4846,16 @@ class Verifier:
             state.counters[(cell, NUL_INDEX)] = z3.BitVecVal(
                 values.index(0), self.spec_width
             )
+        elif width == 8 and values:
+            info = self.cells.get(cell)
+            if info is not None and info.count == len(values):
+                # 初期値が列を埋め切っていて、そのどこにも 0 が無い。この列の
+                # 中に終端は無いということである。控えておかないと、終端まで
+                # 読む関数（`strlen` など）に渡しても何も言えない。
+                nul = self.object_counter(state, cell, NUL_INDEX)
+                state.pc.append(
+                    nul >= z3.BitVecVal(len(values), self.spec_width)
+                )
 
     @staticmethod
     def _constant_bytes(init_text: str) -> list[int]:
@@ -7262,6 +7281,55 @@ class Verifier:
         # 列を書き換えるアルゴリズム。イテレータの由来にある列の要素を捨てる。
         # 捨てないと「並べ替えたあとも 0 番目は 3 のまま」という嘘を証明できて
         # しまう（実際に作り込んだ）。
+        # 終端まで読む文字列。大きさの分かる領域でだけ、終端がその中にあること
+        # を確かめる。分からない領域で言うと、`strlen(p)` が `const char*` の
+        # 引数では必ず落ちる。呼び出し側がそれを示す手立ては無いので、事前条件
+        # としては書けない。
+        for clause in callee_spec.of_kind("nul_terminated"):
+            try:
+                _, place = self._resource_target(
+                    clause, args, bindings, result, with_place=True
+                )
+            except UnsupportedConstruct as exc:
+                self._note_ignored_clause(clause, callee_spec.name, str(exc))
+                continue
+            if place.is_null or place.cell not in self.cells:
+                continue
+            info = self.cells[place.cell]
+            count = self.element_count(state, place.cell)
+            if count is None:
+                continue
+            width = self._element_bytes(info.elem_ty)
+            bound = count[0]
+            if bound.size() != 64:
+                bound = (
+                    z3.ZeroExt(64 - bound.size(), bound)
+                    if bound.size() < 64
+                    else z3.Extract(63, 0, bound)
+                )
+            if width > 1:
+                bound = bound * z3.BitVecVal(width, 64)
+            nul = self._to_offset(self.object_counter(state, place.cell, NUL_INDEX))
+            inside = z3.ULT(nul + self._to_offset(place.offset), bound)
+            # 終端の位置が分からないだけのときに咎めない。書き込みのあとは位置を
+            # 捨てるので、`char buf[8] = "abc"; buf[3] = 'd';` のように終端が
+            # 確かに中にある列まで落ちてしまう。確実に外にあると言えるときだけ
+            # 報告する。
+            probe = z3.Solver()
+            probe.set("timeout", 2000)
+            probe.add(state.pc)
+            probe.add(inside)
+            if probe.check() != z3.unsat:
+                continue
+            self.require(
+                state,
+                inside,
+                "out-of-bounds",
+                f"`{info.name}` の終端がその領域の中にある"
+                f"（{callee_spec.name} は終端まで読む）",
+                op.header.strip(),
+            )
+
         if callee_spec.of_kind("writes_elements"):
             for arg in args:
                 place = arg.expr

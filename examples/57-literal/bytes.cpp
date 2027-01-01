@@ -136,3 +136,65 @@ std::size_t forgets_after_memcpy() noexcept
     std::memcpy(buf, other, 5);
     return std::strlen(buf);
 }
+
+// 終端の無い列を、終端まで読む関数へ渡す。
+//
+// `strlen` / `strcmp` / `strnlen` / `memchr` は終端か長さまで読む。列の中に終端
+// が無ければ、領域の外まで読むことになる。初期値が列を埋め切っていて 0 が 1 つも
+// 無いときは、そのことが分かるので捕まえられる。
+//
+// 大きさの分からないポインタでは何も言わない。呼び出し側が「終端がこの領域の中に
+// ある」と示す手立ては無いので、事前条件としては書けない。
+//
+// A sequence with no terminator handed to a function that reads to one.
+//
+// `strlen`, `strcmp`, `strnlen` and `memchr` read to the terminator, or to a
+// length. With no terminator inside the sequence, they read past the region. It
+// can be caught when the initialiser fills the sequence and holds no zero.
+//
+// Nothing is said for a pointer of unknown size: the caller has no way to show
+// that the terminator is inside that region, so it cannot be a precondition.
+#include <cstring>
+
+std::size_t length_of_unterminated() noexcept
+{
+    char a[4] = {'a', 'b', 'c', 'd'};
+    return std::strlen(a);
+}
+
+int compare_unterminated() noexcept
+{
+    char a[4] = {'a', 'b', 'c', 'd'};
+    char b[4] = {'a', 'b', 'c', 'd'};
+    return std::strcmp(a, b);
+}
+
+// 大きさの分からないポインタ。終端があるものとして扱う。
+// A pointer of unknown size, taken to have a terminator.
+std::size_t length_of_argument(const char* s) noexcept
+{
+    return std::strlen(s);
+}
+
+// `strnlen` は長さを越えては読まないが、終端が無ければその長さまで読む。
+// `memchr` は終端を見ずに長さぶんを読むので、長さが領域に収まっていることが要る。
+// `strnlen` does not read past the length, but with no terminator it reads to
+// it. `memchr` reads the length without looking at a terminator, so the length
+// must fit in the region.
+std::size_t bounded_length_unterminated() noexcept
+{
+    char a[4] = {'a', 'b', 'c', 'd'};
+    return strnlen(a, 100);
+}
+
+const void* find_byte_too_far() noexcept
+{
+    char a[4] = {'a', 'b', 'c', 'd'};
+    return std::memchr(a, 'z', 100);
+}
+
+const void* find_byte_fits() noexcept
+{
+    char a[4] = {'a', 'b', 'c', 'd'};
+    return std::memchr(a, 'z', 4);
+}

@@ -75,3 +75,38 @@ fn forgets_after_memcpy () -> size_t {
     throws  { false }
     ensures { result ≡ 3 }
 }
+
+-- 終端の無い列を終端まで読む。反例が出る。
+-- Read to the terminator of a sequence that has none: a counterexample.
+fn length_of_unterminated () -> size_t {
+    throws { false }
+}
+
+fn compare_unterminated () -> int {
+    throws { false }
+}
+
+-- 大きさの分からないポインタでは何も言わない。通る。
+-- Nothing is said for a pointer of unknown size, and it goes through.
+fn length_of_argument (s : const char*) -> size_t {
+    requires { s ≢ nullptr }
+    throws   { false }
+}
+
+-- 終端が無いので、長さまで読むと領域の外へ出る。反例が出る。
+-- With no terminator, reading to the length goes outside the region.
+fn bounded_length_unterminated () -> size_t {
+    throws { false }
+}
+
+-- 長さが領域を越える。反例が出る。
+-- The length exceeds the region: a counterexample.
+fn find_byte_too_far () -> const void* {
+    throws { false }
+}
+
+-- 収まっていれば通る。
+-- Fitting, it goes through.
+fn find_byte_fits () -> const void* {
+    throws { false }
+}
