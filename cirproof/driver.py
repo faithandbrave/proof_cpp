@@ -512,6 +512,35 @@ class CheckResult:
     reason: str = ""
 
 
+def _report_found_so_far(verifier, timeout_ms: int) -> None:
+    """止まるまでに見つかっていた反例を出す。
+
+    そこまでの経路は実際に実行しているので、反例は本物である。捨てると
+    「未対応」の1行だけが出て、見つかっていた未定義動作が伝わらない。
+    The paths reaching them were executed, so the counterexamples are real.
+    Discarded, only the unsupported line is printed and the undefined behaviour
+    already found is lost.
+    """
+    obligations = list(getattr(verifier, "obligations", []))
+    if not obligations:
+        return
+    refuted = []
+    for obligation in obligations:
+        found = solve(obligation, timeout_ms)
+        if found.status == "refuted":
+            refuted.append((obligation, found))
+    if not refuted:
+        return
+    print(
+        f"         止まるまでに {len(obligations)} 件の検証条件を立てており、"
+        f"そのうち {len(refuted)} 件は反例が見つかっている"
+    )
+    for obligation, found in refuted:
+        print(f"  [反例] {obligation.message}")
+        if found.model:
+            print(f"         反例: {found.model}")
+
+
 def solve(
     obligation: Obligation, timeout_ms: int, unsigned: set[str] | None = None
 ) -> CheckResult:
@@ -1853,6 +1882,7 @@ def prove_lemma(
         return 1, None
     except spec_mod.SpecError as exc:
         print(f"  [仕様の誤り] {exc}")
+        _report_found_so_far(verifier, timeout_ms)
         print()
         return 1, None
 
@@ -1961,23 +1991,7 @@ def verify_function(
         if os.environ.get("PROOF_CPP_DEBUG"):
             traceback.print_exc()
         print(f"  [未対応] {exc}")
-        refuted = [
-            (obligation, found)
-            for obligation, found in (
-                (obligation, solve(obligation, timeout_ms))
-                for obligation in verifier.obligations
-            )
-            if found.status == "refuted"
-        ]
-        if refuted:
-            print(
-                f"         止まるまでに {len(verifier.obligations)} 件の検証条件を"
-                f"立てており、そのうち {len(refuted)} 件は反例が見つかっている"
-            )
-            for obligation, found in refuted:
-                print(f"  [反例] {obligation.message}")
-                if found.model:
-                    print(f"         反例: {found.model}")
+        _report_found_so_far(verifier, timeout_ms)
         print()
         return 1, None
     except spec_mod.SpecError as exc:
@@ -1993,10 +2007,12 @@ def verify_function(
         detail = str(exc) or "検証器が読めない形に当たった"
         print(f"  [未対応] {detail}")
         print("         （PROOF_CPP_DEBUG=1 を付けると、どの演算で止まったかが出る）")
+        _report_found_so_far(verifier, timeout_ms)
         print()
         return 1, None
     except RecursionError:
         print("  [内部エラー] 入れ子が深すぎて検証できなかった")
+        _report_found_so_far(verifier, timeout_ms)
         print()
         return 1, None
     except Exception as exc:  # noqa: BLE001 - 1つの関数で落ちても他は検証する
