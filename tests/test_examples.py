@@ -448,6 +448,23 @@ CASES = [
         1,
         ["別々の列から取ったイテレータ"],
     ),
+    # 正しい使い方が咎められないこと。反例が出たら負けである。
+    (
+        "87-correct/uses.cpp",
+        "c++17",
+        {
+            "only": [
+                "clear_sequence",
+                "optional_starts_empty",
+                "shared_starts_empty",
+                "unique_starts_empty",
+                "stack_size",
+                "find_letter",
+            ]
+        },
+        0,
+        ["証明できた"],
+    ),
     # コンテナのイテレータを渡す `copy_n`。指している列まで辿って測る。
     (
         "76-reach/counted.cpp",

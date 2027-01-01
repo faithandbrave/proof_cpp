@@ -1,0 +1,29 @@
+-- どれも正しい使い方なので、反例が出たら負けである。
+-- All correct uses: a counterexample is the failure.
+fn clear_sequence (v : vector&) -> void {
+    throws { false }
+}
+
+fn optional_starts_empty () -> bool {
+    ensures { result ≡ false }
+    throws  { false }
+}
+
+fn shared_starts_empty () -> bool {
+    ensures { result ≡ false }
+    throws  { false }
+}
+
+fn unique_starts_empty () -> bool {
+    ensures { result ≡ false }
+    throws  { false }
+}
+
+fn stack_size (s : stack&) -> int {
+    throws { false }
+}
+
+fn find_letter (text : const char*) -> const char* {
+    requires { text ≢ nullptr }
+    throws   { false }
+}
