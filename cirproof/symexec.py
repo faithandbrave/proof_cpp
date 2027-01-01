@@ -6331,8 +6331,20 @@ class Verifier:
             )
 
         # 先頭と末尾のイテレータが、同じ列の正しい並びであること。
-        if callee_spec.of_kind("same_range") and len(args) >= 2:
-            self._check_range_pair(state, args[0], args[1], op, callee_spec.name)
+        for clause in callee_spec.of_kind("same_range"):
+            source = (clause.source or "").strip()
+            pair = re.findall(r"arg(\d+)", source)
+            first, second = (
+                (int(pair[0]), int(pair[1])) if len(pair) >= 2 else (0, 1)
+            )
+            if len(args) <= max(first, second):
+                self._note_ignored_clause(
+                    clause, callee_spec.name, "その番号の引数が無い"
+                )
+                continue
+            self._check_range_pair(
+                state, args[first], args[second], op, callee_spec.name
+            )
 
         # 連想コンテナが鍵を持つようになる／持たなくなる。
         # 戻り値が、その状態そのものを表す（has_value など）。

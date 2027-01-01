@@ -131,3 +131,18 @@ bool holds_across_two(std::vector<int>& a, std::vector<int>& b, int wanted)
 {
     return std::binary_search(a.begin(), b.end(), wanted);
 }
+
+// 対を 2 つ取るアルゴリズムは、どちらの対も同じ列から来ていなければならない。
+// 1 つめだけ見ていたころは、2 つめを混ぜた呼び出しが素通りしていた。
+// An algorithm taking two pairs needs each pair from one sequence. While only
+// the first was checked, mixing the second went through.
+bool contains_all(std::vector<int>& whole, std::vector<int>& part)
+{
+    return std::includes(whole.begin(), whole.end(), part.begin(), part.end());
+}
+
+bool contains_all_second_mixed(std::vector<int>& whole, std::vector<int>& part,
+                               std::vector<int>& other)
+{
+    return std::includes(whole.begin(), whole.end(), part.begin(), other.end());
+}

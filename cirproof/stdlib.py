@@ -1557,19 +1557,37 @@ ENTRIES: list[StdEntry] = [
             "partial_sum",
             "adjacent_difference",
             "binary_search",
-            "includes",
             "is_sorted",
             "is_sorted_until",
             "iter_swap",
             "equal_range",
             "equal",
             "mismatch",
-            "lexicographical_compare",
         )
         + rf"{_TAG}I",
         "std::count_if / iota / partial_sum など",
         [("same_range", "true")],
         "`[first, last)` が範囲であること（[algorithms.requirements]/1）",
+    ),
+    # 対を 2 つ取るアルゴリズム（[alg.set.operations] ほか）。どちらの対も
+    # 同じ列から来ていなければならない。1 つめだけ見ていたころは、
+    # `includes(a.begin(), a.end(), b.begin(), c.end())` が素通りしていた。
+    # Algorithms taking two pairs: both must come from one sequence each.
+    _entry(
+        rf"^_ZN{_NS}\d*"
+        + _names(
+            "includes",
+            "lexicographical_compare",
+            "set_union",
+            "set_intersection",
+            "set_difference",
+            "set_symmetric_difference",
+            "merge",
+        )
+        + rf"{_TAG}I",
+        "std::includes / set_union など（対を 2 つ取るもの）",
+        [("same_range", "arg0 arg1"), ("same_range", "arg2 arg3")],
+        "どちらの対も、同じ列から取ったものであること",
     ),
     # stoi などは、数として読めなければ std::invalid_argument を、表せる範囲を
     # 越えれば std::out_of_range を投げる（[string.conversions]）。投げるかどうか

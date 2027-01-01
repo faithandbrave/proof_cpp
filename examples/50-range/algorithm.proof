@@ -80,3 +80,15 @@ fn holds_value (v : vector&, wanted : int) -> bool {
 fn holds_across_two (a : vector&, b : vector&, wanted : int) -> bool {
     throws { false }
 }
+
+-- どちらの対も同じ列。通る。
+-- Each pair from one sequence: it goes through.
+fn contains_all (whole : vector&, part : vector&) -> bool {
+    throws { false }
+}
+
+-- 2 つめの対が別々の列。捕まる。
+-- The second pair spans two sequences: caught.
+fn contains_all_second_mixed (whole : vector&, part : vector&, other : vector&) -> bool {
+    throws { false }
+}
