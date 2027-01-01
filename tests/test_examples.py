@@ -327,6 +327,28 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # bitset の添字。範囲外は未定義動作。test は投げる。
+    (
+        "77-bitset/index.cpp",
+        "c++17",
+        {"only": ["last_bit", "at_index", "count_bounded"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "77-bitset/index.cpp",
+        "c++17",
+        {"only": ["past_the_end", "at_unbounded"]},
+        1,
+        ["呼び出し先の事前条件"],
+    ),
+    (
+        "77-bitset/index.cpp",
+        "c++17",
+        {"only": ["tested", "count_after_set"]},
+        1,
+        ["例外"],
+    ),
     # 個数で区切るアルゴリズム。
     (
         "76-reach/counted.cpp",

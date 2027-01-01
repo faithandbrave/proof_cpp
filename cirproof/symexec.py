@@ -1221,6 +1221,12 @@ class Verifier:
         if name is None:
             return None
         m = re.search(r"(?:^|::)array<.*,\s*(\d+)(?:U?L?L?)>$", name.group(1))
+        if m is not None:
+            return int(m.group(1))
+        # `std::bitset<N>` も、大きさが型に書いてある。ここで読むのは仕様の
+        # `size` だけで、バイト単位の境界検査には使われない（bitset<64> は
+        # 8 バイトだが、`size` としては 64 である）。
+        m = re.search(r"(?:^|::)bitset<(\d+)(?:U?L?L?)>$", name.group(1))
         return int(m.group(1)) if m is not None else None
 
     # 既定で偽として扱う旗。立てる側（`v.end()` など）がすべて分かっている

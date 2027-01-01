@@ -1898,10 +1898,10 @@ class KeyMembershipTest(unittest.TestCase):
     def test_the_multi_containers_get_the_same_reading(self) -> None:
         """multimap / multiset にも同じ契約が当たること。
 
-        名前空間の正規表現が型名まで飲み込めるので、`map` と書いたパターンは
-        `multimap` にも当たる。鍵の在否としては「1 つ以上持っているか」と読める
-        ので、これで正しい。一意な鍵のときだけ正しい契約を足すなら、型名を
-        長さ付きで書き分ける必要がある（`stdlib.py` の `_NS` の注を参照）。
+        鍵の在否としては「1 つ以上持っているか」と読めるので、同じ契約でよい。
+        以前は名前空間の正規表現が型名まで飲み込むことで偶然当たっていた。
+        その飲み込みは `bitset::count` に連想コンテナの契約を当てる誤りも生んで
+        いたので直し、`multimap` / `multiset` は型名として書き出してある。
         """
         for symbol in (
             "_ZNKSt3__18multimapIiiNS_4lessIiEENS_9allocatorINS_4pairIKiiEEEEE5count"
@@ -2678,6 +2678,34 @@ class RelaxedIrMarkTest(unittest.TestCase):
         )
         self.assertNotIn("ignored", text)
         self.assertIn("検証を通した", text)
+
+
+class NamespacePatternTest(unittest.TestCase):
+    """名前空間の正規表現が、型の名前まで飲み込まないこと。
+
+    `[a-z0-9]+` と書いていたとき、`St3__16bitset...` が `3__16bit` ＋ `set` と
+    読まれ、`bitset::count` に連想コンテナの契約が当たっていた。型の名前を
+    書き分けても、この飲み込みがあると当たり先が決まらない。
+    """
+
+    def test_bitset_does_not_get_the_associative_contract(self):
+        from cirproof import stdlib
+
+        entry = stdlib.find("_ZNKSt3__16bitsetILm8EE5countB11n240000qe17Ev")
+        self.assertIsNotNone(entry)
+        self.assertIn("bitset", entry.name, f"当たったのは {entry.name}")
+
+    def test_the_real_containers_still_match(self):
+        from cirproof import stdlib
+
+        for symbol, want in (
+            ("_ZNKSt3__16vectorIiNS_9allocatorIiEEE4sizeB11n240000qe17Ev", "size"),
+            ("_ZNKSt3__18multisetIiE5countB11n240000qe23ERKi", "count"),
+            ("_ZNSt7__cxx113setIiE5countERKi", "count"),
+        ):
+            entry = stdlib.find(symbol)
+            self.assertIsNotNone(entry, symbol)
+            self.assertIn(want, entry.name, f"{symbol} → {entry.name}")
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,40 @@
+-- 範囲に収まっている。
+-- Inside the range.
+fn last_bit () -> bool { throws { false } }
+
+-- 越えている。反例が出る。
+-- Out of range: a counterexample.
+fn past_the_end () -> bool { throws { false } }
+
+-- 添字を縛ってある。
+-- The index is bounded.
+fn at_index (i : int) -> bool {
+    requires { 0 ≤ i × i < 8 }
+    throws   { false }
+}
+
+-- 縛っていない。反例が出る。
+-- Unbounded: a counterexample.
+fn at_unbounded (i : int) -> bool {
+    throws { false }
+}
+
+-- `test` は範囲外で投げる。投げないと宣言したので、そちらが反例になる。
+-- `test` throws out of range; having declared that it does not, that is what is
+-- refuted.
+fn tested (i : int) -> bool {
+    throws { false }
+}
+
+-- 位置を縛っていない。範囲外で投げるので、投げないと宣言すると反例になる。
+-- The position is unbounded; it throws out of range, so declaring that it does
+-- not is refuted.
+fn count_after_set (i : int) -> size_t {
+    throws { false }
+}
+
+-- 縛ってある。通る。
+-- Bounded, and it goes through.
+fn count_bounded (i : int) -> size_t {
+    throws { false }
+}

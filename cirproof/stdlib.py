@@ -153,7 +153,13 @@ def _split_template_args(text: str) -> list[str]:
 # 正しい（「その鍵を 1 つ以上持っているか」として読めるため）ので、いまは
 # そのままにしてある。一意な鍵のときだけ正しい契約を足すときは、型名を
 # 長さ付き（`3map` / `8multimap`）で書き分けること。
-_NS = r"St(?:\d+__[a-z0-9]+)?"
+# 名前空間。libc++ は `St3__1`、古い libstdc++ は `St7__cxx11`。
+#
+# 中身を `[a-z0-9]+` と書いていたとき、長さ接頭辞を越えて型の名前まで飲み込んで
+# いた。`St3__16bitset...` が `3__16bit` ＋ `set` と読まれ、`bitset::count` に
+# 連想コンテナの契約が当たっていた。数字と英字を混ぜた形にして、名前へ食い込ま
+# ないようにする。
+_NS = r"St(?:\d+__(?:\d+|[a-z]+\d*))?"
 _TAG = r"(?:B\d+[0-9a-z_]+)?"
 # const / volatile / 左辺値参照 / 右辺値参照の修飾。`&&` 修飾は O になる。
 _CV = r"[KVRO]*"
@@ -675,7 +681,7 @@ ENTRIES: list[StdEntry] = [
         "map の要素",
     ),
     _entry(
-        rf"^_ZN{_CV}{_NS}\d*(?:map|set|unordered_map|unordered_set|unordered_multimap|unordered_multiset)I{_INT_KEY}.*E8contains{_TAG}",
+        rf"^_ZN{_CV}{_NS}\d*(?:map|set|multimap|multiset|unordered_map|unordered_set|unordered_multimap|unordered_multiset)I{_INT_KEY}.*E8contains{_TAG}",
         "std::map::contains（整数の鍵）",
         [("returns_pred", "contains this arg1")],
         "その鍵を持っているかを返す",
@@ -685,7 +691,7 @@ ENTRIES: list[StdEntry] = [
     # ものは言わない。この項目は multimap / multiset にも当たり、そちらでは
     # 1 とは限らないためである（[map.overview]/1 の「一意な鍵」は map だけ）。
     _entry(
-        rf"^_ZN{_CV}{_NS}\d*(?:map|set|unordered_map|unordered_set|unordered_multimap|unordered_multiset)I{_INT_KEY}.*E5count{_TAG}",
+        rf"^_ZN{_CV}{_NS}\d*(?:map|set|multimap|multiset|unordered_map|unordered_set|unordered_multimap|unordered_multiset)I{_INT_KEY}.*E5count{_TAG}",
         "std::map::count（整数の鍵）",
         [("returns_pred", "contains this arg1")],
         "その鍵を持っていれば 0 でない値、持っていなければ 0 を返す"
@@ -732,7 +738,7 @@ ENTRIES: list[StdEntry] = [
         "その鍵を持つようになる",
     ),
     _entry(
-        rf"^_ZN{_NS}\d*(?:map|set|unordered_map|unordered_set|unordered_multimap|unordered_multiset)I{_INT_KEY}"
+        rf"^_ZN{_NS}\d*(?:map|set|multimap|multiset|unordered_map|unordered_set|unordered_multimap|unordered_multiset)I{_INT_KEY}"
         rf".*E5erase{_TAG}ER",
         "std::map::erase（整数の鍵）",
         [("removes", "arg1"), ("invalidates", "this")],
@@ -763,7 +769,7 @@ ENTRIES: list[StdEntry] = [
     # 鍵が整数なら、`find` が終端を返すのは「その鍵を持っていないとき」である。
     # これで `if (it != m.end())` で守った形が通り、守らない形が捕まる。
     _entry(
-        rf"^_ZN{_CV}{_NS}\d*(?:map|set|unordered_map|unordered_set|unordered_multimap|unordered_multiset)I{_INT_KEY}.*E4find{_TAG}",
+        rf"^_ZN{_CV}{_NS}\d*(?:map|set|multimap|multiset|unordered_map|unordered_set|unordered_multimap|unordered_multiset)I{_INT_KEY}.*E4find{_TAG}",
         "std::map::find（整数の鍵）",
         [
             ("sets_result_pred", "past_end ≡ ¬ contains this arg1"),
@@ -937,6 +943,48 @@ ENTRIES: list[StdEntry] = [
             ("writes_elements", "true"),
         ],
         "先頭から個数ぶんを写す",
+    ),
+    # ビットへの参照（`__bit_reference`）。`b[i]` が返す代理オブジェクトで、
+    # 真偽値への変換と代入がここを通る。範囲の検査は添字のところで済んでいる。
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*__bit_(?:reference|const_reference)I",
+        "ビットへの参照",
+        [],
+        "`b[i]` が返す代理オブジェクト。読み書きしても状態は変わらない",
+    ),
+    # `std::bitset` の構築。
+    _entry(
+        rf"^_ZN{_NS}\d*bitsetI.*EC[12]{_TAG}",
+        "std::bitset の構築",
+        [],
+        "すべてのビットを 0 にする（数から作る形は、その数のビットを立てる）",
+    ),
+    # `std::bitset` の添字。範囲外は未定義動作である（[bitset.members]/Preconditions）。
+    # 大きさは型に書いてあるので、`size this` として読める。`test` は範囲外で
+    # out_of_range を投げるので、未定義動作ではない。
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*bitsetI.*E(?:ix|at){_TAG}",
+        "std::bitset::operator[]",
+        [("requires", "0 ≤ arg1 × arg1 < size this")],
+        "範囲外の添字は未定義動作",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*bitsetI.*E(?:3set|5reset|4flip){_TAG}E[jmy]",
+        "std::bitset::set（位置を指定）",
+        [("requires", "0 ≤ arg1 × arg1 < size this")],
+        "位置を指定する形は、範囲外で out_of_range を投げる",
+    ),
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*bitsetI.*E4test{_TAG}",
+        "std::bitset::test",
+        [("throws", "¬ (arg1 < size this)")],
+        "範囲外では out_of_range を投げる（未定義動作ではない）",
+    ),
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*bitsetI.*E(?:4size|5count){_TAG}",
+        "std::bitset::size / count",
+        [("counts", "size")],
+        "ビットの数を返す",
     ),
     # memchr は長さぶんのバイトを読む（見つかればそこで止まる）。終端は見ない
     # ので、長さが領域に収まっていることが要る（ISO C 7.26.5.1）。
@@ -1114,7 +1162,7 @@ ENTRIES: list[StdEntry] = [
     # 代入と同じく、結んでおかないと別々の未知になる。
     _entry(
         rf"^_ZN{_NS}\d*(?:vector|basic_string|deque|list|forward_list"
-        rf"|map|set|unordered_map|unordered_set|unordered_multimap|unordered_multiset)I.*C[12]{_TAG}E[RO]K?S",
+        rf"|map|set|multimap|multiset|unordered_map|unordered_set|unordered_multimap|unordered_multiset)I.*C[12]{_TAG}E[RO]K?S",
         "コンテナのコピー構築",
         [("copies", "size")],
         "相手と同じ要素数になる",
@@ -1151,7 +1199,7 @@ ENTRIES: list[StdEntry] = [
     # 1 つ捨てただけで、呼び出し側が引数について知っていたことまで消える。
     _entry(
         rf"^_ZN{_NS}\d*(?:vector|basic_string|deque|list|forward_list"
-        rf"|map|set|unordered_map|unordered_set|unordered_multimap|unordered_multiset)I.*D[0-2]{_TAG}Ev$",
+        rf"|map|set|multimap|multiset|unordered_map|unordered_set|unordered_multimap|unordered_multiset)I.*D[0-2]{_TAG}Ev$",
         "コンテナの破棄",
         [("invalidates", "this")],
         "自分の持ち物を手放す。取り出してあった参照やイテレータは無効になる",
@@ -1161,7 +1209,7 @@ ENTRIES: list[StdEntry] = [
     # size src` に偽の反例が出る。`push_back など` の無効化の項目より先に置く。
     _entry(
         rf"^_ZN{_NS}\d*(?:vector|basic_string|deque|list|forward_list"
-        rf"|map|set|unordered_map|unordered_set|unordered_multimap|unordered_multiset)I.*EaS{_TAG}E[RO]",
+        rf"|map|set|multimap|multiset|unordered_map|unordered_set|unordered_multimap|unordered_multiset)I.*EaS{_TAG}E[RO]",
         "コンテナの代入",
         [("invalidates", "this"), ("copies", "size")],
         "相手と同じ要素数になる。取り出してあった参照やイテレータは無効になる",
@@ -1302,7 +1350,7 @@ ENTRIES: list[StdEntry] = [
     # --- 連続した列の添字アクセス -------------------------------------------
     # operator[] は範囲外のとき未定義動作。at() は例外を投げるので対象外。
     _entry(
-        rf"^_ZN{_CV}{_NS}\d*(?:vector|array|span|basic_string|basic_string_view|deque|list|forward_list|map|set|unordered_map|unordered_set|unordered_multimap|unordered_multiset)I.*E(?:4size|6length)",
+        rf"^_ZN{_CV}{_NS}\d*(?:vector|array|span|basic_string|basic_string_view|deque|list|forward_list|map|set|multimap|multiset|unordered_map|unordered_set|unordered_multimap|unordered_multiset)I.*E(?:4size|6length)",
         "std::vector::size",
         [("counts", "size")],
         "要素数を返す",
@@ -1496,7 +1544,7 @@ ENTRIES: list[StdEntry] = [
     ),
     _entry(
         rf"^_ZN{_NS}\d*(?:vector|basic_string|deque|list|forward_list"
-        r"|map|set|unordered_map|unordered_set|unordered_multimap|unordered_multiset)I.*E5clear",
+        r"|map|set|multimap|multiset|unordered_map|unordered_set|unordered_multimap|unordered_multiset)I.*E5clear",
         "std::vector::clear",
         [("invalidates", "this"), ("resizes", "0")],
         "要素数が 0 になる。取り出してあった参照やイテレータは無効になる",
@@ -1516,7 +1564,7 @@ ENTRIES: list[StdEntry] = [
     # what came from the end and look at the mark where it is dereferenced.
     _entry(
         rf"^_ZN{_CV}{_NS}\d*(?:vector|array|basic_string|basic_string_view|span|deque"
-        r"|map|set|unordered_map|unordered_set|unordered_multimap|unordered_multiset|list|forward_list)I.*E(?:3end|4cend|4rend|5crend)",
+        r"|map|set|multimap|multiset|unordered_map|unordered_set|unordered_multimap|unordered_multiset|list|forward_list)I.*E(?:3end|4cend|4rend|5crend)",
         "std::vector::end",
         [("derives", "this"), ("sets_result", "past_end")],
         "終端のイテレータは要素を指していない。参照外しは未定義動作",
@@ -1594,7 +1642,7 @@ ENTRIES: list[StdEntry] = [
         # 以外のすべての非 const メンバ関数が無効化すると定めている。vector が
         # 操作を列挙する形（[container.reqmts]/67）とは逆向きの規定なので、
         # append や operator+= も無効化に含める。
-        rf"^_ZN{_NS}\d*(?:vector|basic_string|deque|map|set|unordered_map|unordered_set|unordered_multimap|unordered_multiset)I.*E"
+        rf"^_ZN{_NS}\d*(?:vector|basic_string|deque|map|set|multimap|multiset|unordered_map|unordered_set|unordered_multimap|unordered_multiset)I.*E"
         r"(?:9push_back|12emplace_back|10push_front|13emplace_front|6insert|5erase|5clear"
         r"|6resize|7reserve|6assign|6append|7replace|13shrink_to_fit|4swap|8pop_back"
         r"|9pop_front|20resize_and_overwrite|6rehash|pL|aS)",
@@ -1604,7 +1652,7 @@ ENTRIES: list[StdEntry] = [
     ),
     _entry(
         rf"^_ZN{_CV}{_NS}\d*(?:vector|array|span|basic_string|basic_string_view|deque"
-        rf"|list|forward_list|map|set|unordered_map|unordered_set|unordered_multimap|unordered_multiset)I.*E5empty",
+        rf"|list|forward_list|map|set|multimap|multiset|unordered_map|unordered_set|unordered_multimap|unordered_multiset)I.*E5empty",
         "std::vector::empty",
         [("returns_pred", "size this ≡ 0")],
         "要素数が 0 かどうかを返す",
