@@ -327,6 +327,21 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # 空の std::function を呼ぶ。投げるのであって未定義動作ではない。
+    (
+        "80-callable/empty.cpp",
+        "c++17",
+        {"only": ["call_set", "call_checked", "call_may_throw"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "80-callable/empty.cpp",
+        "c++17",
+        {"only": ["call_empty", "call_unchecked"]},
+        1,
+        ["例外"],
+    ),
     # valarray の添字と initializer_list の要素数。
     (
         "79-valarray/index.cpp",

@@ -1,0 +1,20 @@
+-- 中身を入れずに呼ぶ。反例が出る。
+-- Called without anything in it: a counterexample.
+fn call_empty () -> int { throws { false } }
+
+-- 入れてから呼ぶ。
+-- Called after putting something in.
+fn call_set () -> int { throws { false } }
+
+-- 確かめてから呼ぶ。
+-- Checked before calling.
+fn call_checked (f : function&) -> int { throws { false } }
+
+-- 確かめずに呼ぶ。反例が出る。
+-- Called unchecked: a counterexample.
+fn call_unchecked (f : function&) -> int { throws { false } }
+
+-- 投げることを認める。空でも通る。未定義動作ではないからである。
+-- Allowed to throw; an empty one goes through, this not being undefined.
+fn call_may_throw (f : function&) -> int {
+}

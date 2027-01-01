@@ -963,6 +963,42 @@ ENTRIES: list[StdEntry] = [
         [("counts", "size")],
         "要素数を返す",
     ),
+    # `std::function` の呼び出し。空のものを呼ぶと `bad_function_call` を投げる
+    # （[func.wrap.func.inv]）。未定義動作ではないので、投げないと宣言した関数
+    # からの呼び出しだけが咎められる。
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*functionI.*Ecl{_TAG}",
+        "std::function の呼び出し",
+        [("throws", "¬ engaged this")],
+        "空のものを呼ぶと bad_function_call を投げる（未定義動作ではない）",
+    ),
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*functionI.*Ecvb{_TAG}",
+        "std::function::operator bool",
+        [("returns_pred", "engaged this")],
+        "中身を持っているかを返す",
+    ),
+    # 中身を入れずに作る形と、入れて作る形。
+    _entry(
+        rf"^_ZN{_NS}\d*functionI.*EC[12]{_TAG}?Ev$",
+        "std::function の既定構築",
+        [("clears", "engaged")],
+        "中身を持たない",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*functionI.*EC[12]{_TAG}I",
+        "std::function の構築（呼べるものから）",
+        [("sets", "engaged")],
+        "渡したものを持つ",
+    ),
+    # 内側の実装（`__function::__value_func`）。`std::function` の側で見ている
+    # ので、こちらは状態を変えない受け皿として置く。
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*__function\d*__value_funcI",
+        "std::function の内側",
+        [],
+        "`std::function` が中身を持つための入れ物",
+    ),
     # `std::valarray` の添字。範囲外は未定義動作である（[valarray.access]）。
     # 大きさは構築のときの引数で決まる。
     _entry(
