@@ -2249,6 +2249,8 @@ Measured here, the following forms stop coming out:
 
 A quantifier in the invariant of a *type* is where this bites hardest. A type for a sorted sequence was tried in the dependent-type library: its invariant is `∀ i. ∀ j. i ≤ j → data_[i] ≤ data_[j]`, which is unfolded at every member call. Even `return a.at(i) <= a.at(j);`, with no loop, did not finish in three minutes, and a binary search did not finish in seven. A range or non-emptiness fits in a type; a relation between values does not fit in a practical time today, so that type is not included.
 
+Most examples take under a second each; only `24-quantifier/forall.cpp`, with its quantifiers, takes about eleven. That the added checks did not slow anything down was measured against an older revision in a separate worktree, counting the verification conditions raised as well: without that count, a speed-up and a lost check look the same.
+
 #### The specification saying what was meant
 
 That the contract holds can be proved; that the contract expresses what was intended cannot. A proof can go through over a specification that is wrong. Formal verification removes the class of errors where the implementation disagrees with the specification; it leaves the class where the specification disagrees with the intent.
