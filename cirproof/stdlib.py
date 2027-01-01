@@ -1492,11 +1492,36 @@ ENTRIES: list[StdEntry] = [
     # `min_element` / `max_element` は、終端を返すのが「範囲が空のとき」であって
     # 探索の失敗ではないため、ここには入れない。
     _entry(
-        rf"^_ZN{_NS}\d*(?:4find|7find_if|11find_if_not|13find_first_of|13adjacent_find"
-        rf"|6search|8search_n|11lower_bound|11upper_bound|15partition_point){_TAG}I",
+        rf"^_ZN{_NS}\d*"
+        + _names(
+            "find",
+            "find_if",
+            "find_if_not",
+            "adjacent_find",
+            "search_n",
+            "lower_bound",
+            "upper_bound",
+            "partition_point",
+        )
+        + rf"{_TAG}I",
         "std::find など（探す側のアルゴリズム）",
         [("sets_result_unknown", "past_end"), ("same_range", "true")],
         "見つからなければ末尾のイテレータを返す。参照外しの前に末尾と比べること",
+    ),
+    # 探す側のうち、対を 2 つ取るもの。どちらの対も同じ列から来ていること。
+    # The searching algorithms that take two pairs: each pair from one sequence.
+    _entry(
+        rf"^_ZN{_NS}\d*"
+        + _names("find_first_of", "search", "find_end")
+        + rf"{_TAG}I",
+        "std::search など（探す側で対を 2 つ取るもの）",
+        [
+            ("sets_result_unknown", "past_end"),
+            ("same_range", "arg0 arg1"),
+            ("same_range", "arg2 arg3"),
+        ],
+        "見つからなければ末尾のイテレータを返す。どちらの対も同じ列から取ったもので"
+        "あること",
     ),
     # --- イテレータの対を取るアルゴリズム ------------------------------------
     # `[first, last)` は範囲でなければならない（[algorithms.requirements]/1）。

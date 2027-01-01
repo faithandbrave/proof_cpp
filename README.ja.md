@@ -1431,7 +1431,7 @@ void free_int(int* p) frees(p);
 | `strcpy` / `strlen` など | NUL 終端までの長さに結果が左右され、終端の位置を表せないため、未対応として打ち切る |
 | `malloc` / `calloc` / `free` | 確保と解放。失敗すると null を返す。`new` とは種別を分けてあるので取り違えも検出する。一方 `new` とコンテナの操作は、確保が成功するものとして扱う（`--list-axioms` の `allocation-succeeds`）。`std::bad_alloc` の経路を持たないので、`push_back` を呼ぶ `noexcept` 関数は「投げない」として扱われる |
 | `operator new (nothrow)` | 失敗すると null を返す（例外は投げない） |
-| `std::clamp` / `std::nth_element` ほか | `clamp` は上限が下限より小さいと動作が未定義なので（[alg.clamp]/2）、事前条件として置く。定数で取り違えた形も、順序を確かめていない形も捕まる。`nth_element` と `count_if` / `iota` / `partial_sum` / `adjacent_difference` は、渡した対が同じ列から来ていることを見る。`includes` / `set_union` / `merge` のように対を 2 つ取るものは、どちらの対も見る |
+| `std::clamp` / `std::nth_element` ほか | `clamp` は上限が下限より小さいと動作が未定義なので（[alg.clamp]/2）、事前条件として置く。定数で取り違えた形も、順序を確かめていない形も捕まる。`nth_element` と `count_if` / `iota` / `partial_sum` / `adjacent_difference` は、渡した対が同じ列から来ていることを見る。`includes` / `set_union` / `merge` のように対を 2 つ取るものは、どちらの対も見る。探す側の `search` / `find_first_of` / `find_end` も同じである |
 | `std::stoi` など | 数として読めなければ `std::invalid_argument`、範囲を越えれば `std::out_of_range` を投げる。投げるかどうかは文字列の中身で決まるので、投げうることだけを言う |
 | `std::any_cast` | 値を返す形は型が違えば `std::bad_any_cast` を投げ、ポインタを返す形は投げずに null を返す |
 

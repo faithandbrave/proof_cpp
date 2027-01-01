@@ -162,3 +162,22 @@ void merge_into(std::vector<int>& a, std::vector<int>& b, std::vector<int>& out)
 {
     std::merge(a.begin(), a.end(), b.begin(), b.end(), out.begin());
 }
+
+// 探す側にも、対を 2 つ取るものがある（`search` / `find_first_of` /
+// `find_end`）。1 つしか見ていなかったころは、2 つめを混ぜた呼び出しが
+// 素通りしていた。二つの列を渡す正しい形は通る。
+// Some searching algorithms take two pairs as well. While only the first was
+// checked, mixing the second went through; the correct form with two sequences
+// goes through.
+bool has_subsequence(std::vector<int>& hay, std::vector<int>& needle)
+{
+    return std::search(hay.begin(), hay.end(), needle.begin(), needle.end())
+        != hay.end();
+}
+
+bool has_subsequence_mixed(std::vector<int>& hay, std::vector<int>& needle,
+                           std::vector<int>& other)
+{
+    return std::search(hay.begin(), hay.end(), needle.begin(), other.end())
+        != hay.end();
+}

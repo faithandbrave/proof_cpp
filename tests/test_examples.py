@@ -414,6 +414,7 @@ CASES = [
                 "contains_all",
                 "swap_across_two",
                 "merge_into",
+                "has_subsequence",
             ]
         },
         0,
@@ -437,6 +438,13 @@ CASES = [
         "50-range/algorithm.cpp",
         "c++17",
         {"only": ["contains_all_second_mixed"]},
+        1,
+        ["別々の列から取ったイテレータ"],
+    ),
+    (
+        "50-range/algorithm.cpp",
+        "c++17",
+        {"only": ["has_subsequence_mixed"]},
         1,
         ["別々の列から取ったイテレータ"],
     ),

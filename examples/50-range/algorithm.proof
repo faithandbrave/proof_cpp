@@ -104,3 +104,15 @@ fn swap_across_two (a : vector&, b : vector&) -> void {
 fn merge_into (a : vector&, b : vector&, out : vector&) -> void {
     throws { false }
 }
+
+-- 二つの列を渡す正しい形。通る。
+-- The correct form with two sequences: it goes through.
+fn has_subsequence (hay : vector&, needle : vector&) -> bool {
+    throws { false }
+}
+
+-- 2 つめの対が別々の列。捕まる。
+-- The second pair spans two sequences: caught.
+fn has_subsequence_mixed (hay : vector&, needle : vector&, other : vector&) -> bool {
+    throws { false }
+}
