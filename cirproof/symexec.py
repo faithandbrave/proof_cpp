@@ -247,6 +247,26 @@ _THROW_TYPE_RE = re.compile(r"cir\.throw\s+\S+\s*:[^,]+,\s*@([\w.]+)")
 _SI_CLASS_RE = re.compile(r"__cxxabiv120__si_class_type_infoE")
 _TYPEINFO_REF_RE = re.compile(r"global_view<@(_ZTI[\w.]+)>")
 
+def _split_record_members(body: str) -> list[str]:
+    """構造体の本体を、入れ子の括弧を数えながら要素ごとに切る。"""
+    members: list[str] = []
+    depth = 0
+    current: list[str] = []
+    for ch in body:
+        if ch in "<([":
+            depth += 1
+        elif ch in ">)]":
+            depth -= 1
+        if ch == "," and depth == 0:
+            members.append("".join(current))
+            current = []
+            continue
+        current.append(ch)
+    if "".join(current).strip():
+        members.append("".join(current))
+    return members
+
+
 RETURN_TYPE_RE = re.compile(
     r"->\s*\(?\s*(![\w.<>,!+~@:/\- ]+?)\s*(?:\{[^}]*\})?\s*\)?\s*$"
 )
@@ -1743,6 +1763,86 @@ class Verifier:
             return self._offset_of(state.counters[key]), "契約の `size`"
         return None
 
+    # `!cir.struct<"S" {data !s32i, data !s8i}>` の本体。
+    _RECORD_BODY_RE = re.compile(r'^!cir\.struct<(?:"[^"]*"\s*)?(packed\s*)?\{(.*)\}>$')
+
+    def _record_bytes(self, ty) -> int | None:
+        """クラス・構造体のバイト数。分からなければ None。
+
+        CIR の構造体の本体は詰め物を省いているので、整列の規則で復元する。
+        `packed` と印が付いているものは詰め物が明示されているので、そのまま
+        足す。ビットフィールドは置き場所の型の大きさで数える。
+        数えられない要素が1つでもあれば None を返す。知らない大きさを小さめに
+        見積もると、収まっているものが「範囲外」と報告される。
+        The body of a CIR struct omits padding, which is recovered with the
+        alignment rules; a body marked `packed` has its padding spelled out and
+        is summed as is. None is returned if any member cannot be sized: an
+        under-estimate reports what fits as out of bounds.
+        """
+        text = str(ty)
+        if text.startswith("!rec_") or not text.startswith("!cir.struct<"):
+            text = self.module.aliases.get(text, text)
+        m = self._RECORD_BODY_RE.match(text.strip())
+        if m is None:
+            return None
+        packed = bool(m.group(1))
+        offset = 0
+        max_align = 1
+        for member in _split_record_members(m.group(2)):
+            size, align = self._member_bytes(member)
+            if size is None:
+                return None
+            if not packed:
+                offset = -(-offset // align) * align
+                max_align = max(max_align, align)
+            offset += size
+        if not packed:
+            offset = -(-offset // max_align) * max_align
+        return offset
+
+    def _member_bytes(self, member: str) -> tuple[int | None, int]:
+        """構造体の要素1つの (大きさ, 整列). 分からなければ (None, 1)。"""
+        member = member.strip()
+        for prefix in ("data ", "pad ", "bitfield "):
+            if member.startswith(prefix):
+                member = member[len(prefix) :].strip()
+                break
+        if member.startswith("!cir.bitfield<"):
+            inner = member[len("!cir.bitfield<") :].split(",", 1)[0].strip()
+            size = self._element_bytes(self.ty(inner))
+            return size, size
+        if member == "!cir.vptr":
+            return 8, 8
+        if member.startswith("!cir.struct<") or member.startswith("!rec_"):
+            size = self._record_bytes(member)
+            if size is None:
+                return None, 1
+            return size, self._record_align(member)
+        ty = self.ty(member)
+        if isinstance(ty, ArrayType):
+            inner, align = self._member_bytes(str(ty.element))
+            if inner is None:
+                return None, 1
+            return inner * ty.count, align
+        if isinstance(ty, OpaqueType):
+            return None, 1
+        size = self._element_bytes(ty)
+        return size, size
+
+    def _record_align(self, ty) -> int:
+        """クラス・構造体の整列。要素の整列のうち最大のもの。"""
+        text = str(ty)
+        if text.startswith("!rec_") or not text.startswith("!cir.struct<"):
+            text = self.module.aliases.get(text, text)
+        m = self._RECORD_BODY_RE.match(text.strip())
+        if m is None:
+            return 1
+        align = 1
+        for member in _split_record_members(m.group(2)):
+            _, member_align = self._member_bytes(member)
+            align = max(align, member_align)
+        return align
+
     def _region_bytes(self, state: State, place: Place):
         """その記憶域が何バイトあるか。分からなければ上限なしとして大きな値。
 
@@ -1755,7 +1855,9 @@ class Verifier:
         if stated is not None:
             return z3.BitVecVal(stated, self.spec_width)
         info = self.cells[place.cell]
-        width = self._element_bytes(info.elem_ty)
+        width = self._region_element_bytes(info.elem_ty)
+        if width is None:
+            return None
         count = self.element_count(state, place.cell)
         if count is None:
             # 大きさが分からない。収まることを示せないよう、0 として扱う
@@ -1767,6 +1869,20 @@ class Verifier:
         elif bv.size() > self.spec_width:
             bv = z3.Extract(self.spec_width - 1, 0, bv)
         return bv * z3.BitVecVal(width, self.spec_width)
+
+    def _region_element_bytes(self, ty) -> int | None:
+        """領域の大きさを数えるための要素1つの大きさ。
+
+        クラス・構造体は `_element_bytes` が 1 と数えてしまうので、ここでは
+        実寸を計算する。計算できないときは None を返し、呼び出し側が
+        「大きさが分からない」として報告する。
+        """
+        if isinstance(ty, OpaqueType):
+            return self._record_bytes(ty)
+        if isinstance(ty, ArrayType) and isinstance(ty.element, OpaqueType):
+            inner = self._record_bytes(ty.element)
+            return None if inner is None else inner * ty.count
+        return self._element_bytes(ty)
 
     def _offset_is_zero(self, state: State, place: Place) -> bool:
         """その場所が記憶域の先頭だと決まっているか。
@@ -3749,6 +3865,14 @@ class Verifier:
         length = self._to_offset(self._value_to_bv(count))
         for place, role in ((dst.expr, "コピー先"), (src.expr, "コピー元")):
             limit = self._region_bytes(state, place)
+            if limit is None:
+                note = (
+                    f"memcpy の{role}の大きさ（その型のバイト数）が分からないため、"
+                    "長さが収まるかどうかを確かめていない"
+                )
+                if note not in self.gaps:
+                    self.gaps.append(note)
+                continue
             if limit.size() != length.size():
                 limit = (
                     z3.Extract(length.size() - 1, 0, limit)
@@ -4755,6 +4879,14 @@ class Verifier:
         # の配列で通ってしまう。memcpy と同じ数え方をする。
         length = self._to_offset(self._value_to_bv(self.value_of(state, m.group(1))))
         limit = self._region_bytes(state, target.expr)
+        if limit is None:
+            note = (
+                "memset の書き込み先の大きさ（その型のバイト数）が分からないため、"
+                "長さが収まるかどうかを確かめていない"
+            )
+            if note not in self.gaps:
+                self.gaps.append(note)
+            return None
         if limit.size() != length.size():
             limit = (
                 z3.Extract(length.size() - 1, 0, limit)

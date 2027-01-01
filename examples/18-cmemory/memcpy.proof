@@ -71,3 +71,12 @@ fn compare_too_far () -> int {
 fn compare_fits () -> int {
     throws { false }
 }
+
+-- 構造体まるごとの複写。コピー先は局所の構造体なので大きさが分かる。
+-- コピー元は外から来るので、大きさは分からないと報告する。
+-- Copying a whole struct: the destination is a local, so its size is known;
+-- the source comes from outside and its size is reported as unknown.
+fn copy_whole_record (src : const Record*) -> int {
+    requires { src ≢ nullptr }
+    throws   { false }
+}

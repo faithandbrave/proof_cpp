@@ -84,3 +84,18 @@ int compare_fits() noexcept
     char b[4] = {1, 2, 3, 4};
     return std::memcmp(a, b, 4);
 }
+
+// 構造体まるごとの複写。型のバイト数を数えられないと、収まっているのに
+// 「範囲外」と報告される。CIR の構造体の本体は詰め物を省いているので、
+// 整列の規則で復元している。
+// Copying a whole struct. Without the type's byte size, what fits is reported
+// as out of bounds. The body of a CIR struct omits padding, which is recovered
+// with the alignment rules.
+struct Record { char tag; int value; char flag; };
+
+int copy_whole_record(const Record* src)
+{
+    Record dst;
+    std::memcpy(&dst, src, sizeof(Record));
+    return dst.value;
+}

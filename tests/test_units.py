@@ -2400,6 +2400,67 @@ def _module_with(symbol: str) -> object:
 
 
 
+class RecordBytesTest(unittest.TestCase):
+    """クラス・構造体のバイト数が、実寸と合っていること。
+
+    CIR の構造体の本体は詰め物を省いているので、整列の規則で復元している。
+    小さめに見積もると、収まっているものが「範囲外」と報告される。実際に
+    `struct S { int a; int b; };` への `memcpy(&dst, src, sizeof(S))` が
+    範囲外と言われていた。
+    """
+
+    CASES = [
+        # (本体, 実寸) — 実寸は c++ でコンパイルして確かめた値。
+        ('!cir.struct<"Pad" {data !s8i, data !s32i}>', 8),
+        ('!cir.struct<"Plain" {data !s32i, data !s32i}>', 8),
+        ('!cir.struct<"WithArr" {data !cir.array<!s32i x 3>, data !s8i}>', 16),
+        ('!cir.struct<"Packed" packed {data !s8i, data !s32i}>', 5),
+        (
+            '!cir.struct<"Poly" packed {data !cir.vptr, data !s32i,'
+            " pad !cir.array<!u8i x 4>}>",
+            16,
+        ),
+        (
+            '!cir.struct<"Bits" {bitfield !cir.bitfield<!u8i,'
+            " [#cir.bitfield_decl<!u32i, 3>]>, data !s32i}>",
+            8,
+        ),
+        ('!cir.struct<"Empty" {pad !u8i}>', 1),
+        # 要素ごとの整列が効く例。最後の丸めだけでは 8 になってしまう。
+        ('!cir.struct<"Mid" {data !s8i, data !s32i, data !s8i}>', 12),
+        ('!cir.struct<"Wide" {data !s8i, data !cir.double, data !s8i}>', 24),
+    ]
+
+    def _verifier(self, aliases):
+        verifier = symexec.Verifier.__new__(symexec.Verifier)
+        verifier.module = types.SimpleNamespace(aliases=aliases)
+        verifier.aliases = aliases
+        return verifier
+
+    def test_the_sizes_match_what_the_compiler_gives(self):
+        """数えた大きさが実寸と一致すること。"""
+        verifier = self._verifier({})
+        for text, want in self.CASES:
+            with self.subTest(text=text):
+                self.assertEqual(verifier._record_bytes(text), want)
+
+    def test_a_nested_record_is_followed(self):
+        """入れ子の構造体も、別名をたどって数えること。"""
+        aliases = {"!rec_Pad": '!cir.struct<"Pad" {data !s8i, data !s32i}>'}
+        verifier = self._verifier(aliases)
+        nested = '!cir.struct<"Nest" {data !rec_Pad, data !s8i}>'
+        self.assertEqual(verifier._record_bytes(nested), 12)
+
+    def test_an_unsizeable_member_gives_none(self):
+        """数えられない要素があれば None を返すこと。
+
+        小さめに見積もるより、分からないと言うほうがよい。
+        """
+        verifier = self._verifier({})
+        unknown = '!cir.struct<"X" {data !cir.something_unknown}>'
+        self.assertIsNone(verifier._record_bytes(unknown))
+
+
 class DeclaredExtentTest(unittest.TestCase):
     """要素数を読むのは、型そのものが配列のときだけである。
 
