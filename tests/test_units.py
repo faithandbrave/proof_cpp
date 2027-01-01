@@ -2401,6 +2401,47 @@ def _module_with(symbol: str) -> object:
 
 
 
+class ResultFieldTest(unittest.TestCase):
+    """検証の結果に足した欄が、報告から漏れていないこと。
+
+    `ForgettingTest` と同じ形の見張りである。結果に欄を足しても、出すところに
+    足し忘れれば、集めた情報が誰にも届かない。このセッションで、緩めた記録・
+    前提・検証していない関数が JSON に入っていなかったのを直した。欄を足した
+    ときに同じことを繰り返さないよう、ここで突き合わせる。
+    A guard of the same shape as `ForgettingTest`: a field added to the result
+    but not to the reporting reaches nobody.
+    """
+
+    ROOT = Path(__file__).resolve().parent.parent
+    # 報告に出さなくてよい欄。理由つきで並べる。
+    INTERNAL = {
+        "func": "検証した関数そのもの。名前は別に出している",
+        "states": "経路の終わりの状態。中身は問いと反例として出している",
+    }
+
+    def test_every_result_field_reaches_the_report(self):
+        """結果の欄が、報告する側で使われていること。"""
+        import dataclasses
+
+        from cirproof.symexec import FunctionResult
+
+        driver = (self.ROOT / "cirproof" / "driver.py").read_text()
+        fields = [field.name for field in dataclasses.fields(FunctionResult)]
+        self.assertGreaterEqual(len(fields), 15, "結果の欄を読み取れていない")
+        missing = [
+            name
+            for name in fields
+            if name not in self.INTERNAL
+            and f'"{name}"' not in driver
+            and f"result.{name}" not in driver
+        ]
+        self.assertEqual(
+            missing,
+            [],
+            "結果に足した欄が報告に出ていない（出さないなら INTERNAL に理由を書く）",
+        )
+
+
 class OptionCoverageTest(unittest.TestCase):
     """CLI の選択肢が、両方の README に書いてあること。
 
