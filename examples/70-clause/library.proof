@@ -1,0 +1,23 @@
+-- 終端かどうか確かめていない。反例が出る。
+-- Not checked against the end: a counterexample comes out.
+fn lower_unchecked (m : const map&, key : int) -> int {
+    throws { false }
+}
+
+-- 確かめてあるので通る。
+-- Checked, so it goes through.
+fn lower_checked (m : const map&, key : int) -> int {
+    throws { false }
+}
+
+-- 取れたときだけ手放す。釣り合う。
+-- Let go only when taken: it balances.
+fn try_shared_then_unlock (m : shared_mutex&) {
+    throws { false }
+}
+
+-- 確かめずに手放す。反例が出る。
+-- Let go unchecked: a counterexample.
+fn try_shared_unchecked (m : shared_mutex&) {
+    throws { false }
+}

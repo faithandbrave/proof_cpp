@@ -327,6 +327,28 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # 例のどれもが当てていなかったライブラリの契約。
+    (
+        "70-clause/library.cpp",
+        "c++17",
+        {"only": ["lower_checked", "try_shared_then_unlock"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "70-clause/library.cpp",
+        "c++17",
+        {"only": ["lower_unchecked"]},
+        1,
+        [],
+    ),
+    (
+        "70-clause/library.cpp",
+        "c++17",
+        {"only": ["try_shared_unchecked"]},
+        1,
+        [],
+    ),
     # 鍵の出し入れと、同じ範囲を指す節。
     (
         "70-clause/registry.cpp",
