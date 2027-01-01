@@ -333,6 +333,21 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # memset の長さが領域に収まっているか。詰め物を含めて数える。
+    (
+        "18-cmemory/memset.cpp",
+        "c++17",
+        {"only": ["fill_pairs_exactly", "fill_tagged_exactly"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "18-cmemory/memset.cpp",
+        "c++17",
+        {"only": ["fill_pairs_too_far"]},
+        1,
+        ["範囲外"],
+    ),
     # 構造体まるごとの複写。コピー先の大きさは数えられるので、範囲外とは
     # 言わない（コピー元は外から来るので分からないと報告する）。
     (

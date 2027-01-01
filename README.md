@@ -203,7 +203,7 @@ The manifest also records which version of the tool wrote it and how many langua
 
 The answer recorded in the manifest is not covered by a hash, so it is checked another way. A `status` and the `expect` of the same entry that cannot both hold mean one of them was rewritten -- turning a `refuted` into a `proved` is enough to make the report read "all re-solved". Entries can also be removed altogether, so a query that is present while nothing in the manifest points at it is reported too. An entry can also be pointed at another query -- an easy one in place of a hard obligation -- which is caught by matching the function and mangled name written in the query's own header against the entry. What was assumed is matched the same way: the query itself still carries its assumptions, so the proof stays sound, but dropping them from the manifest would misstate what it rests on. Refuted conditions are written out too, recorded as expecting `sat` -- a counterexample exists -- so that a counterexample quietly disappearing is also reported as a disagreement.
 
-Writing out and re-solving all 139 translation units of the examples across the 85 categories re-solved every one of the 51 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run, and the whole sweep is run with [`tools/roundtrip.py`](tools/roundtrip.py), which takes each example's standard version and extra arguments from the regression table so that nothing is missed.
+Writing out and re-solving all 140 translation units of the examples across the 85 categories re-solved every one of the 51 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run, and the whole sweep is run with [`tools/roundtrip.py`](tools/roundtrip.py), which takes each example's standard version and extra arguments from the regression table so that nothing is missed.
 
 Passing `--emit-proof` together with `--emit-llvm` marks the functions in the LLVM IR that was written out.
 
@@ -1754,6 +1754,8 @@ The examples are split into one directory per category. Their comments are writt
 |---------|---------|--------|
 | [`memcpy.cpp`](examples/18-cmemory/memcpy.cpp) / [`memcpy.proof`](examples/18-cmemory/memcpy.proof) | Overlapping regions | Overlapping ranges given to memcpy are refuted; memmove and ranges far enough apart are proved |
 | [`malloc.cpp`](examples/18-cmemory/malloc.cpp) / [`malloc.proof`](examples/18-cmemory/malloc.proof) | Returning null | Catches unchecked use, a leak on one path, and release with `delete` |
+| [`memset.cpp`](examples/18-cmemory/memset.cpp) | Whether the length fits in the region | The region's byte size is the element size, padding included, times the count. Without the size of a class or struct, what fits is reported as out of bounds. The body of a CIR struct omits padding, which is recovered with the alignment rules |
+
 
 ### 17-buffer
 

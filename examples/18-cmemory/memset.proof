@@ -1,0 +1,17 @@
+-- ちょうどの長さ。通る。
+-- An exact length: it goes through.
+fn fill_pairs_exactly () -> void {
+    throws { false }
+}
+
+-- 超える長さ。範囲外として捕まる。
+-- A longer one: caught as out of bounds.
+fn fill_pairs_too_far () -> void {
+    throws { false }
+}
+
+-- 詰め物のある構造体。ちょうどの長さは通る。
+-- A struct with padding: an exact length goes through.
+fn fill_tagged_exactly () -> void {
+    throws { false }
+}
