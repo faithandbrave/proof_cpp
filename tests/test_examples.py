@@ -327,6 +327,21 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # future から取り出せるのは 1 度だけ。
+    (
+        "73-future/once.cpp",
+        "c++17",
+        {"only": ["from_promise", "checked", "wait_then_get"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "73-future/once.cpp",
+        "c++17",
+        {"only": ["twice", "unchecked"]},
+        1,
+        ["呼び出し先の事前条件"],
+    ),
     # 待ち合わせとアトミック。
     (
         "72-guard/waiting.cpp",

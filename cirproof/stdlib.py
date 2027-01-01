@@ -503,6 +503,27 @@ ENTRIES: list[StdEntry] = [
         [("returns", "valid")],
         "共有状態を持っているかを返す",
     ),
+    # promise の構築と値の格納。`set_value` は共有状態へ結果を入れるだけで、
+    # future が持っているかどうかは変わらない（[futures.promise]）。契約を
+    # 書いておかないと、呼び出し側では「契約の無い関数」として注意が出る。
+    _entry(
+        rf"^_ZN{_NS}\d*7promiseI.*EC[12]{_TAG}Ev$",
+        "std::promise の構築",
+        [],
+        "共有状態を持つ promise を作る",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*7promiseI.*E9set_value",
+        "std::promise::set_value",
+        [],
+        "共有状態へ結果を入れる。future が持っているかどうかは変わらない",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*7promiseI.*ED[12]{_TAG}Ev$",
+        "std::promise の破棄",
+        [],
+        "共有状態を手放す。結果を入れていなければ、待っている側に例外が渡る",
+    ),
     _entry(
         rf"^_ZN{_NS}\d*7promiseI.*E10get_future{_TAG}Ev$",
         "std::promise::get_future",

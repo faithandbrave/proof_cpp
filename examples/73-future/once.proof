@@ -1,0 +1,29 @@
+-- 1 度だけ取り出す。通る。
+-- Taken once, and it goes through.
+fn from_promise () -> int {
+    throws { false }
+}
+
+-- 2 度取り出す。反例が出る。
+-- Taken twice: a counterexample.
+fn twice () -> int {
+    throws { false }
+}
+
+-- 確かめてから取り出す。
+-- Checked before taking.
+fn checked (f : future&) -> int {
+    throws { false }
+}
+
+-- 確かめずに取り出す。反例が出る。
+-- Taken unchecked: a counterexample.
+fn unchecked (f : future&) -> int {
+    throws { false }
+}
+
+-- 待ってから取り出す。
+-- Waited for and then taken.
+fn wait_then_get () -> int {
+    throws { false }
+}
