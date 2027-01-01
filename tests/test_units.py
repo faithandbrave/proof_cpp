@@ -2401,6 +2401,42 @@ def _module_with(symbol: str) -> object:
 
 
 
+class ClauseKindUsedTest(unittest.TestCase):
+    """契約に書ける節の種類が、検証器で実際に使われていること。
+
+    読めるのに使っていない節は、書いた本人には効いているように見える。
+    このセッションで、当てられなかった節を黙って落としていた箇所を 3 つ直した。
+    種類を足したのに使う側へ足し忘れる、も同じ形の誤りである。
+    A kind that parses but is never consumed looks to its writer as though it
+    holds.
+    """
+
+    ROOT = Path(__file__).resolve().parent.parent
+    # 別の綴りに直してから使う種類。理由つきで並べる。
+    ALIASES = {
+        "pre": "ソース内の注釈の綴り。`requires` に直してから使う",
+        "post": "ソース内の注釈の綴り。`ensures` に直してから使う",
+    }
+
+    def test_every_clause_kind_is_consumed(self):
+        """節の種類が、検証器の側に出てくること。"""
+        from cirproof import spec as spec_mod
+
+        engine = (self.ROOT / "cirproof" / "symexec.py").read_text()
+        kinds = sorted(set(spec_mod._CONTRACT_KINDS))
+        self.assertGreaterEqual(len(kinds), 20, "節の種類を読み取れていない")
+        unused = [
+            kind
+            for kind in kinds
+            if kind not in self.ALIASES and f'"{kind}"' not in engine
+        ]
+        self.assertEqual(
+            unused,
+            [],
+            "読めるのに使っていない節がある（直してから使うなら ALIASES に理由を書く）",
+        )
+
+
 class ResultFieldTest(unittest.TestCase):
     """検証の結果に足した欄が、報告から漏れていないこと。
 
