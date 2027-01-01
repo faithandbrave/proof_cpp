@@ -2648,6 +2648,28 @@ class RelaxedIrMarkTest(unittest.TestCase):
         for key in ('"premises":', '"not_verified_functions":'):
             self.assertIn(key, source, f"JSON に {key} が無い")
 
+    def test_the_screen_says_which_functions_were_not_verified(self):
+        """画面にも、検証の対象にしなかった関数が出ること。
+
+        画面だけを見た人が「このファイルを全部検証した」と読まないように、
+        見ていない範囲も出す。成果物と JSON には残していた。
+        """
+        source = (self.ROOT / "cirproof" / "driver.py").read_text()
+        self.assertIn(
+            "検証の対象にしなかった関数: ",
+            source,
+            "見ていない関数を画面に出していない",
+        )
+
+    def test_the_recheck_says_how_many_premises_were_taken(self):
+        """解き直すときにも、置いた前提の数が出ること。"""
+        source = (self.ROOT / "cirproof" / "driver.py").read_text()
+        self.assertIn(
+            "検証の出発点として置いた前提: ",
+            source,
+            "解き直すときに前提の数を出していない",
+        )
+
     def test_a_clean_run_does_not_claim_anything_was_relaxed(self):
         from cirproof import certificate as cert_mod
 

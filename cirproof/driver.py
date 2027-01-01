@@ -1243,6 +1243,18 @@ def verify_file(
         )
         print(f"機械で読める結果を書き出した: {json_out}")
 
+    # この翻訳単位にあって、検証の対象にしなかった関数。画面だけを見た人が
+    # 「このファイルを全部検証した」と読まないように、見ていない範囲も出す。
+    # 成果物と JSON には残していたが、画面には出ていなかった。
+    if not_verified:
+        shown = "、".join(not_verified[:5])
+        more = f"、ほか {len(not_verified) - 5} 件" if len(not_verified) > 5 else ""
+        print(
+            f"検証の対象にしなかった関数: {len(not_verified)} 件"
+            f"（{shown}{more}）。契約を書いていないので、この関数そのものは"
+            "検証していない（呼ばれていれば、本体から効果だけは読んでいる）"
+        )
+
     # 検査を緩めたことを、画面にも必ず出す。いちばん読まれる出口なのに、
     # `--emit-llvm` を付けたときにしか出ていなかった。JSON と成果物には
     # 残していたので、画面だけを見た人が「全部確かめた」と読む形だった。
@@ -2229,6 +2241,14 @@ def run_recheck(directory: Path, timeout_ms: int) -> int:
     # コードがコンパイルされる。
     # 見ていない関数があれば言う。成果物が「このファイルを検証した」と読まれ
     # ないようにする。
+    # 検証の出発点として置いた前提の数。解き直しても、この前提そのものは出て
+    # こない。何の上に立った証明かを、解き直す人に伝える。
+    premises = manifest.get("premises") or []
+    if premises:
+        print(
+            f"  検証の出発点として置いた前提: {len(premises)} 件"
+            "（`--list-axioms` で中身を出せる）"
+        )
     untouched = manifest.get("not_verified_functions") or []
     if untouched:
         print(
