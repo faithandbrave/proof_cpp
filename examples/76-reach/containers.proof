@@ -1,0 +1,62 @@
+-- 空かどうかを確かめてから取り除く。
+-- Checked for emptiness before removing.
+fn pop_front_size (d : deque&) -> size_t {
+    throws { false }
+}
+
+-- 確かめずに取り除く。反例が出る。
+-- Removed unchecked: a counterexample.
+fn pop_front_unchecked (d : deque&) -> size_t {
+    throws { false }
+}
+
+-- 容量を広げても要素数は変わらない。
+-- Reserving does not change the size.
+fn after_reserve (v : vector&) -> size_t {
+    requires { size v ≡ 3 }
+    ensures  { result ≡ 3 }
+    throws   { false }
+}
+
+-- 育てたあとに使う。反例が出る。
+-- Used after growing: a counterexample.
+fn data_then_grow (v : vector&) -> int {
+    throws { false }
+}
+
+-- 育てる前に使う。通る。
+-- Used before growing.
+fn data_before_grow (v : vector&) -> int {
+    throws { false }
+}
+
+-- 長さを確かめてから削る。
+-- Checked for length before removing.
+fn shrink_view (s : string_view) -> size_t {
+    throws { false }
+}
+
+-- 確かめずに削る。反例が出る。
+-- Removed unchecked: a counterexample.
+fn shrink_view_unchecked (s : string_view) -> size_t {
+    throws { false }
+}
+
+fn shrink_suffix (s : string_view) -> size_t {
+    throws { false }
+}
+
+-- どの選択肢かを数で返す。
+-- Which alternative, as a number.
+fn variant_is_first (v : const variant&) -> bool {
+    throws { false }
+}
+
+-- null を渡さないことが事前条件。
+-- Not passing null is the precondition.
+fn fill_bytes (p : char*, n : int) {
+    requires { p ≢ nullptr }
+    requires { 0 ≤ n × n ≤ size p }
+    modifies { p }
+    throws   { false }
+}

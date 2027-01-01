@@ -327,6 +327,38 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # 照合表にあって例のどれも当てていなかった契約（コンテナと文字列）。
+    (
+        "76-reach/containers.cpp",
+        "c++17",
+        {
+            "only": [
+                "pop_front_size",
+                "after_reserve",
+                "data_before_grow",
+                "shrink_view",
+                "shrink_suffix",
+                "variant_is_first",
+                "fill_bytes",
+            ]
+        },
+        0,
+        ["証明できた"],
+    ),
+    (
+        "76-reach/containers.cpp",
+        "c++17",
+        {"only": ["pop_front_unchecked", "shrink_view_unchecked"]},
+        1,
+        ["呼び出し先の事前条件"],
+    ),
+    (
+        "76-reach/containers.cpp",
+        "c++17",
+        {"only": ["data_then_grow"]},
+        1,
+        [],
+    ),
     # optional が値を持っているかどうか。
     (
         "75-optional/holding.cpp",
