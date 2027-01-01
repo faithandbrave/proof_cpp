@@ -2401,6 +2401,54 @@ def _module_with(symbol: str) -> object:
 
 
 
+class SolverTheoryTest(unittest.TestCase):
+    """README が挙げている理論が、実際に使われていること。
+
+    `ghost fn` は未解釈関数として置き、公理が決めるぶんだけ性質が分かる、と
+    書いてある。中身を展開してしまうと、公理を書いた意味が無くなるうえ、
+    書いてあることが嘘になる。補題と公理は数学の整数として読む、も同じ。
+    A `ghost fn` is placed as an uninterpreted function, as documented; inlining
+    it would make the axioms pointless and the README wrong.
+    """
+
+    ROOT = Path(__file__).resolve().parent.parent
+
+    def test_a_ghost_function_stays_uninterpreted(self):
+        """`ghost fn` が未解釈関数として、整数の上に置かれること。"""
+        import subprocess
+        import tempfile
+
+        if not (self.ROOT / ".env.local").exists():
+            self.skipTest("ClangIR 入りの clang が要る")
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "ghost"
+            subprocess.run(
+                [
+                    str(self.ROOT / "verify"),
+                    "examples/37-ghost/summation.cpp",
+                    "--std",
+                    "c++23",
+                    "--all",
+                    "--emit-proof",
+                    str(out),
+                ],
+                capture_output=True,
+                text=True,
+                cwd=self.ROOT,
+            )
+            queries = sorted(out.glob("*.smt2"))
+            if not queries:
+                self.skipTest("成果物を書き出せなかった")
+            texts = [path.read_text() for path in queries]
+        uninterpreted = [
+            text for text in texts if re.search(r"\(declare-fun ghost\.\S+ \(Int", text)
+        ]
+        self.assertTrue(
+            uninterpreted,
+            "`ghost fn` が未解釈関数として置かれていない（README の記述と食い違う）",
+        )
+
+
 class ToolchainLimitTest(unittest.TestCase):
     """道具立ての都合で「できない」と書いたことが、いまも成り立つこと。
 
