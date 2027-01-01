@@ -1,0 +1,23 @@
+-- 添字で歩く。要素の値が使えるので全正当性まで出る。
+-- Walked by subscript: the element values are usable, so total correctness comes
+-- out.
+fn total_by_index (v : const vector&) -> int {
+    requires  { size v ≤ 100 }
+    requires  { ∀ j. 0 ≤ j × j < size v → -1000 ≤ elem v j × elem v j ≤ 1000 }
+    invariant { size v ≤ 100 }
+    invariant { ∀ j. 0 ≤ j × j < size v → -1000 ≤ elem v j × elem v j ≤ 1000 }
+    invariant { 0 ≤ i × i ≤ size v }
+    invariant { -1000 * i ≤ s × s ≤ 1000 * i }
+    decreases { size v - i }
+    throws    { false }
+}
+
+-- 範囲 for で歩く。同じ契約でも、要素の値が結びつかないので通らない。
+-- Walked with a range-based for: with the same contract it does not go through,
+-- the element values not being tied.
+fn total_by_range (v : const vector&) -> int {
+    requires  { size v ≤ 100 }
+    requires  { ∀ j. 0 ≤ j × j < size v → -1000 ≤ elem v j × elem v j ≤ 1000 }
+    invariant { true }
+    throws    { false }
+}

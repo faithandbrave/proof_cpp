@@ -442,6 +442,21 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # 範囲 for では要素の値が使えない。落ちたときに手がかりを出す。
+    (
+        "86-hint/range_for.cpp",
+        "c++17",
+        {"only": ["total_by_index"]},
+        0,
+        ["全正当性"],
+    ),
+    (
+        "86-hint/range_for.cpp",
+        "c++17",
+        {"only": ["total_by_range"]},
+        1,
+        ["要素の値と結びつかない"],
+    ),
     # 既定のメンバ初期化子の値。契約を書けば使える。
     (
         "85-defaults/members.cpp",

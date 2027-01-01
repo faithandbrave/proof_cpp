@@ -7652,6 +7652,34 @@ class Verifier:
 
         self.assumed_calls.append(callee_spec.name)
 
+        # イテレータの参照外し。取り出した値は、元の列の要素の値と結びつかない。
+        # 位置を追っていないためで、`∀ j. elem v j ≤ 1000` と書いても範囲 for の
+        # 中では使えない。添字で書けば（`v[i]`）結びつく。落ちたときだけ出す。
+        wants_elements = bool(self.fspec) and any(
+            "elem " in (clause.source or "") for clause in self.fspec.clauses
+        )
+        if (
+            wants_elements
+            and callee_spec.name.startswith("イテレータの参照外し")
+            and args
+        ):
+            place = args[0].expr
+            if isinstance(place, Place):
+                origin = place.origin
+                derived = state.derived.get(place.cell)
+                holder = origin if origin is not None else (
+                    derived[0] if derived else None
+                )
+                if holder is not None and holder in state.elements:
+                    name = (
+                        self.cells[holder].name if holder in self.cells else str(holder)
+                    )
+                    self.hints.append(
+                        f"イテレータから取り出した値は、`{name}` の要素の値と"
+                        "結びつかない（位置を追っていないため）。"
+                        "添字で書けば（`v[i]`）結びつく"
+                    )
+
         # 本体から効果だけを読み取った構築。どこを書き換えたかは分かるが、書いた
         # 値は分からない。既定のメンバ初期化子がこれにあたり、`p.a + p.b` が
         # 桁あふれしうると報告される理由がここにある。判定は下げず、注意として
