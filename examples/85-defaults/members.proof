@@ -1,0 +1,27 @@
+-- 構築に契約を書く。既定値をそのまま書き写す。
+-- A contract on the construction, writing out the default values.
+fn Plain::Plain (this : Plain*) {
+    ensures { this.a ≡ 1 }
+    ensures { this.b ≡ 2 }
+    throws  { false }
+}
+
+-- 契約があるので、合計まで言える。
+-- With the contract, the total can be stated.
+fn with_contract () -> int {
+    ensures { result ≡ 3 }
+    throws  { false }
+}
+
+-- 契約が無いので、桁あふれを排除できない。反例が出る。
+-- Without it, overflow cannot be ruled out: a counterexample.
+fn without_contract () -> int {
+    throws { false }
+}
+
+-- 自分で入れ直したので分かる。
+-- Put in by hand, so it is known.
+fn assigned () -> int {
+    ensures { result ≡ 3 }
+    throws  { false }
+}

@@ -203,7 +203,7 @@ The manifest also records which version of the tool wrote it and how many langua
 
 The answer recorded in the manifest is not covered by a hash, so it is checked another way. A `status` and the `expect` of the same entry that cannot both hold mean one of them was rewritten -- turning a `refuted` into a `proved` is enough to make the report read "all re-solved". Entries can also be removed altogether, so a query that is present while nothing in the manifest points at it is reported too. An entry can also be pointed at another query -- an easy one in place of a hard obligation -- which is caught by matching the function and mangled name written in the query's own header against the entry. What was assumed is matched the same way: the query itself still carries its assumptions, so the proof stays sound, but dropping them from the manifest would misstate what it rests on. Refuted conditions are written out too, recorded as expecting `sat` -- a counterexample exists -- so that a counterexample quietly disappearing is also reported as a disagreement.
 
-Writing out and re-solving all 136 translation units of the examples across the 83 categories re-solved every one of the 51 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run, and the whole sweep is run with [`tools/roundtrip.py`](tools/roundtrip.py), which takes each example's standard version and extra arguments from the regression table so that nothing is missed.
+Writing out and re-solving all 137 translation units of the examples across the 84 categories re-solved every one of the 51 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run, and the whole sweep is run with [`tools/roundtrip.py`](tools/roundtrip.py), which takes each example's standard version and extra arguments from the regression table so that nothing is missed.
 
 Passing `--emit-proof` together with `--emit-llvm` marks the functions in the LLVM IR that was written out.
 
@@ -1874,6 +1874,12 @@ The examples are split into one directory per category. Their comments are writt
 |---|---|---|
 | [`jump.cpp`](examples/43-goto/jump.cpp) | `goto` and labels | A loop written with a backward `goto` is proved from the invariant and the measure put on its label. The cleanup idiom is shown free of leaks and double releases with no contract at all; the version that mistakes its target and the one that jumps over an assignment are each refuted |
 
+### 85-defaults
+
+| Example | What it covers | What happens |
+|---|---|---|
+| [`members.cpp`](examples/85-defaults/members.cpp) | `p.a` after `struct Plain { int a = 1; };` | Construction is a separate function, and what is read off it is the effect -- which storage was written -- and not the value written. That errs on the safe side, so it is no lie, but a struct with default values says nothing on its own. A contract on the construction makes it usable from there on, as does putting the values in by hand |
+
 ### 84-notation
 
 | Example | What it covers | What happens |
@@ -2258,6 +2264,22 @@ so each was tried before anything was written about it.
 | `complex` | No precondition to break: dividing by zero is not undefined but gives inf or NaN. The arithmetic happens inside the library, which the verifier does not enter, so `--check-nan` cannot follow NaN through it |
 | `inplace_vector` | libc++ does not have it yet |
 | `mdspan` | The verifier has no way to express a multi-dimensional range; an empty contract would be counted as covered, so none is written |
+
+### Only effects are read off a body
+
+When a function without a contract is called, what is read off its body is the
+effect -- which storage was written, what was done with resources -- and not the
+value written. Default member initialisers are where this shows.
+
+```cpp
+struct Plain { int a = 1; int b = 2; };
+int sum() { Plain p; return p.a + p.b; }   // overflow cannot be ruled out
+```
+
+Construction is a separate function, so `a` becoming 1 does not reach the
+caller. That errs on the safe side, so it is no lie, but a struct with default
+values says nothing on its own. A contract on the construction makes it usable
+from there on.
 
 ### What a caller cannot show
 

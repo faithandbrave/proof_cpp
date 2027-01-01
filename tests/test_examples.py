@@ -327,6 +327,21 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # 既定のメンバ初期化子の値。契約を書けば使える。
+    (
+        "85-defaults/members.cpp",
+        "c++17",
+        {"only": ["with_contract", "assigned"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "85-defaults/members.cpp",
+        "c++17",
+        {"only": ["without_contract"]},
+        1,
+        ["オーバーフロー"],
+    ),
     # 仕様の記法のうち、例のどれも使っていなかったもの。
     (
         "84-notation/constructs.cpp",
