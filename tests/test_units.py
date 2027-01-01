@@ -2858,6 +2858,20 @@ class ManifestTamperTest(unittest.TestCase):
             != 0
         )
 
+    def test_the_recheck_says_what_it_does_not_establish(self):
+        """解き直しの出力が、示していないことも書いていること。
+
+        見出しを残したまま式だけを差し替え、目録のハッシュも揃えれば、解き直し
+        は通る。署名のような外の錨が無いかぎり塞げないので、読んだ人が「偽造
+        されていない証明」と受け取らないよう、毎回そう書く。
+        """
+        source = (self.ROOT / "cirproof" / "driver.py").read_text(encoding="utf-8")
+        self.assertIn(
+            "問いがソースから正しく導かれたことは",
+            source,
+            "解き直しが示していないことを書いていない",
+        )
+
     def test_eight_ways_of_rewriting_the_manifest_are_caught(self):
         import shutil
 
