@@ -2747,5 +2747,50 @@ class NotationCoverageTest(unittest.TestCase):
             "壊れても気づけない: " + "、".join(missing),
         )
 
+
+class ExampleExpectationTest(unittest.TestCase):
+    """落ちることを期待する登録が、落ちる理由まで見ていること。
+
+    終了コードだけを見ていると、理由が変わっても通ってしまう。事前条件の違反
+    だったものが未対応や持ち時間切れに変わっても気づけない。数えたところ、
+    11 件が理由を見ていなかった。
+    """
+
+    ROOT = Path(__file__).resolve().parent.parent
+
+    def test_a_failing_case_checks_why_it_fails(self):
+        import ast
+
+        src = (self.ROOT / "tests" / "test_examples.py").read_text(encoding="utf-8")
+        tree = ast.parse(src)
+        cases = max(
+            (
+                node.value.elts
+                for node in ast.walk(tree)
+                if isinstance(node, ast.Assign) and isinstance(node.value, ast.List)
+            ),
+            key=len,
+        )
+        bad = []
+        for element in cases:
+            if not isinstance(element, ast.Tuple) or len(element.elts) < 5:
+                continue
+            try:
+                path = ast.literal_eval(element.elts[0])
+                code = ast.literal_eval(element.elts[3])
+                texts = ast.literal_eval(element.elts[4])
+                only = ast.literal_eval(element.elts[2]).get("only")
+            except ValueError:
+                # `-I{…}` のように組み立てている登録は読み飛ばす。
+                continue
+            if code != 0 and not texts:
+                bad.append(f"{path} {only}")
+        self.assertEqual(
+            bad,
+            [],
+            "落ちることだけを見ている登録がある。理由が変わっても通ってしまう: "
+            + "、".join(bad),
+        )
+
 if __name__ == "__main__":
     unittest.main()

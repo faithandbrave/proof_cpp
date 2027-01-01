@@ -526,7 +526,7 @@ CASES = [
         "c++17",
         {"only": ["nothrow_unchecked", "duplicate_unchecked"]},
         1,
-        [],
+        ["呼び出し先の事前条件"],
     ),
     (
         "76-reach/allocation.cpp",
@@ -547,7 +547,7 @@ CASES = [
         "c++17",
         {"only": ["adopts_without_taking", "shared_keeps"]},
         1,
-        [],
+        ["呼び出し先の事前条件"],
     ),
     # 照合表にあって例のどれも当てていなかった契約（コンテナと文字列）。
     (
@@ -589,7 +589,7 @@ CASES = [
         "c++17",
         {"only": ["data_then_grow"]},
         1,
-        [],
+        ["無効になった"],
     ),
     # optional が値を持っているかどうか。
     (
@@ -633,7 +633,7 @@ CASES = [
             ]
         },
         1,
-        [],
+        ["呼び出し先の事前条件"],
     ),
     # future から取り出せるのは 1 度だけ。
     (
@@ -663,7 +663,7 @@ CASES = [
         "c++17",
         {"only": ["waits_holding"]},
         1,
-        [],
+        ["待ち合わせ"],
     ),
     (
         "72-guard/waiting.cpp",
@@ -715,14 +715,14 @@ CASES = [
         "c++17",
         {"only": ["lower_unchecked"]},
         1,
-        [],
+        ["呼び出し先の事前条件"],
     ),
     (
         "70-clause/library.cpp",
         "c++17",
         {"only": ["try_shared_unchecked"]},
         1,
-        [],
+        ["保持していないロックの解放"],
     ),
     # 鍵の出し入れと、同じ範囲を指す節。
     (
@@ -745,7 +745,7 @@ CASES = [
         "c++17",
         {"only": ["other_key", "value_without_add"]},
         1,
-        [],
+        ["呼び出し先の事前条件"],
     ),
     (
         "70-clause/registry.cpp",
@@ -811,7 +811,7 @@ CASES = [
         "c++17",
         {"only": ["stale_after_grow"]},
         1,
-        [],
+        ["無効になった"],
     ),
     (
         "70-clause/ownership.cpp",
@@ -884,7 +884,7 @@ CASES = [
         "c++17",
         {"only": ["gives_without_taking"]},
         1,
-        [],
+        ["保持していないロックの解放"],
     ),
     (
         "70-clause/resource.cpp",
@@ -1202,7 +1202,7 @@ CASES = [
         "c++23",
         {"only": ["bounded_length_unterminated", "find_byte_too_far"]},
         1,
-        [],
+        ["呼び出し先の事前条件"],
     ),
     (
         "57-literal/bytes.cpp",
