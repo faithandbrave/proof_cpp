@@ -49,3 +49,27 @@ int past_the_end_by_subscript()
     p[3].first = 1;
     return p[4].first;
 }
+
+// 構造体まるごとの複写。参照外しと同じく、読む側も範囲に入っていること。
+// `cir.copy` は両端を見ていなかったので、これが通っていた。
+// Copying a whole struct: the side read from must be in range as well. Both
+// ends of a `cir.copy` went unchecked, so this went through.
+int copy_past_the_end()
+{
+    Pair items[4];
+    Pair* p = items;
+    p[3].first = 1;
+    Pair value = *(p + 4);
+    return value.first;
+}
+
+// 範囲内の複写。通る。
+// A copy in range: it goes through.
+int copy_within_range()
+{
+    Pair items[4];
+    Pair* p = items;
+    p[3].first = 7;
+    Pair value = *(p + 3);
+    return value.first;
+}

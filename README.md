@@ -1641,7 +1641,7 @@ The examples are split into one directory per category. Their comments are writt
 | [`lifetime.cpp`](examples/04-pointer/lifetime.cpp) | Lifetime | Detects dangling, null and uninitialised pointers |
 | [`pointer.cpp`](examples/04-pointer/pointer.cpp) / [`pointer.proof`](examples/04-pointer/pointer.proof) | Pointer parameters | Checked on the assumption that null may be passed |
 | [`alias.cpp`](examples/04-pointer/alias.cpp) / [`alias.proof`](examples/04-pointer/alias.proof) | Aliasing | Examines the case where two, and three, pointer parameters point at the same object, splitting the paths by partition |
-| [`struct_stride.cpp`](examples/04-pointer/struct_stride.cpp) | The range when walking a pointer to a struct | Members are separate storage, so without checking the range where a member is taken, an out-of-range position turns into storage at offset zero and is caught nowhere after. The stride is the struct's real size, padding included |
+| [`struct_stride.cpp`](examples/04-pointer/struct_stride.cpp) | The range when walking a pointer to a struct | Members are separate storage, so without checking the range where a member is taken, an out-of-range position turns into storage at offset zero and is caught nowhere after. The stride is the struct's real size, padding included. Both ends of a whole-object copy (`cir.copy`) are checked as well |
 
 
 ### 05-contract

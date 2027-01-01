@@ -1995,7 +1995,7 @@ size_t の幅        : 64 bit
 | [`lifetime.cpp`](examples/04-pointer/lifetime.cpp) | 寿命 | ダングリングポインタ・null・未初期化ポインタを検出 |
 | [`pointer.cpp`](examples/04-pointer/pointer.cpp) / [`pointer.proof`](examples/04-pointer/pointer.proof) | ポインタ引数 | null を渡されうることを前提に検査する |
 | [`alias.cpp`](examples/04-pointer/alias.cpp) / [`alias.proof`](examples/04-pointer/alias.proof) | 別名 | 2つ、および3つのポインタ引数が同じオブジェクトを指す場合を調べる。分け方ごとに経路を分ける |
-| [`struct_stride.cpp`](examples/04-pointer/struct_stride.cpp) | 構造体のポインタを歩いたときの範囲 | メンバは別の記憶域として扱うので、メンバを取り出すところで範囲を見ないと、範囲外の位置が先頭 0 の記憶域に化けて以後どこでも捕まらない。歩幅は構造体の実寸（詰め物を含む）である |
+| [`struct_stride.cpp`](examples/04-pointer/struct_stride.cpp) | 構造体のポインタを歩いたときの範囲 | メンバは別の記憶域として扱うので、メンバを取り出すところで範囲を見ないと、範囲外の位置が先頭 0 の記憶域に化けて以後どこでも捕まらない。歩幅は構造体の実寸（詰め物を含む）である。まるごとの複写（`cir.copy`）も両端を見る |
 
 
 ### 05-contract — 契約と関数をまたぐ検証

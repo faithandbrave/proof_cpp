@@ -4791,6 +4791,13 @@ class Verifier:
         target = self.value_of(state, m.group(2))
         if not isinstance(target.expr, Place) or target.expr.is_null:
             raise UnsupportedConstruct("コピー先がオブジェクトを指していない")
+        if not self.check_access(state, target.expr, op, "コピー先", writing=True):
+            return None
+        self.check_bounds(state, target.expr, op)
+        if isinstance(source.expr, Place) and not source.expr.is_null:
+            if not self.check_access(state, source.expr, op, "コピー元"):
+                return None
+            self.check_bounds(state, source.expr, op)
 
         # 定数のグローバルから写したなら、その中身を控えておく。名前の無い
         # 集成体（メンバ関数ポインタ）は記憶域の側に並べても読み戻せない。

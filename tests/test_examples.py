@@ -337,14 +337,14 @@ CASES = [
     (
         "04-pointer/struct_stride.cpp",
         "c++17",
-        {"only": ["within_range"]},
+        {"only": ["within_range", "copy_within_range"]},
         0,
         ["証明できた"],
     ),
     (
         "04-pointer/struct_stride.cpp",
         "c++17",
-        {"only": ["past_the_end", "past_the_end_by_subscript"]},
+        {"only": ["past_the_end", "past_the_end_by_subscript", "copy_past_the_end"]},
         1,
         ["範囲外"],
     ),

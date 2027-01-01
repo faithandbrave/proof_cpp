@@ -16,3 +16,16 @@ fn past_the_end () -> int {
 fn past_the_end_by_subscript () -> int {
     throws { false }
 }
+
+-- 範囲外からの複写。捕まる。
+-- A copy from out of range: caught.
+fn copy_past_the_end () -> int {
+    throws { false }
+}
+
+-- 範囲内の複写。通る。
+-- A copy in range: it goes through.
+fn copy_within_range () -> int {
+    ensures { result ≡ 7 }
+    throws  { false }
+}
