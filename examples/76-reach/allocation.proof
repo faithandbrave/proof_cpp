@@ -1,0 +1,30 @@
+-- 確かめてから使い、解放する。
+-- Checked before use and released.
+fn nothrow_checked () -> int { throws { false } }
+fn nothrow_array () -> int { throws { false } }
+
+-- 確かめずに使う。反例が出る。
+-- Used unchecked: a counterexample.
+fn nothrow_unchecked () -> int { throws { false } }
+
+-- 解放せずに抜ける。反例が出る。
+-- Leaves without releasing: a counterexample.
+fn nothrow_leaks () -> int { throws { false } }
+
+-- `allocate_shared` が返すものは持っている。
+-- What `allocate_shared` returns holds a value.
+fn from_allocate_shared () -> int { throws { false } }
+
+-- 複製を確かめてから使い、解放する。
+-- The duplicate is checked before use and released.
+fn duplicate_length (s : const char*) -> size_t {
+    requires { s ≢ nullptr }
+    throws   { false }
+}
+
+-- 確かめずに使う。反例が出る。
+-- Used unchecked: a counterexample.
+fn duplicate_unchecked (s : const char*) -> size_t {
+    requires { s ≢ nullptr }
+    throws   { false }
+}

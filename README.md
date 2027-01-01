@@ -203,7 +203,7 @@ The manifest also records which version of the tool wrote it and how many langua
 
 The answer recorded in the manifest is not covered by a hash, so it is checked another way. A `status` and the `expect` of the same entry that cannot both hold mean one of them was rewritten -- turning a `refuted` into a `proved` is enough to make the report read "all re-solved". Entries can also be removed altogether, so a query that is present while nothing in the manifest points at it is reported too. An entry can also be pointed at another query -- an easy one in place of a hard obligation -- which is caught by matching the function and mangled name written in the query's own header against the entry. What was assumed is matched the same way: the query itself still carries its assumptions, so the proof stays sound, but dropping them from the manifest would misstate what it rests on. Refuted conditions are written out too, recorded as expecting `sat` -- a counterexample exists -- so that a counterexample quietly disappearing is also reported as a disagreement.
 
-Writing out and re-solving all 125 translation units of the examples across the 75 categories re-solved every one of the 51 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run, and the whole sweep is run with [`tools/roundtrip.py`](tools/roundtrip.py), which takes each example's standard version and extra arguments from the regression table so that nothing is missed.
+Writing out and re-solving all 127 translation units of the examples across the 75 categories re-solved every one of the 51 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run, and the whole sweep is run with [`tools/roundtrip.py`](tools/roundtrip.py), which takes each example's standard version and extra arguments from the regression table so that nothing is missed.
 
 Passing `--emit-proof` together with `--emit-llvm` marks the functions in the LLVM IR that was written out.
 
@@ -1869,6 +1869,8 @@ The examples are split into one directory per category. Their comments are writt
 
 | Example | What it covers | What happens |
 |---|---|---|
+| [`allocation.cpp`](examples/76-reach/allocation.cpp) | `new (nothrow)`, `new[] (nothrow)`, `allocate_shared`, `strdup` | Allocation that does not throw returns null instead, moving the duty to check onto the caller. Reaching it showed `allocate_shared`'s pattern spelled `20allocate_shared`; the name is 15 characters long, so it had never applied |
+| [`locks.cpp`](examples/76-reach/locks.cpp) | `lock_guard` with `adopt_lock`, `unique_lock::unlock`, `shared_mutex::lock_shared` | Reaching these made the verifier fall over with a z3 exception. The precondition for `adopt_lock` read `held this`, and `held` is the value an optional holds, a number. A lock being held is written `locked`. A unit test now watches that no number sits where a truth value belongs |
 | [`containers.cpp`](examples/76-reach/containers.cpp) | `deque::pop_front`, `vector::reserve` and `data`, `string_view::remove_prefix` and `remove_suffix`, `variant::index`, `memset` | Contracts in the table that no example reached. A contract nothing reaches can break unnoticed. Removing from an empty `deque`, using the pointer `data` returned after growing, and removing a longer prefix than there is are all refuted |
 
 ### 75-optional

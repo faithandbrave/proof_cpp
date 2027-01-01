@@ -272,7 +272,11 @@ ENTRIES: list[StdEntry] = [
     _entry(
         r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*(?:lock_guard|unique_lock|scoped_lock)I.*C[12].*adopt_lock",
         "std::lock_guard（adopt_lock）",
-        [("requires", "held this"), ("owns", "arg1")],
+        # すでに取ってあるロックを引き継ぐ。事前条件は「そのミューテックスが
+        # 取られていること」なので、`locked` で書く。`held` は optional などが
+        # 持っている値の名前で、数である。真偽値として使うと検証器が落ちる。
+        # この項目は例のどれからも当たっていなかったため、気づかれなかった。
+        [("requires", "locked arg1"), ("owns", "arg1")],
         "すでに保持しているロックを引き継ぐ",
     ),
     _entry(
@@ -481,7 +485,9 @@ ENTRIES: list[StdEntry] = [
         "必ず値を持つ shared_ptr を返す（確保に失敗すれば例外）",
     ),
     _entry(
-        rf"^_ZN{_NS}\d*20allocate_shared{_TAG}I",
+        # `allocate_shared` は 15 文字。長いあいだ 20 と書いてあり、一度も
+        # 当たっていなかった。マングル名の長さ接頭辞は数え違えやすい。
+        rf"^_ZN{_NS}\d*15allocate_shared{_TAG}I",
         "std::allocate_shared",
         [("sets_result", "engaged")],
         "必ず値を持つ shared_ptr を返す（確保に失敗すれば例外）",

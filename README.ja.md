@@ -227,7 +227,7 @@ $ ./verify --recheck proof/
 ソースのハッシュも控えてあるので、コードを直したあとの古い証明が、新しいコードの証明として通ることもない。
 反例が出た検証条件も書き出す。そちらは `sat`（反例がある）を期待する側として記録し、解き直して反例が消えていれば食い違いとして報告する。
 
-全 75 カテゴリ・125 翻訳単位の例を書き出して解き直したところ、51 種別の検証条件がすべて解き直せた。
+全 75 カテゴリ・127 翻訳単位の例を書き出して解き直したところ、51 種別の検証条件がすべて解き直せた。
 この掃き出しは [`tools/roundtrip.py`](tools/roundtrip.py) で回す。
 例ごとの言語バージョンと追加引数は回帰テストの一覧から読むので、`-Iinclude` が要る例や、C++17 でしか出ない種別（シフトの検査など）を取りこぼさない。
 例のテストでは、種別が互いに違う 5 例を毎回往復させている。
@@ -2220,6 +2220,8 @@ size_t の幅        : 64 bit
 
 | 例 | 扱い | 内容 |
 |---|---|---|
+| [`allocation.cpp`](examples/76-reach/allocation.cpp) | `new (nothrow)` / `new[] (nothrow)`、`allocate_shared`、`strdup` | 投げない確保は null を返すので、確かめる義務が呼び出し側に移る。当てたところ `allocate_shared` の正規表現が `20allocate_shared` になっていた。`allocate_shared` は 15 文字なので、一度も当たっていなかった |
+| [`locks.cpp`](examples/76-reach/locks.cpp) | `lock_guard（adopt_lock）`、`unique_lock::unlock`、`shared_mutex::lock_shared` | 当てたところ検証器が z3 の例外で落ちた。`adopt_lock` の事前条件が `held this` と書いてあり、`held` は optional などが持っている値、つまり数である。ロックの保持は `locked` で書く。数を真偽値の場所に書いていないことを単体テストで見張るようにした |
 | [`containers.cpp`](examples/76-reach/containers.cpp) | `deque::pop_front`、`vector::reserve` / `data`、`string_view::remove_prefix` / `remove_suffix`、`variant::index`、`memset` | 照合表にあるのに、例のどれも当てていなかった契約。当たっていない契約は、壊れても気づけない。空の `deque` から取り除く形、`data` が返したポインタを育てたあとに使う形、長さを超えて前を削る形は、どれも反例になる |
 
 ### 75-optional — optional が値を持っているか

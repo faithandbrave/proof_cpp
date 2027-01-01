@@ -327,6 +327,49 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # 照合表にあって例のどれも当てていなかった契約（確保とロック）。
+    (
+        "76-reach/allocation.cpp",
+        "c++17",
+        {
+            "only": [
+                "nothrow_checked",
+                "nothrow_array",
+                "from_allocate_shared",
+                "duplicate_length",
+            ]
+        },
+        0,
+        ["証明できた"],
+    ),
+    (
+        "76-reach/allocation.cpp",
+        "c++17",
+        {"only": ["nothrow_unchecked", "duplicate_unchecked"]},
+        1,
+        [],
+    ),
+    (
+        "76-reach/allocation.cpp",
+        "c++17",
+        {"only": ["nothrow_leaks"]},
+        1,
+        ["解放"],
+    ),
+    (
+        "76-reach/locks.cpp",
+        "c++17",
+        {"only": ["adopts", "unlocks_early", "shared_round_trip"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "76-reach/locks.cpp",
+        "c++17",
+        {"only": ["adopts_without_taking", "shared_keeps"]},
+        1,
+        [],
+    ),
     # 照合表にあって例のどれも当てていなかった契約（コンテナと文字列）。
     (
         "76-reach/containers.cpp",

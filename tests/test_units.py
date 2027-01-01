@@ -2511,5 +2511,40 @@ class ClauseCoverageTest(unittest.TestCase):
             "壊れても気づけない: " + "、".join(missing),
         )
 
+
+class PredicateKindTest(unittest.TestCase):
+    """数として表す状態を、真偽値の場所に書いていないこと。
+
+    `held` は optional などが持っている値で、数である。ロックの保持を表す
+    `locked` と名前が紛らわしく、`std::lock_guard（adopt_lock）` の事前条件に
+    `held this` と書いてあった。真偽値として使うと検証器が z3 の例外で落ちる。
+    その項目は例のどれからも当たっていなかったため、気づかれていなかった。
+    """
+
+    def test_no_contract_uses_a_counter_as_a_truth_value(self):
+        from cirproof import stdlib, symexec
+
+        numeric = set(symexec.NONNEGATIVE_COUNTERS) | {symexec.HELD_VALUE}
+        # 真偽値として読まれる節。
+        boolean_kinds = {"requires", "ensures", "invariant", "assume"}
+        bad = []
+        for entry in stdlib.ENTRIES:
+            for kind, text in entry.clauses:
+                if kind not in boolean_kinds:
+                    continue
+                head = text.strip().split(" ", 1)[0]
+                if head not in numeric:
+                    continue
+                # 比較や論理の中で使うのは正しい（`nul arg1 < size arg0` など）。
+                # 数がそのまま条件になっている形だけが誤りである。
+                if any(op in text for op in "≡≢≤≥<>×∨¬→+-"):
+                    continue
+                bad.append(f"{entry.name}: {kind} {{ {text} }}")
+        self.assertEqual(
+            bad,
+            [],
+            "数として表す状態を、真偽値の場所に書いている: " + "、".join(bad),
+        )
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,19 @@
+-- 自分で取ってから引き継ぐ。釣り合う。
+-- Taken by hand and then adopted: it balances.
+fn adopts (m : mutex&) { throws { false } }
+
+-- 取らずに引き継ぐ。反例が出る。
+-- Adopted without taking: a counterexample.
+fn adopts_without_taking (m : mutex&) { throws { false } }
+
+-- 途中で手放す。
+-- Let go partway.
+fn unlocks_early (m : mutex&) { throws { false } }
+
+-- 共有で取って手放す。
+-- Taken and given back, shared.
+fn shared_round_trip (m : shared_mutex&) { throws { false } }
+
+-- 取ったまま返る。宣言していないので反例が出る。
+-- Returns holding it, undeclared, so a counterexample.
+fn shared_keeps (m : shared_mutex&) { throws { false } }
