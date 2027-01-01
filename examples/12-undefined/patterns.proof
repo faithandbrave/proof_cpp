@@ -1,0 +1,6 @@
+
+-- 止まるまでに見つかった未定義動作も出す。
+-- The undefined behaviour found before the stop is printed too.
+fn lock_through_null () -> bool {
+    throws { false }
+}

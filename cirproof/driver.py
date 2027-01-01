@@ -1961,6 +1961,23 @@ def verify_function(
         if os.environ.get("PROOF_CPP_DEBUG"):
             traceback.print_exc()
         print(f"  [未対応] {exc}")
+        refuted = [
+            (obligation, found)
+            for obligation, found in (
+                (obligation, solve(obligation, timeout_ms))
+                for obligation in verifier.obligations
+            )
+            if found.status == "refuted"
+        ]
+        if refuted:
+            print(
+                f"         止まるまでに {len(verifier.obligations)} 件の検証条件を"
+                f"立てており、そのうち {len(refuted)} 件は反例が見つかっている"
+            )
+            for obligation, found in refuted:
+                print(f"  [反例] {obligation.message}")
+                if found.model:
+                    print(f"         反例: {found.model}")
         print()
         return 1, None
     except spec_mod.SpecError as exc:

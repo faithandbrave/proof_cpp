@@ -6,6 +6,8 @@
 //
 //   ./verify examples/12-undefined/patterns.cpp --all
 
+#include <mutex>
+
 // --- 整数演算 / Integer arithmetic -----------------------------------------
 
 // 符号付き整数のオーバーフロー。
@@ -147,4 +149,25 @@ int missing_return(int x)
     if (x > 0) {
         return 1;
     }
+}
+
+// --- 止まったときの報告 / Reporting when the run stops ------------------------
+
+// 検証器が読めない形に当たると、その関数はそこで止まる。止まるまでに見つかって
+// いた未定義動作は、捨てずに出す。そこまでの経路は実際に実行しているので、
+// 反例は本物である。ここでは null の mutex に対する try_lock が先に捕まり、
+// そのあと unlock の資源の指定が読めずに止まる。
+// When the verifier meets a form it cannot read, that function stops there, and
+// the undefined behaviour found before the stop is printed rather than
+// discarded: the paths reaching it were executed, so the counterexample is real.
+// Here the try_lock on a null mutex is caught first, and the run then stops on
+// the unlock, whose resource cannot be resolved.
+bool lock_through_null()
+{
+    std::mutex* m = nullptr;
+    if (m->try_lock()) {
+        m->unlock();
+        return true;
+    }
+    return false;
 }
