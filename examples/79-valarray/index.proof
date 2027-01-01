@@ -1,0 +1,43 @@
+-- 範囲に収まっている。
+-- Inside the range.
+fn last_element () -> double { throws { false } }
+
+-- 越えている。反例が出る。
+-- Out of range: a counterexample.
+fn past_the_end () -> double { throws { false } }
+
+-- 構築のときの大きさが出る。
+-- The size given at construction comes out.
+fn size_of () -> size_t {
+    ensures { result ≡ 7 }
+    throws  { false }
+}
+
+-- 添字を縛ってある。
+-- The index is bounded.
+fn at_index (i : int) -> double {
+    requires { 0 ≤ i × i < 4 }
+    throws   { false }
+}
+
+-- 縛っていない。反例が出る。
+-- Unbounded: a counterexample.
+fn at_unbounded (i : int) -> double {
+    throws { false }
+}
+
+-- 要素数を返すだけ。
+-- Just returns the element count.
+fn count_of (xs : initializer_list) -> size_t {
+    throws { false }
+}
+
+-- 範囲 for で歩く。契約は当たるが、戻り値の指す先を与えていないので通らない。
+-- 通らないことを見張る例である。
+-- Walked with a range-based for. The contract applies, but the result is not
+-- given anything to point at, so it does not go through. This example watches
+-- that it does not.
+fn sum_of (xs : initializer_list) -> int {
+    invariant { true }
+    throws    { false }
+}

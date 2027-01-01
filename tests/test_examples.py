@@ -327,6 +327,43 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # valarray の添字と initializer_list の要素数。
+    (
+        "79-valarray/index.cpp",
+        "c++17",
+        {"only": ["last_element", "size_of", "at_index", "count_of"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "79-valarray/index.cpp",
+        "c++17",
+        {"only": ["past_the_end", "at_unbounded"]},
+        1,
+        ["呼び出し先の事前条件"],
+    ),
+    (
+        "79-valarray/index.cpp",
+        "c++17",
+        {"only": ["sum_of"]},
+        1,
+        ["未初期化のポインタ"],
+    ),
+    # 探した結果の参照外し。イテレータでは捕まり、生のポインタでは捕まらない。
+    (
+        "78-found/past_end.cpp",
+        "c++17",
+        {"only": ["checked_iterator", "unchecked_pointer", "checked_pointer"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "78-found/past_end.cpp",
+        "c++17",
+        {"only": ["unchecked_iterator"]},
+        1,
+        ["呼び出し先の事前条件"],
+    ),
     # bitset の添字。範囲外は未定義動作。test は投げる。
     (
         "77-bitset/index.cpp",

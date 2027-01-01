@@ -203,7 +203,7 @@ The manifest also records which version of the tool wrote it and how many langua
 
 The answer recorded in the manifest is not covered by a hash, so it is checked another way. A `status` and the `expect` of the same entry that cannot both hold mean one of them was rewritten -- turning a `refuted` into a `proved` is enough to make the report read "all re-solved". Entries can also be removed altogether, so a query that is present while nothing in the manifest points at it is reported too. An entry can also be pointed at another query -- an easy one in place of a hard obligation -- which is caught by matching the function and mangled name written in the query's own header against the entry. What was assumed is matched the same way: the query itself still carries its assumptions, so the proof stays sound, but dropping them from the manifest would misstate what it rests on. Refuted conditions are written out too, recorded as expecting `sat` -- a counterexample exists -- so that a counterexample quietly disappearing is also reported as a disagreement.
 
-Writing out and re-solving all 129 translation units of the examples across the 76 categories re-solved every one of the 51 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run, and the whole sweep is run with [`tools/roundtrip.py`](tools/roundtrip.py), which takes each example's standard version and extra arguments from the regression table so that nothing is missed.
+Writing out and re-solving all 131 translation units of the examples across the 78 categories re-solved every one of the 51 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run, and the whole sweep is run with [`tools/roundtrip.py`](tools/roundtrip.py), which takes each example's standard version and extra arguments from the regression table so that nothing is missed.
 
 Passing `--emit-proof` together with `--emit-llvm` marks the functions in the LLVM IR that was written out.
 
@@ -1873,6 +1873,18 @@ The examples are split into one directory per category. Their comments are writt
 | Example | What it covers | What happens |
 |---|---|---|
 | [`jump.cpp`](examples/43-goto/jump.cpp) | `goto` and labels | A loop written with a backward `goto` is proved from the invariant and the measure put on its label. The cleanup idiom is shown free of leaks and double releases with no contract at all; the version that mistakes its target and the one that jumps over an assignment are each refuted |
+
+### 79-valarray
+
+| Example | What it covers | What happens |
+|---|---|---|
+| [`index.cpp`](examples/79-valarray/index.cpp) | `valarray::operator[]` and `size`, `initializer_list::size` | An index out of range is undefined ([valarray.access]). The size comes from the constructor's argument and shows up in a contract as `size this`. A `std::initializer_list` may be empty, but `begin()` returns a raw pointer, so `*begin()` on an empty one cannot be caught (the same reason as in 78-found) |
+
+### 78-found
+
+| Example | What it covers | What happens |
+|---|---|---|
+| [`past_end.cpp`](examples/78-found/past_end.cpp) | Dereferencing the result of `std::find` unchecked | Passed container iterators it is caught: what comes back carries a flag saying it is not known to be at the end, which `operator*` reads as a precondition. Passed raw pointers it is not: dereferencing is a plain load rather than a call to `operator*`, so there is nowhere to read the flag. The report does say to compare against the end first, but the verdict comes out as proved. It is kept as an example of passing not meaning safe |
 
 ### 77-bitset
 

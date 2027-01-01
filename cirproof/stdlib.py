@@ -944,6 +944,51 @@ ENTRIES: list[StdEntry] = [
         ],
         "先頭から個数ぶんを写す",
     ),
+    # `std::initializer_list` の先頭と終端。空なら先頭は終端と同じで、参照外し
+    # は未定義動作になる。`std` の直下（inline 名前空間に入らない）ので、綴りは
+    # `St16initializer_list` である。
+    _entry(
+        rf"^_ZN{_CV}St\d*initializer_listI.*E(?:5begin|3end){_TAG}",
+        "std::initializer_list::begin / end",
+        # 生のポインタを返すので、`past_end` の旗を付けても参照外しのところで
+        # 見る場所が無い（78-found）。付けるだけなら害はないが、戻り値に指す先を
+        # 与えないまま旗だけ置くと、範囲 for が「未初期化のポインタを読んでいる」
+        # と咎められる。旗は置かず、どこから出たかだけを言う。
+        [("derives", "this")],
+        "その列から出たポインタを返す。空なら先頭と終端が同じになる",
+    ),
+    _entry(
+        rf"^_ZN{_CV}St\d*initializer_listI.*E4size{_TAG}",
+        "std::initializer_list::size",
+        [("counts", "size")],
+        "要素数を返す",
+    ),
+    # `std::valarray` の添字。範囲外は未定義動作である（[valarray.access]）。
+    # 大きさは構築のときの引数で決まる。
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*valarrayI.*Eix{_TAG}",
+        "std::valarray::operator[]",
+        [("requires", "0 ≤ arg1 × arg1 < size this")],
+        "範囲外の添字は未定義動作",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*valarrayI.*EC[12]{_TAG}?E[jmy]$",
+        "std::valarray の構築（大きさから）",
+        [("resizes", "arg1")],
+        "渡した大きさの要素を持つ",
+    ),
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*valarrayI.*E4size{_TAG}",
+        "std::valarray::size",
+        [("counts", "size")],
+        "要素数を返す",
+    ),
+    _entry(
+        rf"^_ZN{_NS}\d*valarrayI.*E(?:D[12]|7__clear){_TAG}?E",
+        "std::valarray の破棄",
+        [("invalidates", "this")],
+        "持っている記憶域を手放す",
+    ),
     # ビットへの参照（`__bit_reference`）。`b[i]` が返す代理オブジェクトで、
     # 真偽値への変換と代入がここを通る。範囲の検査は添字のところで済んでいる。
     _entry(

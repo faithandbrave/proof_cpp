@@ -1,0 +1,23 @@
+-- 確かめずに参照外しする。反例が出る。
+-- Dereferenced unchecked: a counterexample.
+fn unchecked_iterator (v : vector&, x : int) -> int {
+    throws { false }
+}
+
+-- 比べてから参照外しする。
+-- Compared first.
+fn checked_iterator (v : vector&, x : int) -> int {
+    throws { false }
+}
+
+-- 生のポインタでは捕まらない。どちらも通る。ここは検証器の限界であって、
+-- 「安全である」という意味ではない。
+-- With raw pointers neither is caught. That is a limit of the verifier, not a
+-- statement that the code is safe.
+fn unchecked_pointer (x : int) -> int {
+    throws { false }
+}
+
+fn checked_pointer (x : int) -> int {
+    throws { false }
+}
