@@ -3921,7 +3921,8 @@ class Verifier:
             if limit is None:
                 note = (
                     f"memcpy の{role}の大きさ（その型のバイト数）が分からないため、"
-                    "長さが収まるかどうかを確かめていない"
+                    "長さが収まるかどうかを確かめていない（その型が、この翻訳"
+                    "単位で定義されていないことが多い）"
                 )
                 if note not in self.gaps:
                     self.gaps.append(note)
@@ -4942,7 +4943,8 @@ class Verifier:
         if limit is None:
             note = (
                 "memset の書き込み先の大きさ（その型のバイト数）が分からないため、"
-                "長さが収まるかどうかを確かめていない"
+                "長さが収まるかどうかを確かめていない（その型が、この翻訳単位で"
+                "定義されていないことが多い）"
             )
             if note not in self.gaps:
                 self.gaps.append(note)

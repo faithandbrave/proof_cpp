@@ -15,3 +15,11 @@ fn fill_pairs_too_far () -> void {
 fn fill_tagged_exactly () -> void {
     throws { false }
 }
+
+-- 宣言だけの型。大きさが分からないと報告する。
+-- A type only declared: the size is reported as unknown.
+fn wipe_opaque (target : Opaque*, length : unsigned long) -> void {
+    requires { target ≢ nullptr }
+    modifies { target }
+    throws   { false }
+}
