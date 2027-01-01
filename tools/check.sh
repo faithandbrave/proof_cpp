@@ -7,8 +7,10 @@
 #
 #     ./tools/check.sh [--roundtrip]
 #
-# --roundtrip を付けると、証明の成果物の掃き出し（tools/roundtrip.py）も回す。
-# 例を 102 件ぶん 2 回通すので数分かかる。検証条件の種別を足したときに使う。
+# --roundtrip を付けると、証明の成果物の掃き出し（tools/roundtrip.py）、
+# 契約が例から当たっているかの確認（tools/clause_coverage.py）、
+# 契約の無い呼び出しが残っていないかの確認（tools/uncovered_calls.py）も回す。
+# 例を 132 件ぶん何度か通すので数分かかる。検証条件の種別や契約の項目を足したときに使う。
 set -e
 cd "$(dirname "$0")/.."
 
@@ -27,6 +29,12 @@ echo "== 例の回帰テスト =="
 if [ "$1" = "--roundtrip" ]; then
     echo "== 証明の成果物の掃き出し =="
     "$python" tools/roundtrip.py
+
+    echo "== 契約の当たり具合 =="
+    "$python" tools/clause_coverage.py
+
+    echo "== 契約の無い呼び出し =="
+    "$python" tools/uncovered_calls.py
 fi
 
 echo

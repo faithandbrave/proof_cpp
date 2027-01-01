@@ -401,7 +401,10 @@ ENTRIES: list[StdEntry] = [
     ),
     # 既定構築では何も持たない。参照外しの事前条件が立たないよう区別する。
     _entry(
-        rf"^_ZN{_NS}\d*unique_ptrI(?!.*__(?:tree|hash|bucket|shared)_).*C[12]{_TAG}(?:I.*)?Ev$",
+        # `unique_ptr(nullptr)` も中身を持たない。末尾の `Dn` が
+        # `std::nullptr_t` である。
+        rf"^_ZN{_NS}\d*unique_ptrI(?!.*__(?:tree|hash|bucket|shared)_)"
+        rf".*C[12]{_TAG}(?:I.*)?E(?:v|Dn)$",
         "std::unique_ptr::unique_ptr()",
         [("clears", "engaged")],
         "既定構築では何も指さない",
@@ -962,6 +965,15 @@ ENTRIES: list[StdEntry] = [
         "std::initializer_list::size",
         [("counts", "size")],
         "要素数を返す",
+    ),
+    # `std::chrono::duration` の構築と取り出し。時間の長さを持つだけで、
+    # 状態は変わらない。置かないと、`sleep_for` などへ渡す呼び出しで
+    # 「契約の無い関数」の注意が出る。
+    _entry(
+        rf"^_ZN{_CV}{_NS}\d*chrono\d*(?:duration|time_point)I",
+        "std::chrono::duration / time_point",
+        [],
+        "時間の長さと時刻。状態は持たない",
     ),
     # `std::function` の呼び出し。空のものを呼ぶと `bad_function_call` を投げる
     # （[func.wrap.func.inv]）。未定義動作ではないので、投げないと宣言した関数
