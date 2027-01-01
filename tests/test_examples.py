@@ -576,7 +576,7 @@ CASES = [
         "c++17",
         {"only": ["checked_iterator", "unchecked_pointer", "checked_pointer"]},
         0,
-        ["証明できた"],
+        ["証明できた", "終端を返しうる"],
     ),
     (
         "78-found/past_end.cpp",

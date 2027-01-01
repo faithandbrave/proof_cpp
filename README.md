@@ -1932,7 +1932,7 @@ The examples are split into one directory per category. Their comments are writt
 
 | Example | What it covers | What happens |
 |---|---|---|
-| [`past_end.cpp`](examples/78-found/past_end.cpp) | Dereferencing the result of `std::find` unchecked | Passed container iterators it is caught: what comes back carries a flag saying it is not known to be at the end, which `operator*` reads as a precondition. Passed raw pointers it is not: dereferencing is a plain load rather than a call to `operator*`, so there is nowhere to read the flag. The report does say to compare against the end first, but the verdict comes out as proved. It is kept as an example of passing not meaning safe |
+| [`past_end.cpp`](examples/78-found/past_end.cpp) | Dereferencing the result of `std::find` unchecked | Passed container iterators it is caught: what comes back carries a flag saying it is not known to be at the end, which `operator*` reads as a precondition. Passed raw pointers it is not: dereferencing is a plain load rather than a call to `operator*`, so there is nowhere to read the flag. The verdict comes out as proved, so a note says that the end may be returned and that the result, being a raw pointer, cannot be looked at where it is dereferenced. It is kept as an example of passing not meaning safe |
 
 ### 77-bitset
 

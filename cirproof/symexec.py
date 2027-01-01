@@ -5998,6 +5998,21 @@ class Verifier:
             state.pending_flags.setdefault(op.results[0], []).append(
                 (clause.expr.name, z3.Bool(self.fresh(f"flag.{clause.expr.name}")))
             )
+            # 生のポインタを返す場合、その旗は参照外しのところで見られない。
+            # 読み出しが `operator*` の呼び出しではなくただの読み出しになる
+            # ためで、`*std::find(a, a + 4, x)` は確かめなくても通る（78-found）。
+            # 判定が通るので、手がかりではなく注意として出す。
+            returns_raw_pointer = (
+                result is not None
+                and isinstance(result.ty, PtrType)
+                and self._record_name(str(result.ty.pointee)) is None
+            )
+            if clause.expr.name == "past_end" and returns_raw_pointer:
+                self.warnings.append(
+                    f"`{callee_spec.name}` は終端を返しうるが、戻り値が生の"
+                    "ポインタなので、参照外しのところで終端かどうかを見られない"
+                    "（末尾と比べてから使うこと）"
+                )
 
         # 戻り値の旗を、条件そのものとして置く。`m.find(k)` が終端を返すのは
         # 「その鍵を持っていないとき」であり、立てるか下ろすかでは言えない。
