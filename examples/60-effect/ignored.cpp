@@ -59,3 +59,19 @@ void whole_frame(Pair* p)
     p->x = 1;
     p->y = 2;
 }
+
+// 型の節が、どの型にも当たらない場合。名前を書き間違えると、不変条件を宣言した
+// つもりのまま何も起きない。型の名前は CIR の型定義に残っているので、当たらない
+// ことを報告できる（メンバの名前は残らないので、そちらは報告できない）。
+// A type clause that matches no type. Misspell the name and nothing happens,
+// though an invariant looks declared. A type's name is in CIR's type
+// definitions, so not matching can be reported; a member's name is not, so that
+// cannot be.
+struct Holder {
+    int count;
+};
+
+int count_of(const Holder* h)
+{
+    return h->count;
+}

@@ -909,6 +909,12 @@ type Counter {
 }
 ```
 
+Misspelling the type's name leaves the clause matching no type at all, and nothing happens. A type's name is in ClangIR's type definitions, so not matching is reported.
+
+```
+  [note] the type clause `type Holdr` matches no type in this translation unit (types present: Holder). Check the spelling
+```
+
 Misspelling the lock's name leaves that member guarded by a lock that does not exist, and nothing will make it pass. The name appears in the report as written, so a name you do not recognise is a spelling to check. A member's name appears only in ClangIR's `get_member`, so the verifier cannot say that the type has no such member.
 
 ```

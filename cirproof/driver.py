@@ -1170,6 +1170,27 @@ def verify_file(
                 # 置いてよい。算術についての言明なので、関係する関数を名前から
                 # 絞れないためである。
                 plain_axioms.append((lemma.name, fact))
+    # 契約に書いた型の節が、この翻訳単位のどの型にも当たらないとき。名前の
+    # 打ち間違いがこれにあたり、黙って落とすと「不変条件を宣言したつもり」の
+    # ままになる。型の名前は CIR の型定義に残っているので、突き合わせられる。
+    if type_specs:
+        from .symexec import Verifier as _V
+
+        present = {
+            name
+            for name in re.findall(
+                r'(?:struct|record)<(?:class |struct |union )?"([^"]+)"', cir_text
+            )
+        }
+        keys = {k for name in present for k in _V._record_keys(name)}
+        for name in sorted(type_specs):
+            if name not in keys:
+                print(
+                    f"  [注意] 契約の型の節 `type {name}` が、この翻訳単位の"
+                    f"どの型にも当たらない（ある型: {'、'.join(sorted(present)) or 'なし'}）。"
+                    "綴りを確かめること"
+                )
+
     for func, fspec in targets:
         # 公理と補題は、必要な関数にだけ置く。全称量化した式をどの関数の入口にも
         # 置くと、関係のない検証条件まで「不明」になる（量化子が入ると求解が一般

@@ -34,3 +34,14 @@ fn whole_frame (p : Pair*) {
     modifies { p }
     throws   { false }
 }
+
+-- 型の名前を書き間違えた節。どの型にも当たらないことが報告される。
+-- A clause with the type's name misspelled: not matching anything is reported.
+type Holdr {
+    invariant { 0 ≤ count }
+}
+
+fn count_of (h : const Holder*) -> int {
+    requires { h ≢ nullptr }
+    throws   { false }
+}
