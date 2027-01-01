@@ -2662,7 +2662,7 @@ size_t の幅        : 64 bit
 | `chrono` | 時間の長さと時刻を持つだけ。受け皿として置いた |
 | `tuple` | `std::get<N>` の添字は翻訳時に検査されるので、破れる事前条件が無い。内部の `__tuple_leaf` を通るため、要素の値は追えない |
 | `complex` | 破れる事前条件が無い。0 で割っても未定義動作ではなく inf / NaN になる。ただし演算はライブラリの中で、検証器は入らないので、`--check-nan` でも NaN を追えない |
-| `inplace_vector` | libc++ にまだ無い |
+| `inplace_vector` | libc++ にまだ無い（入ったら単体テストが落ちるので、気づける） |
 | `mdspan` | 多次元の範囲を表す仕組みが検証器に無い。空の契約を置くと、当たり具合の確認が「当たっている」と数えてしまうので置かない |
 
 ### 本体から読み取るのは効果だけ
@@ -2731,7 +2731,7 @@ int sum() { Plain p; return p.a + p.b; }   // 桁あふれを排除できない
 - `contract_assert`（Clang がまだ P2900 を実装しておらず、ClangIR に現れないため。同じことは本体に置く `proof_assert` で書ける）
 - 相互再帰の停止性。自分自身を呼ぶ再帰は入口と呼び出し時の測度を比べて証明できるが、2 つの関数が互いを呼ぶ形は測度を比べる場所が無い。「止まる」とは言わず、書いた `decreases` が効いていないことを報告する
 
-Clang の現状は実測してある。`clang version 24.0.0git`（`d25851a05ef3`）は `-fcontracts` を未知の引数として拒み、`clang/www/cxx_status.html` でも P2900R14 は `No` のままである。
+Clang の現状は実測してある。`clang version 24.0.0git`（`d25851a05ef3`）は `-fcontracts` を未知の引数として拒み、`clang/www/cxx_status.html` でも P2900R14 は `No` のままである。受け付けるようになったら単体テストが落ちるので、そのときに気づける。
 属性として表せる `pre` / `post` と違い、`contract_assert` は文なので注釈に載せる手がなく、ClangIR に何も現れない。
 検証器の側で書ける作業は無く、同じことは `proof_assert` で書ける。
 

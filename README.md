@@ -2288,7 +2288,7 @@ so each was tried before anything was written about it.
 | `chrono` | Holds a length of time and a point in time; a receiving contract is enough |
 | `tuple` | The index of `std::get<N>` is checked at translation time, so there is no precondition to break. The value goes through the internal `__tuple_leaf`, so elements are not followed |
 | `complex` | No precondition to break: dividing by zero is not undefined but gives inf or NaN. The arithmetic happens inside the library, which the verifier does not enter, so `--check-nan` cannot follow NaN through it |
-| `inplace_vector` | libc++ does not have it yet |
+| `inplace_vector` | libc++ does not have it yet; a unit test fails once it does, so it will not go unnoticed |
 | `mdspan` | The verifier has no way to express a multi-dimensional range; an empty contract would be counted as covered, so none is written |
 
 ### Only effects are read off a body
@@ -2363,7 +2363,7 @@ Both are carried as clauses only the table can hold (`nul_terminated`, `counted_
 - `contract_assert` (Clang does not implement P2900 yet, so it never reaches ClangIR; the same thing is written with `proof_assert` in the body)
 - Termination of mutual recursion. A function that calls itself is proved by comparing the measure at the way in with the measure at the call; where two functions call each other there is nowhere to compare. It is not called terminating, and the `decreases` that was written is reported as not in effect
 
-Clang's state here was measured: `clang version 24.0.0git` (`d25851a05ef3`) rejects `-fcontracts` as an unknown argument, and `clang/www/cxx_status.html` still marks P2900R14 as `No`. Unlike `pre` and `post`, which an attribute can carry, `contract_assert` is a statement, so there is no annotation to put it on and nothing appears in ClangIR. There is no work to do on the verifier's side; the same thing is written with `proof_assert`.
+Clang's state here was measured: `clang version 24.0.0git` (`d25851a05ef3`) rejects `-fcontracts` as an unknown argument -- a unit test fails once it is accepted, and `clang/www/cxx_status.html` still marks P2900R14 as `No`. Unlike `pre` and `post`, which an attribute can carry, `contract_assert` is a statement, so there is no annotation to put it on and nothing appears in ClangIR. There is no work to do on the verifier's side; the same thing is written with `proof_assert`.
 
 On encountering this the tool prints `[unsupported]` or `[not verified]` and does not report the function as proved.
 

@@ -2401,6 +2401,74 @@ def _module_with(symbol: str) -> object:
 
 
 
+class ToolchainLimitTest(unittest.TestCase):
+    """道具立ての都合で「できない」と書いたことが、いまも成り立つこと。
+
+    解消されたのに書いたままだと、できることを少なく見せる。逆に、解消を
+    見落とすと取りかかる機会を逃す。落ちたら README を直す合図である。
+    A limit that has been lifted but is still documented understates the tool;
+    a failure here is the cue to update the README.
+    """
+
+    ROOT = Path(__file__).resolve().parent.parent
+
+    def _clang(self):
+        env_file = self.ROOT / ".env.local"
+        if not env_file.exists():
+            return None
+        for line in env_file.read_text().splitlines():
+            if line.startswith("PROOF_CPP_CLANG="):
+                path = Path(line.split("=", 1)[1].strip())
+                return str(path) if path.exists() else None
+        return None
+
+    def _compiles(self, source: str) -> bool:
+        import subprocess
+        import tempfile
+
+        clang = self._clang()
+        if clang is None:
+            self.skipTest("ClangIR 入りの clang++ が無い")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "probe.cpp"
+            path.write_text(source)
+            done = subprocess.run(
+                [clang, "-std=c++2c", "-fsyntax-only", str(path)],
+                capture_output=True,
+                text=True,
+            )
+            return done.returncode == 0
+
+    def test_inplace_vector_is_still_missing(self):
+        """`std::inplace_vector` が libc++ に入ったら知らせること。"""
+        self.assertFalse(
+            self._compiles("#include <inplace_vector>\nint main() { return 0; }\n"),
+            "libc++ に `inplace_vector` が入った。README の限界を直すこと",
+        )
+
+    def test_contracts_are_still_unimplemented(self):
+        """`-fcontracts` が通るようになったら知らせること。"""
+        import subprocess
+        import tempfile
+
+        clang = self._clang()
+        if clang is None:
+            self.skipTest("ClangIR 入りの clang++ が無い")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "probe.cpp"
+            path.write_text("int main() { return 0; }\n")
+            done = subprocess.run(
+                [clang, "-std=c++2c", "-fcontracts", "-fsyntax-only", str(path)],
+                capture_output=True,
+                text=True,
+            )
+        self.assertIn(
+            "unknown argument: '-fcontracts'",
+            done.stderr,
+            "Clang が `-fcontracts` を受け付けるようになった。README の限界を直すこと",
+        )
+
+
 class IrHeadlineTest(unittest.TestCase):
     """IR に付ける見出しが、並べた関数の数と合っていること。
 
