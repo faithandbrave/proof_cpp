@@ -2173,6 +2173,8 @@ size_t の幅        : 64 bit
 | 例 | 内容 | 結果 |
 |----|------|------|
 | [`stack.hpp`](examples/29-class/stack.hpp) / [`stack.cpp`](examples/29-class/stack.cpp) / [`stack.proof`](examples/29-class/stack.proof) | 固定長スタック | メンバの並びの宣言、構築子の契約、型の不変条件。容量を確かめずに積むと反例 |
+| [`stack.proof`](examples/29-class/stack.proof) | 型の不変条件が当たらない場面 | 外から来たオブジェクトの不変条件を仮定するところでは、行き先を追えないポインタのメンバを名前で参照できない。その節は「当てられなかった」と報告する。黙って落とすと、書いた本人は効いているつもりのままになる |
+
 
 ### 30-units — 単位の取り違え
 

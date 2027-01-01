@@ -2742,9 +2742,18 @@ CASES = [
     (
         "29-class/stack.cpp",
         "c++17",
-        {"only": ["Stack::Stack", "Stack::push", "push_then_pop"], "check_all": True},
+        {"only": ["Stack::Stack", "Stack::push"], "check_all": True},
         0,
         ["証明できた"],
+    ),
+    # 外から来たオブジェクトの不変条件は、行き先を追えないポインタのメンバを
+    # 名前で参照できないので当てられない。黙って落とさずに報告する。
+    (
+        "29-class/stack.cpp",
+        "c++17",
+        {"only": ["push_then_pop"], "check_all": True},
+        1,
+        ["`Stack` の契約の `invariant", "この節は効いていない"],
     ),
     (
         "29-class/stack.cpp",

@@ -2251,7 +2251,10 @@ class Verifier:
                         cond = self.eval_spec(
                             clause.expr, st, None, bindings=binds, local_scope=False
                         )
-                    except UnsupportedConstruct:
+                    except UnsupportedConstruct as exc:
+                        # 仮定として置けなかった不変条件。置かないほうが安全側
+                        # だが、書いた本人には効いているように見える。
+                        self._note_ignored_clause(clause, tspec.name, str(exc))
                         continue
                     st.pc.append(self._to_bool(cond))
 
@@ -3875,6 +3878,12 @@ class Verifier:
                 key = self._offset_key(spot.offset)
                 if key is not None and key in table:
                     bindings[member] = Value(cell.elem_ty, table[key])
+                # 行き先を追えないポインタは束縛しない。値として入れても仕様の
+                # 側で `≢ nullptr` と比べられないので、当てられなかったことを
+                # 報告するだけにする（README の限界に書いてある）。
+                # A pointer whose target is not tracked is left unbound: as a
+                # value the spec layer cannot compare it with nullptr, so the
+                # clause is reported as not applied instead.
                 continue
             bindings[member] = self.load_mem(state, spot, cell.elem_ty)
         return bindings
@@ -7402,7 +7411,10 @@ class Verifier:
                 _, place = self._resource_target(
                     clause, args, bindings, result, with_place=True
                 )
-            except UnsupportedConstruct:
+            except UnsupportedConstruct as exc:
+                # 黙って飛ばすと、局所変数のアドレスが外へ出る検査が行われない
+                # まま通る。書いた本人は効いているつもりのままになる。
+                self._note_ignored_clause(clause, callee_spec.name, str(exc))
                 continue
             if place.is_null or not self._is_local(place.cell):
                 continue
@@ -7974,7 +7986,10 @@ class Verifier:
                                 clause.expr, state, None, bindings=binds, local_scope=False
                             )
                         )
-                    except UnsupportedConstruct:
+                    except UnsupportedConstruct as exc:
+                        # 仮定として置けなかった不変条件。置かないほうが安全側
+                        # だが、書いた本人には効いているように見える。
+                        self._note_ignored_clause(clause, tspec.name, str(exc))
                         continue
 
         self.assumed_calls.append(callee_spec.name)

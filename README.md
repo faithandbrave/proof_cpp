@@ -1819,6 +1819,8 @@ The examples are split into one directory per category. Their comments are writt
 | Example | Subject | Result |
 |---------|---------|--------|
 | [`stack.hpp`](examples/29-class/stack.hpp) / [`stack.cpp`](examples/29-class/stack.cpp) / [`stack.proof`](examples/29-class/stack.proof) | A fixed-capacity stack | A declared member layout, a constructor's contract, a type invariant. Pushing without checking the capacity is a counterexample |
+| [`stack.proof`](examples/29-class/stack.proof) | Where a type invariant does not apply | Where the invariant of an object from outside is assumed, a pointer member whose target is not tracked cannot be referred to by name, and the clause is reported as not applied. Dropped silently, the writer would go on believing it holds |
+
 
 ### 30-units
 

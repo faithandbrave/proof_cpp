@@ -13,6 +13,14 @@ type Stack {
 
     invariant { 0 ≤ len_ × len_ ≤ cap_ }
     invariant { 0 < cap_ × cap_ ≤ 1000 }
+    -- 行き先を追えないポインタのメンバは、名前で参照できない。外から来た
+    -- オブジェクトの不変条件を仮定するところがそれで、この節は「当てられ
+    -- なかった」と報告される。黙って落ちると、書いた本人は効いているつもりの
+    -- ままになる。
+    -- A pointer member whose target is not tracked cannot be referred to by
+    -- name. That is the case where the invariant of an object from outside is
+    -- assumed, and the clause is reported as not applied. Dropped silently, the
+    -- writer would go on believing it holds.
     invariant { data_ ≢ nullptr × size data_ ≡ cap_ }
 }
 
