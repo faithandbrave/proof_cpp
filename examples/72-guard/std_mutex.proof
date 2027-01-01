@@ -1,0 +1,32 @@
+-- `value` は `m` を保持しているあいだだけ触ってよい。
+-- `value` may be touched only while `m` is held.
+type Counter {
+    guarded_by m { value }
+}
+
+fn Counter::read_by_hand (this : Counter*) -> int {
+    requires { this ≢ nullptr }
+    throws   { false }
+}
+
+fn Counter::read_by_guard (this : Counter*) -> int {
+    requires { this ≢ nullptr }
+    throws   { false }
+}
+
+-- ロックを取っていない。反例が出る。
+-- The lock is not held: a counterexample comes out.
+fn Counter::peek (this : Counter*) -> int {
+    requires { this ≢ nullptr }
+    throws   { false }
+}
+
+fn read_free (c : Counter*) -> int {
+    requires { c ≢ nullptr }
+    throws   { false }
+}
+
+fn peek_free (c : Counter*) -> int {
+    requires { c ≢ nullptr }
+    throws   { false }
+}

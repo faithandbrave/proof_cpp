@@ -186,6 +186,10 @@ class Cell:
     # `guarded_by` で指定された、この記憶域を守るロックの名前。保持しているかを
     # 照合するための綴りなので、報告にはそのまま出せないことがある。
     guarded_by: str | None = None
+    # 同じロックを指す別の綴り。先頭のメンバは、触れ方によって
+    # `this.m` とも `this+0` とも呼ばれる。どちらで保持されていても
+    # 守られているとみなす。
+    guarded_alt: str | None = None
     # 報告に出すときのロックの呼び名。
     guarded_name: str | None = None
     # 確保関数が返した記憶域か。解放後のアクセスの報告を分けるために使う。
@@ -1634,6 +1638,8 @@ class Verifier:
                 return False
             if cell.guarded_by is not None:
                 holding = state.held.get(cell.guarded_by, "")
+                if not holding.startswith("lock") and cell.guarded_alt:
+                    holding = state.held.get(cell.guarded_alt, "")
                 lock_name = cell.guarded_name or cell.guarded_by
                 if not holding.startswith("lock"):
                     self.require(
@@ -5472,6 +5478,20 @@ class Verifier:
                 continue
             self._apply_member_guards(state, Place(ident, _zero_offset()), tspec)
 
+    def _guard_labels(self, owner: Cell, member: str) -> tuple[str, str | None]:
+        """ロックのメンバを指す綴りを、主と別の 2 つ返す。
+
+        先頭のメンバは、中に触れるものがあれば `this.m`、無ければ `this+0` と
+        呼ばれる。`std::mutex` は中に触れるので前者、宣言だけの Mutex は後者に
+        なる。片方しか見ていなかったため、`std::mutex` で守ったメンバへの
+        アクセスが、ロックを取っていても競合として報告されていた。
+        """
+        dotted = f"{owner.name}.{member}"
+        for (record, offset), name in self.member_names.items():
+            if record == owner.declared_ty and name == member:
+                return (dotted, f"{owner.name}+{offset}")
+        return (f"{owner.name}+0", dotted)
+
     def _guard_label(self, owner: Cell, member: str) -> str:
         """ロックのメンバを、保持集合に入るのと同じ綴りで指す。
 
@@ -5504,7 +5524,9 @@ class Verifier:
                 # 翻訳単位のどの関数もこのメンバに触れていないと、並び順が
                 # 分からず記憶域を作れない。触れていなければ競合も起きない。
                 continue
-            self.cells[ident].guarded_by = self._guard_label(owner, clause.qualifier)
+            main, alt = self._guard_labels(owner, clause.qualifier)
+            self.cells[ident].guarded_by = main
+            self.cells[ident].guarded_alt = alt
             self.cells[ident].guarded_name = f"{owner.name}.{clause.qualifier}"
 
     def _assume_entry_resources(

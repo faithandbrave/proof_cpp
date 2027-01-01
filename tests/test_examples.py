@@ -327,6 +327,21 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # std::mutex で守ったメンバ。ロックを取っていれば通る。
+    (
+        "72-guard/std_mutex.cpp",
+        "c++17",
+        {"only": ["Counter::read_by_hand", "Counter::read_by_guard", "read_free"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "72-guard/std_mutex.cpp",
+        "c++17",
+        {"only": ["Counter::peek", "peek_free"]},
+        1,
+        ["データ競合"],
+    ),
     # 相互再帰の停止性は見ていない。書いた測度が効かないことを報告する。
     (
         "71-mutual/recursion.cpp",
