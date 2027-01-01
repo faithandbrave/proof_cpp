@@ -3293,9 +3293,9 @@ class MalformedSpecTest(unittest.TestCase):
 class ManifestTamperTest(unittest.TestCase):
     """成果物を書き換えて通そうとする手を、解き直しが捕まえること。
 
-    手で 4 通り試して塞いだが、回帰としては残っていなかった。字面を見るだけの
+    手で 8 通り試して塞いだが、回帰としては残っていなかった。字面を見るだけの
     見張りでは、塞ぎ方が変わったときに素通りになる。実際に書き換えて、解き直し
-    が落ちることを確かめる。
+    が落ちることを確かめる。8 通りのうち 4 通りは、試した時点では素通りした。
     """
 
     ROOT = Path(__file__).resolve().parent.parent
@@ -3360,7 +3360,10 @@ class ManifestTamperTest(unittest.TestCase):
                 self._recheck_fails(base), "書き換えていない成果物が落ちた"
             )
 
+            tried: list[str] = []
+
             def attempt(name: str, change) -> None:
+                tried.append(name)
                 work = Path(tmp) / name
                 shutil.rmtree(work, ignore_errors=True)
                 shutil.copytree(base, work)
@@ -3381,6 +3384,12 @@ class ManifestTamperTest(unittest.TestCase):
             attempt(
                 "assumptions", lambda d: d.update(assumptions=["assume { false }"])
             )
+
+            # 名前と README が「8 通り」と言っているので、数を突き合わせる。
+            # 足したのに名前と文書を直し忘れる、を防ぐ。
+            # The name and the README say eight, so the count is matched here:
+            # adding one without updating them is caught.
+            self.assertEqual(len(tried), 8, f"試した手は {len(tried)} 通り")
 
 if __name__ == "__main__":
     unittest.main()
