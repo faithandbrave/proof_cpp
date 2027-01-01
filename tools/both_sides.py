@@ -2,6 +2,15 @@
 
 落ちる例しか無い項目は、誤った反例を入れても気づけない。実際、`iter_swap` を
 「同じ列から」の検査に入れて、正しい使い方が反例になっていた。
+
+検証条件の種別でも同じことを数えてみたが、そちらは当てにならない。事前条件で
+安全になる場合は検証条件を立てないので、未定義動作の検査の多くは反例としてしか
+成果物に出てこない（数えると 22 種が「反例しか無い」と出る）。安全な使い方は、
+検証条件を立てずに通っている。項目の側で数えるのが当たりだった。
+
+The same count over the kinds of verification condition is not informative: a
+case made safe by a precondition raises no condition at all, so most checks for
+undefined behaviour appear in the artifact only as counterexamples.
 """
 from __future__ import annotations
 
