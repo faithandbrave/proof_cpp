@@ -327,6 +327,21 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # flat_map の鍵。map と同じ読み方でよい。
+    (
+        "81-flat/keys.cpp",
+        "c++23",
+        {"only": ["at_held", "holds", "insert_then_holds"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "81-flat/keys.cpp",
+        "c++23",
+        {"only": ["at_unknown"]},
+        1,
+        ["例外"],
+    ),
     # 空の std::function を呼ぶ。投げるのであって未定義動作ではない。
     (
         "80-callable/empty.cpp",

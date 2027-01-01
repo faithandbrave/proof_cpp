@@ -1,0 +1,27 @@
+-- 持っていることが前提。
+-- Being held is the premise.
+fn at_held (m : const flat_map&, key : int) -> int {
+    requires { contains m key }
+    throws   { false }
+}
+
+-- 持っているとは限らない。反例が出る。
+-- It may not be held: a counterexample.
+fn at_unknown (m : const flat_map&, key : int) -> int {
+    throws { false }
+}
+
+-- 在否を読み出す。
+-- Reads back whether it is held.
+fn holds (m : const flat_map&, key : int) -> bool {
+    requires { contains m key }
+    ensures  { result }
+    throws   { false }
+}
+
+-- 入れた直後なので持っている。
+-- Just after inserting, it is held.
+fn insert_then_holds (m : flat_map&, key : int) -> bool {
+    ensures { result }
+    throws  { false }
+}
