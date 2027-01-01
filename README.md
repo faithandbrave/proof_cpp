@@ -2287,6 +2287,26 @@ caller. That errs on the safe side, so it is no lie, but a struct with default
 values says nothing on its own. A contract on the construction makes it usable
 from there on.
 
+### Rewriting the artifact to make it pass
+
+What `--emit-proof` writes is there to be audited. Eight ways of rewriting the
+manifest alone to make it look as though the proof passed were tried and closed.
+
+| Rewrite | How it is caught |
+|---|---|
+| The answer (`refuted` to `proved`) | It no longer squares with the answer the recheck expects |
+| The expected answer | The same |
+| Removing an obligation | A file is left over that the manifest does not name |
+| Emptying the list of axioms | With the same tool version, it is compared against the axioms in place now |
+| Emptying the premises taken without verification | They are recounted from the contract files, which are protected by a hash |
+| The source name, the standard, what was relaxed | Each obligation's header says the same things, so they disagree |
+
+An artifact with no obligations at all (everything silenced by the relaxing
+flags) yields nothing on a recheck, so that is reported as a note.
+
+The proof itself cannot be rewritten: each obligation's SMT-LIB2 carries a hash.
+What was closed is the record lying.
+
 ### What a caller cannot show
 
 A condition the caller has no way to show cannot be a precondition: writing it

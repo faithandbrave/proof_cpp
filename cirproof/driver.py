@@ -2303,6 +2303,41 @@ def run_recheck(directory: Path, timeout_ms: int) -> int:
     for spec_note in cert_mod.specs_are_current(directory):
         print(f"  {spec_note}")
         current = False
+    # 問いが 1 件も無い成果物。緩める旗で全部を黙らせると、こうなる。解き直し
+    # ても何も出てこないので、「すべて解き直せた」とだけ見えるのは具合が悪い。
+    if not (manifest.get("entries") or []):
+        print(
+            "  [注意] この成果物には問いが 1 件も無い。"
+            "緩める旗で全部を黙らせたか、検証するものが無かったかである",
+            file=sys.stderr,
+        )
+    # 目録に書いた「検証せずに置いた前提」を、契約ファイルから数え直す。契約は
+    # ハッシュで守られているので、そこに書いてある `assume` が本当の数である。
+    # 目録だけを空にして「前提なしの証明」に見せかける手を、これで捕まえる。
+    if current:
+        from_specs: list[str] = []
+        for item in manifest.get("specs") or []:
+            path = Path(item["path"])
+            if not path.exists():
+                continue
+            try:
+                parsed = spec_mod.parse_spec_file(path.read_text(encoding="utf-8"))
+            except spec_mod.SpecError:
+                continue
+            for fspec in parsed:
+                for clause in getattr(fspec, "clauses", []):
+                    if clause.kind == "assume" and clause.origin != "inferred":
+                        from_specs.append(f"{fspec.name}: assume {{ {clause.source} }}")
+        listed = manifest.get("assumptions") or []
+        if sorted(from_specs) != sorted(listed):
+            print(
+                "  [食い違い] 目録の「検証せずに置いた前提」が、契約に書いてある"
+                f"ものと合わない（契約 {len(from_specs)} 件 ／ 目録 {len(listed)} 件）。"
+                "目録が書き換えられている可能性がある",
+                file=sys.stderr,
+            )
+            current = False
+
     # 前提の一覧そのものも突き合わせる。問いの中身には前提が残るので証明自体は
     # 健全だが、目録から消せば「何に依っているか」の記録が嘘になる。問いごとの
     # `assumed` は見出しと照らしてあるが、この一覧は誰も見ていなかった。

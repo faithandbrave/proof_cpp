@@ -171,6 +171,13 @@ class Certificate:
         names = [label for label, _ in (assumptions or [])]
         header = [
             f"proof_cpp verification condition ({kind})",
+            # 目録と同じことを、問いの側にも書いておく。目録だけを書き換えて
+            # 「別のソースの証明」「緩めていない証明」に見せかける手を、ここと
+            # 突き合わせて捕まえる。問いは 1 件ずつ別のファイルなので、すべてを
+            # 揃って書き換えないと辻褄が合わない。
+            f"source: {self.source}",
+            f"std: {self.std}",
+            f"relaxed: {', '.join(self.relaxed) if self.relaxed else 'なし'}",
             f"function: {owner}",
             f"symbol: {symbol}" if symbol else "lemma",
             f"check: {kind_label}",
@@ -346,9 +353,15 @@ def recheck(directory: Path, *, timeout_ms: int = 10000) -> list[RecheckResult]:
         # 問いの見出しには、どの関数のどの検査かが書いてある。目録の項目と
         # 食い違っていれば、項目の指す先が差し替えられている。難しい義務に
         # 易しい問いを差すのがいちばん効く改竄なので、ここを突き合わせる。
+        lines = text.splitlines()
+        leading = []
+        for line in lines:
+            if not line.startswith(";"):
+                break
+            leading.append(line)
         head = dict(
             line[2:].split(": ", 1)
-            for line in text.splitlines()[:8]
+            for line in leading
             if line.startswith("; ") and ": " in line
         )
         mismatch = [
@@ -356,6 +369,21 @@ def recheck(directory: Path, *, timeout_ms: int = 10000) -> list[RecheckResult]:
             for field, key in (("function", "owner"), ("symbol", "symbol"))
             if field in head and entry.get(key) and head[field] != entry[key]
         ]
+        # 目録の見出し（ソース・言語版・緩めた内容）も、問いの側と突き合わせる。
+        # 目録だけを書き換えて「別のソースの証明」「緩めていない証明」に見せ
+        # かける手は、これで辻褄が合わなくなる。
+        for label, value in (
+            ("source", str(manifest.get("source", ""))),
+            ("std", str(manifest.get("std", ""))),
+            (
+                "relaxed",
+                ", ".join(manifest.get("relaxed") or []) or "なし",
+            ),
+        ):
+            if label in head and head[label] != value:
+                mismatch.append(
+                    f"{label}（見出し `{head[label]}` ／ 目録 `{value}`）"
+                )
         # 何を前提に置いたかも突き合わせる。問いの中身には前提が残るので証明
         # 自体は健全だが、目録から消せば「何に依っているか」の記録が嘘になる。
         in_head = [part for part in head.get("assumed", "").split(", ") if part]

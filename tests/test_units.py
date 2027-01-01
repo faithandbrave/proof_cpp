@@ -2858,7 +2858,7 @@ class ManifestTamperTest(unittest.TestCase):
             != 0
         )
 
-    def test_four_ways_of_rewriting_the_manifest_are_caught(self):
+    def test_eight_ways_of_rewriting_the_manifest_are_caught(self):
         import shutil
 
         if not (self.ROOT / ".env.local").exists():
@@ -2868,8 +2868,10 @@ class ManifestTamperTest(unittest.TestCase):
             if not self._emit(base):
                 self.skipTest("成果物を書き出せなかった")
             manifest = json.loads((base / "manifest.json").read_text())
-            key = "obligations" if "obligations" in manifest else "entries"
-            self.assertTrue(manifest.get(key), "目録に問いが無い")
+            self.assertTrue(manifest.get("entries"), "目録に問いが無い")
+            self.assertFalse(
+                self._recheck_fails(base), "書き換えていない成果物が落ちた"
+            )
 
             def attempt(name: str, change) -> None:
                 work = Path(tmp) / name
@@ -2880,14 +2882,18 @@ class ManifestTamperTest(unittest.TestCase):
                 (work / "manifest.json").write_text(
                     json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
                 )
-                self.assertTrue(
-                    self._recheck_fails(work), f"{name} が素通りした"
-                )
+                self.assertTrue(self._recheck_fails(work), f"{name} が素通りした")
 
-            attempt("status", lambda d: d[key][0].update(status="refuted"))
-            attempt("expect", lambda d: d[key][0].update(expect="sat"))
-            attempt("drop", lambda d: d[key].pop())
+            attempt("status", lambda d: d["entries"][0].update(status="refuted"))
+            attempt("expect", lambda d: d["entries"][0].update(expect="sat"))
+            attempt("drop", lambda d: d["entries"].pop())
             attempt("premises", lambda d: d.update(premises=[]))
+            attempt("source", lambda d: d.update(source="other.cpp"))
+            attempt("std", lambda d: d.update(std="c++23"))
+            attempt("relaxed", lambda d: d.update(relaxed=["signed-overflow"]))
+            attempt(
+                "assumptions", lambda d: d.update(assumptions=["assume { false }"])
+            )
 
 if __name__ == "__main__":
     unittest.main()
