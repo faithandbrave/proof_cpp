@@ -2183,9 +2183,20 @@ Not impossible in principle, but outside this design, which symbolically execute
 - Priority inversion, which needs a model of the scheduler and of priorities
 - A template itself, as opposed to an instantiation of it. ClangIR holds only instantiations, so only instantiations can be proved; parameter types written `auto` let one contract attach to all of them (see [A contract on a template](#a-contract-on-a-template))
 
+### What a caller cannot show
+
+A condition the caller has no way to show cannot be a precondition: writing it
+makes correct calls fail too.
+
+- The size of what a pointer points at. Requiring of a function taking a `const char*` that "the terminator is inside this region" makes a function that merely calls `strlen(p)` fail, the caller not knowing the size of that region
+- The same holds for "the count fits" in operations bounded by a count (`fill_n`, `copy_n`)
+
+Both are carried as clauses only the table can hold (`nul_terminated`, `counted_range`): checked where the size is known, and reported as unchecked where it is not. Writing `size p` in the contract makes a pointer argument checkable too. Letting them through in silence would report that no undefined behaviour occurs, so they are at least reported.
+
 ### What is merely unimplemented
 
 - `contract_assert` (Clang does not implement P2900 yet, so it never reaches ClangIR; the same thing is written with `proof_assert` in the body)
+- Termination of mutual recursion. A function that calls itself is proved by comparing the measure at the way in with the measure at the call; where two functions call each other there is nowhere to compare. It is not called terminating, and the `decreases` that was written is reported as not in effect
 
 Clang's state here was measured: `clang version 24.0.0git` (`d25851a05ef3`) rejects `-fcontracts` as an unknown argument, and `clang/www/cxx_status.html` still marks P2900R14 as `No`. Unlike `pre` and `post`, which an attribute can carry, `contract_assert` is a statement, so there is no annotation to put it on and nothing appears in ClangIR. There is no work to do on the verifier's side; the same thing is written with `proof_assert`.
 
