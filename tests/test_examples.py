@@ -412,6 +412,8 @@ CASES = [
                 "select_median",
                 "holds_value",
                 "contains_all",
+                "swap_across_two",
+                "merge_into",
             ]
         },
         0,

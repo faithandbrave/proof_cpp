@@ -92,3 +92,15 @@ fn contains_all (whole : vector&, part : vector&) -> bool {
 fn contains_all_second_mixed (whole : vector&, part : vector&, other : vector&) -> bool {
     throws { false }
 }
+
+-- 別々の列の要素を交換する。正しい使い方なので通る。
+-- Swapping elements of two sequences: a correct use, so it goes through.
+fn swap_across_two (a : vector&, b : vector&) -> void {
+    throws { false }
+}
+
+-- 二つの列を併合する。正しい使い方なので通る。
+-- Merging two sequences: a correct use, so it goes through.
+fn merge_into (a : vector&, b : vector&, out : vector&) -> void {
+    throws { false }
+}

@@ -1559,7 +1559,6 @@ ENTRIES: list[StdEntry] = [
             "binary_search",
             "is_sorted",
             "is_sorted_until",
-            "iter_swap",
             "equal_range",
             "equal",
             "mismatch",
@@ -1567,7 +1566,8 @@ ENTRIES: list[StdEntry] = [
         + rf"{_TAG}I",
         "std::count_if / iota / partial_sum など",
         [("same_range", "true")],
-        "`[first, last)` が範囲であること（[algorithms.requirements]/1）",
+        "`[first, last)` が範囲であること（[algorithms.requirements]/1）。"
+        "`iter_swap` は別々の列の要素を交換してよいので、ここには入れない",
     ),
     # 対を 2 つ取るアルゴリズム（[alg.set.operations] ほか）。どちらの対も
     # 同じ列から来ていなければならない。1 つめだけ見ていたころは、

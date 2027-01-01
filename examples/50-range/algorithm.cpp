@@ -146,3 +146,19 @@ bool contains_all_second_mixed(std::vector<int>& whole, std::vector<int>& part,
 {
     return std::includes(whole.begin(), whole.end(), part.begin(), other.end());
 }
+
+// 正しい使い方を咎めていないこと。対で範囲を表さないものを「同じ列から」の
+// 検査に入れると、ここが反例になる。実際、`iter_swap` を入れてしまい、別々の
+// 列の要素を交換する正しい形が反例になった。
+// Correct uses must not be faulted. Putting something whose pair is no range
+// into the same-sequence check turns these into counterexamples, as happened
+// with `iter_swap`, whose whole point is swapping across two sequences.
+void swap_across_two(std::vector<int>& a, std::vector<int>& b)
+{
+    std::iter_swap(a.begin(), b.begin());
+}
+
+void merge_into(std::vector<int>& a, std::vector<int>& b, std::vector<int>& out)
+{
+    std::merge(a.begin(), a.end(), b.begin(), b.end(), out.begin());
+}
