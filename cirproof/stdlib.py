@@ -160,6 +160,18 @@ def _split_template_args(text: str) -> list[str]:
 # 連想コンテナの契約が当たっていた。数字と英字を混ぜた形にして、名前へ食い込ま
 # ないようにする。
 _NS = r"St(?:\d+__(?:\d+|[a-z]+\d*))?"
+def _names(*names: str) -> str:
+    """名前の並びを、長さ接頭辞つきの選択肢にする。
+
+    Itanium のマングルでは名前の前に文字数が付く。手で数えると間違える。
+    実際、`adjacent_difference` を 9、`lexicographical_compare` を 10 と書いて
+    2 度続けて外した（どちらも見張りが捕まえた）。数えるのは機械に任せる。
+    A name is prefixed with its length in the Itanium mangling; counting by hand
+    went wrong twice, so the counting is left to the machine.
+    """
+    return "(?:" + "|".join(f"{len(name)}{name}" for name in names) + ")"
+
+
 _TAG = r"(?:B\d+[0-9a-z_]+)?"
 # const / volatile / 左辺値参照 / 右辺値参照の修飾。`&&` 修飾は O になる。
 _CV = r"[KVRO]*"
@@ -1514,7 +1526,7 @@ ENTRIES: list[StdEntry] = [
     # `clamp` is undefined when `hi < lo` ([alg.clamp]/2): without this, the
     # arguments swapped by mistake go through.
     _entry(
-        rf"^_ZN{_NS}\d*5clamp{_TAG}I",
+        rf"^_ZN{_NS}\d*{_names('clamp')}{_TAG}I",
         "std::clamp",
         [("requires", "¬ (*arg2 < *arg1)")],
         "下限より小さい上限を渡すと動作は未定義（[alg.clamp]/2）",
@@ -1527,7 +1539,7 @@ ENTRIES: list[StdEntry] = [
     # sequence. Whether `nth` lies outside is not checked: the iterator's value
     # is not followed.
     _entry(
-        rf"^_ZN{_NS}\d*11nth_element{_TAG}I",
+        rf"^_ZN{_NS}\d*{_names('nth_element')}{_TAG}I",
         "std::nth_element",
         [("same_range", "true")],
         "`[first, nth)` と `[nth, last)` がどちらも範囲であること",
@@ -1536,7 +1548,25 @@ ENTRIES: list[StdEntry] = [
     # Algorithms that only take a range pair; a pair from two sequences is
     # caught.
     _entry(
-        rf"^_ZN{_NS}\d*(?:10__count_if|8count_if|5count|4iota|11partial_sum|19adjacent_difference|13binary_search|8includes|9is_sorted|15is_sorted_until|9iter_swap|11equal_range|5equal|8mismatch|23lexicographical_compare){_TAG}I",
+        rf"^_ZN{_NS}\d*"
+        + _names(
+            "__count_if",
+            "count_if",
+            "count",
+            "iota",
+            "partial_sum",
+            "adjacent_difference",
+            "binary_search",
+            "includes",
+            "is_sorted",
+            "is_sorted_until",
+            "iter_swap",
+            "equal_range",
+            "equal",
+            "mismatch",
+            "lexicographical_compare",
+        )
+        + rf"{_TAG}I",
         "std::count_if / iota / partial_sum など",
         [("same_range", "true")],
         "`[first, last)` が範囲であること（[algorithms.requirements]/1）",
