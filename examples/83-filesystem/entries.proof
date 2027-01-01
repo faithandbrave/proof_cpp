@@ -1,0 +1,14 @@
+-- 終端かどうか確かめていない。反例が出る。
+-- Not checked against the end: a counterexample.
+fn first_entry (p : const path&) -> path {
+}
+
+-- 比べてから参照外しする。
+-- Compared first.
+fn first_checked (p : const path&) -> path {
+}
+
+-- 既定で構築したものは終端である。反例が出る。
+-- A default-constructed one is at the end: a counterexample.
+fn from_end () -> path {
+}

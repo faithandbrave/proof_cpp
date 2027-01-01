@@ -996,6 +996,50 @@ ENTRIES: list[StdEntry] = [
         [],
         "正規表現そのものと、その部品",
     ),
+    # `directory_iterator` どうしの比較。終端と等しければ終端である。イテレータ
+    # の比較と同じ読み方をするが、綴りが `__fs` の下なので別に書く。
+    _entry(
+        r"^_ZNSt\d+__\d+4__fs\d+filesystem(?:eq|ne)",
+        "directory_iterator の比較",
+        [
+            ("ensures", "(past_end arg0 × past_end arg1) → result"),
+            ("ensures", "result → (past_end arg0 ≡ past_end arg1)"),
+        ],
+        "終端と等しければ終端である",
+    ),
+    # `std::filesystem::directory_iterator` の参照外し。終端のものには適用でき
+    # ない（[fs.dir.itr.members] の Preconditions）。既定で構築したものが終端で、
+    # パスから作ったものは終端かどうか分からない（空のディレクトリなら終端）。
+    #
+    # libc++ は filesystem を `St3__14__fs10filesystem` の下に置くので、`_NS`
+    # では届かない。綴りをそのまま書く。
+    _entry(
+        rf"^_ZN{_CV}St\d+__\d+4__fs\d+filesystem\d+directory_iterator"
+        r"(?:de|pt|13__dereference)",
+        "std::filesystem::directory_iterator の参照外し",
+        [("requires", "¬ past_end this")],
+        "終端のものを参照外しするのは未定義動作",
+    ),
+    _entry(
+        r"^_ZNSt\d+__\d+4__fs\d+filesystem\d+directory_iteratorC[12]"
+        r"(?:B\d+[0-9a-z_]+)?Ev$",
+        "std::filesystem::directory_iterator の既定構築",
+        [("sets", "past_end")],
+        "既定で構築したものが終端である",
+    ),
+    _entry(
+        r"^_ZNSt\d+__\d+4__fs\d+filesystem\d+directory_iteratorC[12]"
+        r"(?:B\d+[0-9a-z_]+)?ERK",
+        "std::filesystem::directory_iterator の構築（パスから）",
+        [("forgets", "past_end")],
+        "空のディレクトリなら終端になる。終端かどうかは分からない",
+    ),
+    _entry(
+        rf"^_ZN{_CV}St\d+__\d+4__fs\d+filesystem\d+(?:path|directory_entry)",
+        "std::filesystem::path / directory_entry",
+        [],
+        "パスとディレクトリの項目。状態は持たない",
+    ),
     # `std::match_results` から結果を取り出すには、先に照合していなければ
     # ならない（[re.results.acc] の Preconditions: `ready() == true`）。
     # 既定で構築したものは未準備で、そこから取り出すのは未定義動作である。

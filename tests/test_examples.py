@@ -327,6 +327,21 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # 終端の directory_iterator を参照外しする。未定義動作。
+    (
+        "83-filesystem/entries.cpp",
+        "c++17",
+        {"only": ["first_checked"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "83-filesystem/entries.cpp",
+        "c++17",
+        {"only": ["first_entry", "from_end"]},
+        1,
+        ["呼び出し先の事前条件"],
+    ),
     # 照合していない smatch から取り出す。未定義動作。
     (
         "82-regex/ready.cpp",
