@@ -8048,7 +8048,10 @@ class Verifier:
             for clause in tries:
                 try:
                     target = self._resource_target(clause, args, bindings, result)
-                except UnsupportedConstruct:
+                except UnsupportedConstruct as exc:
+                    # 黙って飛ばすと、取れた側で握ったことにならない。あとの
+                    # unlock を誤って咎めたり、二重の取得を見逃したりする。
+                    self._note_ignored_clause(clause, callee_spec.name, str(exc))
                     target = None
                 if target is None:
                     continue
@@ -8079,7 +8082,10 @@ class Verifier:
             for clause in tries:
                 try:
                     target = self._resource_target(clause, args, bindings, result)
-                except UnsupportedConstruct:
+                except UnsupportedConstruct as exc:
+                    # 黙って飛ばすと、取れた側で握ったことにならない。あとの
+                    # unlock を誤って咎めたり、二重の取得を見逃したりする。
+                    self._note_ignored_clause(clause, callee_spec.name, str(exc))
                     target = None
                 if target is None:
                     continue
