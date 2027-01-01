@@ -2401,6 +2401,74 @@ def _module_with(symbol: str) -> object:
 
 
 
+class ExitCodeTest(unittest.TestCase):
+    """終了コードが README に書いたとおりであること。
+
+    CI から使うときに見るのは終了コードだけなので、ここが文書とずれると、
+    落ちるべき変更が通る。実際にこのセッションで、`--only` の不一致を
+    「0 を返す」と読み違えた（パイプにつないで `$?` を取っていた）。
+    """
+
+    ROOT = Path(__file__).resolve().parent.parent
+    CASES = [
+        # (引数, 期待する終了コード, 何を見ているか)
+        (["examples/03-array/at.cpp", "--only", "at"], 0, "証明できた"),
+        (["examples/03-array/at.cpp", "--only", "spills"], 1, "反例がある"),
+        (["examples/03-array/at.cpp", "--only", "nope"], 2, "`--only` が当たらない"),
+        (
+            [
+                "examples/15-exception/noexcept.cpp",
+                "--only",
+                "fallback_on_throw",
+            ],
+            1,
+            "未検証がある（既定の any）",
+        ),
+        (
+            [
+                "examples/15-exception/noexcept.cpp",
+                "--only",
+                "fallback_on_throw",
+                "--fail-on",
+                "refuted",
+            ],
+            0,
+            "未検証だけなら refuted では失敗にしない",
+        ),
+    ]
+
+    def test_the_exit_codes_match_the_readme(self):
+        """README の表のとおりに終了コードが返ること。"""
+        import subprocess
+
+        clang = None
+        env_file = self.ROOT / ".env.local"
+        if env_file.exists():
+            for line in env_file.read_text().splitlines():
+                if line.startswith("PROOF_CPP_CLANG="):
+                    clang = line.split("=", 1)[1].strip()
+        if clang is None or not Path(clang).exists():
+            self.skipTest("ClangIR 入りの clang++ が無い")
+        for args, want, what in self.CASES:
+            with self.subTest(what=what):
+                done = subprocess.run(
+                    [str(self.ROOT / "verify"), *args, "--std", "c++17"],
+                    capture_output=True,
+                    text=True,
+                    cwd=self.ROOT,
+                )
+                self.assertEqual(done.returncode, want, f"{what}: {args}")
+
+    def test_the_readme_documents_these_codes(self):
+        """README の表に 0・1・2 の行があること。"""
+        text = (self.ROOT / "README.ja.md").read_text()
+        table = text.split("### 終了コード", 1)
+        self.assertEqual(len(table), 2, "終了コードの節が無い")
+        rows = table[1].split("##", 1)[0]
+        for code in ("| 0 |", "| 1 |", "| 2 |"):
+            self.assertIn(code, rows, f"{code} の行が無い")
+
+
 class RegisteredNameTest(unittest.TestCase):
     """登録が名指ししている関数が、実在すること。
 
