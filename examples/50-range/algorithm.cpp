@@ -60,3 +60,62 @@ int unguarded_find(const std::vector<int>& v, int k) noexcept
     auto it = std::find(v.begin(), v.end(), k);
     return *it;
 }
+
+// `std::clamp` は `hi < lo` のとき動作が未定義である（[alg.clamp]/2）。上限と
+// 下限を取り違えた呼び出しが、そのまま通ってしまう。事前条件として置いてある
+// ので、定数で取り違えた形も、確かめていない形も捕まる。
+// `std::clamp` is undefined when `hi < lo` ([alg.clamp]/2): the bounds swapped
+// by mistake would otherwise go through. It is a precondition, so both a
+// constant mix-up and an unchecked pair are caught.
+int clamp_to_percent(int x)
+{
+    return std::clamp(x, 0, 100);
+}
+
+int clamp_with_swapped_bounds(int x)
+{
+    return std::clamp(x, 100, 0);
+}
+
+int clamp_unchecked(int x, int low, int high)
+{
+    return std::clamp(x, low, high);
+}
+
+int clamp_guarded(int x, int low, int high)
+{
+    if (high < low) {
+        return x;
+    }
+    return std::clamp(x, low, high);
+}
+
+// 対を取るアルゴリズムは、両方が同じ列から来ていなければならない
+// （[algorithms.requirements]/1）。別々の列から取った対は範囲にならない。
+// An algorithm taking a pair needs both from one sequence
+// ([algorithms.requirements]/1); a pair from two sequences is no range.
+#include <numeric>
+
+int count_positive(std::vector<int>& v)
+{
+    return static_cast<int>(
+        std::count_if(v.begin(), v.end(), [](int x) { return x > 0; }));
+}
+
+int count_across_two(std::vector<int>& a, std::vector<int>& b)
+{
+    return static_cast<int>(
+        std::count_if(a.begin(), b.end(), [](int x) { return x > 0; }));
+}
+
+void fill_in_order(std::vector<int>& v)
+{
+    std::iota(v.begin(), v.end(), 0);
+}
+
+// `nth_element` は `[first, nth)` と `[nth, last)` の両方が範囲であること。
+// Both halves must be ranges.
+void select_median(std::vector<int>& v)
+{
+    std::nth_element(v.begin(), v.begin(), v.end());
+}

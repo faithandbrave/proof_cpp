@@ -2137,7 +2137,8 @@ The examples are split into one directory per category. Their comments are writt
 
 | Example | What it covers | What happens |
 |---|---|---|
-| [`parse.cpp`](examples/48-convert/parse.cpp) | A conversion that throws and one that returns null | `std::stoi` and the value form of `any_cast` are refuted inside a function declared not to throw. The pointer form does not throw, but using it without checking the null is refuted |
+| [`parse.cpp`](examples/48-convert/parse.cpp) | A conversion that throws and one that returns null | `std::clamp`, `std::nth_element` and others | `clamp` is undefined when the upper bound is below the lower one ([alg.clamp]/2), so that is a precondition: both a constant mix-up and an unestablished order are caught. `nth_element`, `count_if`, `iota`, `partial_sum` and `adjacent_difference` are checked for taking a pair from one sequence |
+| `std::stoi` and the value form of `any_cast` are refuted inside a function declared not to throw. The pointer form does not throw, but using it without checking the null is refuted |
 
 ### 47-view
 

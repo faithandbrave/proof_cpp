@@ -20,3 +20,51 @@ fn guarded_find (v : const vector&, k : int) -> int {
 fn unguarded_find (v : const vector&, k : int) -> int {
     throws { false }
 }
+
+-- 定数で正しい順序。通る。
+-- Constants in the right order: it goes through.
+fn clamp_to_percent (x : int) -> int {
+    throws { false }
+}
+
+-- 定数で取り違えた。捕まる。
+-- Constants swapped: caught.
+fn clamp_with_swapped_bounds (x : int) -> int {
+    throws { false }
+}
+
+-- 順序を確かめていない。捕まる。
+-- The order is not established: caught.
+fn clamp_unchecked (x : int, low : int, high : int) -> int {
+    throws { false }
+}
+
+-- 確かめてから呼ぶ。通る。
+-- Established before the call: it goes through.
+fn clamp_guarded (x : int, low : int, high : int) -> int {
+    throws { false }
+}
+
+-- 同じ列から取った対。通る。
+-- A pair from one sequence: it goes through.
+fn count_positive (v : vector&) -> int {
+    throws { false }
+}
+
+-- 別々の列から取った対。範囲にならない。
+-- A pair from two sequences: no range.
+fn count_across_two (a : vector&, b : vector&) -> int {
+    throws { false }
+}
+
+-- 同じ列。通る。
+-- One sequence: it goes through.
+fn fill_in_order (v : vector&) -> void {
+    throws { false }
+}
+
+-- `nth_element` も対を見る。
+-- `nth_element` checks the pair as well.
+fn select_median (v : vector&) -> void {
+    throws { false }
+}

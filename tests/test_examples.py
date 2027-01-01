@@ -401,6 +401,43 @@ CASES = [
         1,
         ["この翻訳単位で定義されていない"],
     ),
+    # 対を取るアルゴリズムは、両方が同じ列から来ていること。
+    (
+        "50-range/algorithm.cpp",
+        "c++17",
+        {"only": ["count_positive", "fill_in_order", "select_median"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "50-range/algorithm.cpp",
+        "c++17",
+        {"only": ["count_across_two"]},
+        1,
+        ["別々の列から取ったイテレータ"],
+    ),
+    # `std::clamp` は `hi < lo` のとき動作が未定義（[alg.clamp]/2）。
+    (
+        "50-range/algorithm.cpp",
+        "c++17",
+        {"only": ["clamp_to_percent", "clamp_guarded"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "50-range/algorithm.cpp",
+        "c++17",
+        {"only": ["clamp_with_swapped_bounds"]},
+        1,
+        ["事前条件"],
+    ),
+    (
+        "50-range/algorithm.cpp",
+        "c++17",
+        {"only": ["clamp_unchecked"]},
+        1,
+        ["事前条件"],
+    ),
     # 共用体の大きさは要素の最大。合計で数えると、収まっていない長さを見逃す。
     (
         "40-union/variant_access.cpp",

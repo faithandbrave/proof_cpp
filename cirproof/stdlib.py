@@ -1509,6 +1509,38 @@ ENTRIES: list[StdEntry] = [
         "ならない",
     ),
     # --- 文字列から数へ ------------------------------------------------------
+    # `clamp` は `hi < lo` のとき動作が未定義である（[alg.clamp]/2）。順序を
+    # 取り違えた呼び出しがそのまま通ってしまうので、事前条件として置く。
+    # `clamp` is undefined when `hi < lo` ([alg.clamp]/2): without this, the
+    # arguments swapped by mistake go through.
+    _entry(
+        rf"^_ZN{_NS}\d*5clamp{_TAG}I",
+        "std::clamp",
+        [("requires", "¬ (*arg2 < *arg1)")],
+        "下限より小さい上限を渡すと動作は未定義（[alg.clamp]/2）",
+    ),
+    # `nth_element` は `[first, nth)` と `[nth, last)` がどちらも範囲である
+    # ことが前提（[alg.nth.element]/1）。ここでは対が同じ列から来ていることを
+    # 見る。`nth` が範囲の外にあるかどうかは、イテレータの値を追えないので
+    # 見ていない。
+    # Both halves must be ranges; here the pair is checked to come from the same
+    # sequence. Whether `nth` lies outside is not checked: the iterator's value
+    # is not followed.
+    _entry(
+        rf"^_ZN{_NS}\d*11nth_element{_TAG}I",
+        "std::nth_element",
+        [("same_range", "true")],
+        "`[first, nth)` と `[nth, last)` がどちらも範囲であること",
+    ),
+    # 範囲の対を取るだけのもの。別々の列から取った対を捕まえる。
+    # Algorithms that only take a range pair; a pair from two sequences is
+    # caught.
+    _entry(
+        rf"^_ZN{_NS}\d*(?:10__count_if|8count_if|5count|4iota|11partial_sum|19adjacent_difference){_TAG}I",
+        "std::count_if / iota / partial_sum など",
+        [("same_range", "true")],
+        "`[first, last)` が範囲であること（[algorithms.requirements]/1）",
+    ),
     # stoi などは、数として読めなければ std::invalid_argument を、表せる範囲を
     # 越えれば std::out_of_range を投げる（[string.conversions]）。投げるかどうか
     # は文字列の中身で決まり、それをここで表す手段はない。投げうることだけを
