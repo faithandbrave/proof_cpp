@@ -32,6 +32,10 @@ cases = max(
     ),
     key=len,
 )
+# 読み取りが空のまま進むと、何も調べずに「きれい」と言ってしまう。
+# Parsing nothing would report everything clean without checking anything.
+if len(cases) < 100:
+    raise SystemExit(f"NG  登録を {len(cases)} 件しか読めていない（書き方が変わった）")
 weak: list[str] = []
 for element in cases:
     if not isinstance(element, ast.Tuple) or len(element.elts) < 5:

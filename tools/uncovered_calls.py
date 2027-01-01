@@ -6,6 +6,10 @@ import subprocess
 root = pathlib.Path(__file__).resolve().parent.parent
 tests = (root / "tests" / "test_examples.py").read_text()
 paths = sorted(set(re.findall(r'"(\d\d-[\w-]+/[\w.]+\.cpp)"', tests)))
+# 読み取りが空のまま進むと、何も調べずに「きれい」と言ってしまう。
+# Parsing nothing would report everything clean without checking anything.
+if len(paths) < 100:
+    raise SystemExit(f"NG  例の道筋を {len(paths)} 件しか読めていない（登録の書き方が変わった）")
 stds = dict(re.findall(r'"(\d\d-[\w-]+/[\w.]+\.cpp)",\s*\n\s*"(c\+\+\d+)"', tests))
 seen: dict[str, int] = {}
 for rel in paths:

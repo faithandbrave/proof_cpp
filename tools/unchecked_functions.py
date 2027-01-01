@@ -23,6 +23,10 @@ cases = max(
     ),
     key=len,
 )
+# 読み取りが空のまま進むと、何も調べずに「きれい」と言ってしまう。
+# Parsing nothing would report everything clean without checking anything.
+if len(cases) < 100:
+    raise SystemExit(f"NG  登録を {len(cases)} 件しか読めていない（書き方が変わった）")
 named: dict[str, set[str]] = {}
 all_paths: set[str] = set()
 unreadable: set[str] = set()
