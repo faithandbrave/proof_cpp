@@ -38,3 +38,15 @@ fn count_after_set (i : int) -> size_t {
 fn count_bounded (i : int) -> size_t {
     throws { false }
 }
+
+-- 範囲内。通る。
+-- In range: it goes through.
+fn set_within (bits : bitset&) -> void {
+    throws { false }
+}
+
+-- 範囲外を、投げないと宣言した関数で呼ぶ。捕まる。
+-- Out of range inside a function declared not to throw: caught.
+fn set_beyond (bits : bitset&) -> void {
+    throws { false }
+}

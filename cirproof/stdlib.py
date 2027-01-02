@@ -1171,8 +1171,8 @@ ENTRIES: list[StdEntry] = [
     _entry(
         rf"^_ZN{_NS}\d*bitsetI.*E(?:3set|5reset|4flip){_TAG}E[jmy]",
         "std::bitset::set（位置を指定）",
-        [("requires", "0 ≤ arg1 × arg1 < size this")],
-        "位置を指定する形は、範囲外で out_of_range を投げる",
+        [("throws", "¬ (arg1 < size this)")],
+        "位置を指定する形は、範囲外で out_of_range を投げる（未定義動作ではない）",
     ),
     _entry(
         rf"^_ZN{_CV}{_NS}\d*bitsetI.*E4test{_TAG}",

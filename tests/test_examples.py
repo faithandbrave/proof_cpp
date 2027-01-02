@@ -476,6 +476,21 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # `bitset::set(pos)` の範囲外は未定義動作ではなく例外。
+    (
+        "77-bitset/index.cpp",
+        "c++17",
+        {"only": ["set_within"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "77-bitset/index.cpp",
+        "c++17",
+        {"only": ["set_beyond"]},
+        1,
+        ["投げないと宣言した関数"],
+    ),
     # コンテナのイテレータを渡す `copy_n`。指している列まで辿って測る。
     (
         "76-reach/counted.cpp",

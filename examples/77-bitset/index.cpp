@@ -80,3 +80,18 @@ std::size_t count_bounded(int i)
     b.set(i);
     return b.count();
 }
+
+// `set(pos)` の範囲外は未定義動作ではなく例外である（[bitset.members]）。
+// 事前条件として課すと、例外を捕まえる正しいコードまで反例になる。投げうる
+// こととして書けば、投げないと宣言した関数での呼び出しだけが捕まる。
+// Out of range in `set(pos)` throws rather than being undefined: as a
+// precondition it would fault code that catches the exception.
+void set_within(std::bitset<8>& bits)
+{
+    bits.set(3);
+}
+
+void set_beyond(std::bitset<8>& bits) noexcept
+{
+    bits.set(100);
+}
