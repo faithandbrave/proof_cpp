@@ -1,0 +1,8 @@
+-- 狭義弱順序なら `false` になるはずだが、`Evil` では成り立たない。公理を
+-- 仮定に使うとこれが通ってしまい、偽の証明になる。
+-- This would hold for a strict weak ordering; for `Evil` it does not. Assuming
+-- the axioms would prove it, and the proof would be false.
+fn both_ways<Evil> (a : int) (b : int) (comp : Evil) -> bool {
+    ensures { result ≡ 0 }
+    throws { false }
+}

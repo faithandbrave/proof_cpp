@@ -450,6 +450,13 @@ CASES = [
     ),
     # 正しい使い方が咎められないこと。反例が出たら負けである。
     (
+        "90-ordering/violating.cpp",
+        "c++20",
+        {"only": ["both_ways<Evil>"]},
+        1,
+        ["事後条件"],
+    ),
+    (
         "90-ordering/equivalence.cpp",
         "c++20",
         {"only": ["same_as_self<std::equal_to<int>>"]},

@@ -1167,6 +1167,35 @@ class Verifier:
             return loaded if z3.is_bv(loaded) else None
         return raw if z3.is_bv(raw) else None
 
+    def _body_looks_pure(self, symbol: str) -> str | None:
+        """本体が見えるとき、その関数が記憶域を書き換えていないか。
+
+        コンセプトが課す要件は仮定として置くが、本体が同じ翻訳単位にあるなら
+        確かめられる。書き換えていれば、要件を満たしていないので仮定を外す。
+
+        返すのは、書き換えている場合にその理由。純粋に見えるなら None。
+        見えない本体については何も言えないので None を返す（仮定のまま）。
+        """
+        callee = self.module.funcs.get(symbol)
+        if callee is None or not callee.body:
+            return None
+        # 引数を局所変数へ写す `cir.store` は、純粋な比較子にも出る
+        # （`std::equal_to::operator()` がそうだった）。外へ出る書き込みだけを
+        # 見たいので、この関数が自分で確保した記憶域への書き込みは除く。
+        local: set[str] = set()
+        for op in callee.body:
+            head = op.header
+            m = re.match(r"\s*(%[\w.]+)\s*=\s*cir\.alloca\b", head)
+            if m is not None:
+                local.add(m.group(1))
+                continue
+            m = re.search(r"cir\.store[^,]*,\s*(%[\w.]+)", head)
+            if m is not None and m.group(1) not in local:
+                return "本体が、自分で確保したのではない記憶域へ書き込んでいる"
+            if "cir.get_global" in head:
+                return "本体が大域変数に触れている"
+        return None
+
     def _constrained_callable(self, symbol: str) -> str | None:
         """いま検証している関数が、この呼び出し先をコンセプトで縛っているか。
 
@@ -1184,6 +1213,10 @@ class Verifier:
         # 呼んでいるのが関数オブジェクトの呼び出し演算子であること。ラムダや
         # `std::less` のような実体が、ここに来る。
         if not _CALL_OPERATOR_RE.search(symbol):
+            return None
+        # 本体が見えて、それが要件を満たしていないなら、公理を置かない。
+        # 置くと偽の証明になる（状態を持つ比較子で実際になった）。
+        if self._body_looks_pure(symbol) is not None:
             return None
         for concept in concepts:
             if axioms.requirements_for(concept) is not None:
@@ -7546,8 +7579,25 @@ class Verifier:
             # そう課している（[concept.predicate]、[concept.relation]）。ここで
             # 忘れると、`comp(a, b) && comp(b, a)` の 2 回目が別の値についての
             # 比較になり、非対称性の公理が繋がらない。実際それで証明できなかった。
-            if self._constrained_callable(symbol) is None:
+            # 縛られているかは、純粋性の判定を外して見る。`_constrained_callable`
+            # は純粋でないものに None を返すので、そのままでは「縛られていない」
+            # と区別が付かず、理由を報告できない。
+            impure = self._body_looks_pure(symbol)
+            bound = bool(
+                self.current_symbol
+                and constraining_concepts(self.current_symbol)
+                and _CALL_OPERATOR_RE.search(symbol)
+            )
+            if not bound or impure is not None:
                 self.forget_reachable(state, args)
+                if impure is not None and bound:
+                    # コンセプトは純粋であることを課すが、本体がそれを満たして
+                    # いない。仮定を使うと偽の証明になるので、使わない。
+                    self.gaps.append(
+                        f"`{demangle(symbol)}` はコンセプトで縛られているが、"
+                        f"{impure}。コンセプトが課す要件（引数を書き換えない）を"
+                        "満たしていないので、公理を仮定に使わなかった"
+                    )
             else:
                 self.assumed_calls.append(
                     f"{demangle(symbol)}（コンセプトが課す通り、引数を書き換えないものとして扱う）"
