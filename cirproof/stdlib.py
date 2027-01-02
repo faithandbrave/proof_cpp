@@ -1200,13 +1200,15 @@ ENTRIES: list[StdEntry] = [
         ],
         "長さぶんのバイトから探す。見つからなければ null を返す",
     ),
-    # strnlen は長さぶんまでしか読まないが、終端が無ければその長さまで読む。
-    # 大きさの分かる領域では、終端がその中にあることを確かめる。
+    # strnlen は長さを越えて調べない（POSIX）。終端の無い領域のためにある関数
+    # なので、終端は求めない。求めるのは「長さぶんが読める」ことのほうである。
+    # 以前は `nul_terminated` を置いていたが、終端が領域の外にあると言い切れる
+    # とき（まさに本来の使い方）に咎めることになる。
     _entry(
         r"^_?strnlen$|^_?strnlen_s$",
         "strnlen",
-        [("nul_terminated", "arg0"), ("requires", "arg0 ≢ nullptr")],
-        "終端までの長さを返す。長さを越えては読まない",
+        [("requires", "arg0 ≢ nullptr"), ("requires", "arg1 ≤ bytes_of arg0")],
+        "長さを越えては調べない。終端が無くてもよい",
     ),
     _entry(
         r"^_?strlen$|^_Z\d+strlen[A-Za-z0-9_]*",
