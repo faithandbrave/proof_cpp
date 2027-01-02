@@ -58,7 +58,8 @@ once, where the object is built.
 between ClangIR and LLVM IR -- knows this library. Finding an instantiation in
 the translation unit, it builds the invariants and the contracts of the members
 itself, so the checks the type removes are *proved* away rather than assumed.
-Not a line of contract is written about these types at the use site.
+Not a line of contract is written about these types at the use site. The real
+output is in Japanese; it is translated here.
 
 ```
 ── function clamp_to_percent ──
