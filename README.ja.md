@@ -234,6 +234,8 @@ $ ./verify --recheck proof/
 
 `--emit-proof` と `--emit-llvm` を一緒に渡すと、書き出した LLVM IR の関数に印が付く。
 
+書き出した LLVM IR の先頭には、ソースの絶対パスが入る（`ModuleID` と `source_filename`）。これは `-fclangir` を付けたときの clang の挙動で、付けないと相対パスのままである。IR を配るなら、そこは自分で書き換えることになる。緩めた記録のほうは、基準線の道筋を残さないようにしてある。
+
 ```llvm
 define noundef i32 @_Z3addii(i32 noundef %0, i32 noundef %1) #0 !proof_cpp.verified !2 {
 ...

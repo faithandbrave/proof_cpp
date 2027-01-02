@@ -205,7 +205,7 @@ The answer recorded in the manifest is not covered by a hash, so it is checked a
 
 Writing out and re-solving all 142 translation units of the examples across the 86 categories re-solved every one of the 51 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run, and the whole sweep is run with [`tools/roundtrip.py`](tools/roundtrip.py), which takes each example's standard version and extra arguments from the regression table so that nothing is missed.
 
-Passing `--emit-proof` together with `--emit-llvm` marks the functions in the LLVM IR that was written out.
+Passing `--emit-proof` together with `--emit-llvm` marks the functions in the LLVM IR that was written out. The LLVM IR written out carries the source's absolute path at its head (`ModuleID` and `source_filename`): that is what clang does under `-fclangir`, which without it leaves a relative path. Shipping the IR means rewriting that yourself. The record of what was relaxed does not carry a baseline's path.
 
 ```llvm
 define noundef i32 @_Z3addii(i32 noundef %0, i32 noundef %1) #0 !proof_cpp.verified !2 {
