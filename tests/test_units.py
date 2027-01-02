@@ -3148,6 +3148,73 @@ class RegisteredNameTest(unittest.TestCase):
         self.assertEqual(missing, [], "登録が実在しない関数を名指ししている")
 
 
+class UnspelledSymbolTest(unittest.TestCase):
+    """綴りへ戻せない名前が、想定した 3 種類に収まっていること。
+
+    例に出る関数名 5042 件のうち 3268 件は綴りへ戻せない。その大半は libc++ の
+    内部だが、利用者から見える名前も 98 件ある。数えてみると 3 種類しかない。
+
+      thunk（2 件）                     見出しの直後に行き先を書いている
+      std の内部に作られたラムダ（82 件） 利用者が契約を書く対象ではない
+      利用者のラムダ（14 件）            手がかりでマングル名をそのまま出す
+
+    この 3 つに当たらない名前が出たら、利用者が契約を書きたいのに指し方が
+    分からない、という形かもしれない。制約つきテンプレートがまさにそれで、
+    `Tk` と `Q` を読めるようにするまで契約が当たらなかった。
+
+    ここで見るのは分け方そのもので、例を走らせはしない（ClangIR が要る計測は
+    `tools/` に置いてある）。分け方が全部を拾えるかは、実際に出た 98 件の
+    特徴を代表する名前で確かめる。
+    """
+
+    KINDS = (
+        ("thunk", r"^_ZT[hv]"),
+        ("std の内部に作られたラムダ", r"^_ZZ+(?:NSt|St)"),
+        ("利用者のラムダ", r"(?:\$_\d+|Ul.*?E_)\d*cl"),
+    )
+
+    def _classify(self, symbol: str) -> str | None:
+        import re
+
+        for name, pattern in self.KINDS:
+            if re.search(pattern, symbol):
+                return name
+        return None
+
+    def test_every_unspelled_kind_is_accounted_for(self) -> None:
+        for symbol, want in (
+            # 非仮想基底への thunk
+            ("_ZThn8_NK6Record5bytesEv", "thunk"),
+            # 仮想基底への thunk
+            ("_ZTv0_n24_NK6Scaled4readEv", "thunk"),
+            # libc++ の中で作られたラムダ
+            ("_ZZNSt3__112__async_funcIZ13wait_then_getvE3$_0JEEclEv",
+             "std の内部に作られたラムダ"),
+            ("_ZZSt29__make_exception_ptr_explicitIiEvT_E3$_0clEv",
+             "std の内部に作られたラムダ"),
+            # 利用者が書いたラムダ
+            ("_ZZ11no_contractiENK3$_0clEi", "利用者のラムダ"),
+            ("_ZZ14writes_throughPiENK3$_0clES_", "利用者のラムダ"),
+        ):
+            with self.subTest(symbol=symbol):
+                self.assertEqual(self._classify(symbol), want)
+
+    def test_an_ordinary_name_is_not_one_of_them(self) -> None:
+        """綴りへ戻せる名前が、この 3 種類に紛れないこと。
+
+        紛れると「扱いが決まっている」と誤って数え、指し方の分からない名前を
+        見落とす。
+        """
+        for symbol in (
+            "_Z3addIiET_S0_S0_",
+            "_ZNK5Shape4areaEv",
+            "_Z5twiceITk5SmalliET_S0_",
+        ):
+            with self.subTest(symbol=symbol):
+                self.assertIsNone(self._classify(symbol))
+                self.assertNotEqual(parse.demangle(symbol), symbol)
+
+
 class ConstrainedMangleTest(unittest.TestCase):
     """制約つきテンプレートのマングル名を綴りへ戻せること。
 
