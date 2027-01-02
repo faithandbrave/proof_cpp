@@ -1168,65 +1168,40 @@ class Verifier:
         return raw if z3.is_bv(raw) else None
 
     def _body_breaks_concept(self, symbol: str) -> str | None:
-        """本体が見えるとき、コンセプトの要件を満たしていないと分かるか。
+        """本体が見えるなら、コンセプトの公理を仮定しない。
 
-        公理は仮定として置くが、本体が同じ翻訳単位にあるなら、満たしていない
-        ことが分かる場合がある。分かったら仮定を外す。外さないと偽の証明に
-        なる（状態を持つ比較子で実際になった）。
+        公理は渡す側の責任としての仮定である。本体が同じ翻訳単位にあるなら、
+        仮定ではなく確かめられるはずで、確かめずに仮定すると偽の証明になる。
 
-        ここで見るのは 2 つある。
+        最初は本体の形で見分けようとしたが、その道は行き止まりだった。3 つとも
+        偽の証明を作っている。
 
-          記憶域への書き込み  呼ぶたびに答えが変わりうる（`Evil`）
-          定数を返す本体      法則を破りうる（`return true;` は非反射性を破る）
+          状態を持つ          `++calls` で呼ぶたびに答えが変わる
+          定数を返す          `return true;` は非反射性を破る
+          引数を読んで比べる  `return a <= b;` も非反射性を破る
 
-        返すのは、満たしていないと分かる場合にその理由。分からなければ None。
-        見えない本体については何も言えないので None を返す（仮定のまま）。
+        3 つ目で分かったのは、法則を破る形は構文では尽くせないということである。
+        `<=` と `<` の違いは意味の側にあり、本体の形からは読み取れない。
 
-        なお、満たしていることを確かめてはいない。本体から法則そのものを
-        証明するのは別の作りで、README の「これから」に書いた段階 3 にあたる。
+        そこで、本体が見えるときは仮定を使わない。使わないぶん証明できる範囲は
+        狭くなるが、嘘はつかない。本体から法則そのものを証明するのが正しい形で、
+        README の「これから」に書いた段階 3 にあたる。
+
+        返すのは、仮定を使わない理由。本体が見えないなら None（仮定のまま）。
+
+        Telling a violating comparator from a sound one by the shape of its body
+        is a dead end -- three false proofs came out of trying. What separates
+        `<=` from `<` is meaning, not syntax. So when the body is in view the
+        axioms are not assumed at all.
         """
         callee = self.module.funcs.get(symbol)
         if callee is None or not callee.body:
             return None
-        # 引数を局所変数へ写す `cir.store` は、純粋な比較子にも出る
-        # （`std::equal_to::operator()` がそうだった）。外へ出る書き込みだけを
-        # 見たいので、この関数が自分で確保した記憶域への書き込みは除く。
-        local: set[str] = set()
-        for op in callee.body:
-            head = op.header
-            m = re.match(r"\s*(%[\w.]+)\s*=\s*cir\.alloca\b", head)
-            if m is not None:
-                local.add(m.group(1))
-                continue
-            m = re.search(r"cir\.store[^,]*,\s*(%[\w.]+)", head)
-            if m is not None and m.group(1) not in local:
-                return "本体が、自分で確保したのではない記憶域へ書き込んでいる"
-            if "cir.get_global" in head:
-                return "本体が大域変数に触れている"
-        # 引数の値を読まずに定数を返す本体。`return true;` は非反射性を破るが、
-        # 記憶域は書き換えないので、書き込みの検査では捕まらない。
-        #
-        # 引数は、まず局所へ写されてから読まれる（`cir.store %arg1, %2` のあと
-        # `cir.load %2`）。`this` と戻り値も同じ形で読まれるので、引数を写した
-        # 先だけを追う。これを分けないと、`std::equal_to` まで止まる。
-        holds_arg: set[str] = set()
-        for op in callee.body:
-            m = re.search(r"cir\.store\s+(%arg\d+)\s*,\s*(%[\w.]+)", op.header)
-            # `this` は第 1 引数に来る。比較の対象ではないので外す。
-            if m is not None and m.group(1) != "%arg0":
-                holds_arg.add(m.group(2))
-        reads_arg = any(
-            re.search(r"cir\.load[^%]*(%[\w.]+)", op.header)
-            and re.search(r"cir\.load[^%]*(%[\w.]+)", op.header).group(1) in holds_arg
-            for op in callee.body
+        return (
+            "本体がこの翻訳単位にあるので、公理を仮定に使わなかった"
+            "（仮定ではなく確かめるべきもので、本体から法則を証明する仕組みは"
+            "まだ無い）"
         )
-        returns_const = any(
-            re.search(r"cir\.const\s+#(true|false)\b", op.header)
-            for op in callee.body
-        )
-        if returns_const and not reads_arg:
-            return "本体が引数を読まずに定数を返している"
-        return None
 
     def _constrained_callable(self, symbol: str) -> str | None:
         """いま検証している関数が、この呼び出し先をコンセプトで縛っているか。
@@ -7625,11 +7600,7 @@ class Verifier:
                 if impure is not None and bound:
                     # コンセプトは純粋であることを課すが、本体がそれを満たして
                     # いない。仮定を使うと偽の証明になるので、使わない。
-                    self.gaps.append(
-                        f"`{demangle(symbol)}` はコンセプトで縛られているが、"
-                        f"{impure}。コンセプトが課す要件（引数を書き換えない）を"
-                        "満たしていないので、公理を仮定に使わなかった"
-                    )
+                    self.gaps.append(f"`{demangle(symbol)}` は{impure}")
             else:
                 self.assumed_calls.append(
                     f"{demangle(symbol)}（コンセプトが課す通り、引数を書き換えないものとして扱う）"
