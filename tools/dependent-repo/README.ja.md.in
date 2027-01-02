@@ -33,6 +33,16 @@ int sum_of_two(int a, int b)
 | `proof::not_null<T>` | ポインタが null でない | 参照を外すところでの null 検査 |
 | `proof::nonzero<T>` | 値が 0 でない | 除数についての条件 |
 
+CMake から使うなら、インタフェースライブラリを用意してある。
+
+```cmake
+add_subdirectory(proof_cpp_dependent)
+target_link_libraries(app PRIVATE proof_cpp_dependent)
+```
+
+`include/proof/dependent.hpp` を写して include するだけでもよい。ビルドするものは無い。
+このリポジトリをビルドして `ctest` を走らせると、素のコンパイラでヘッダが通ることを確かめる。
+
 ヘッダは C++17 だけで書いてあり、ほかに何も要らない。これ単体でも「不変条件を自分で持つ型」のふつうの利点がある。不変条件を確かめるのは、オブジェクトを作るところ 1 か所で済む。
 
 ## 証明する

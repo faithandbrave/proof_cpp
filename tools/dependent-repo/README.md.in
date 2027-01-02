@@ -37,6 +37,16 @@ int sum_of_two(int a, int b)
 | `proof::not_null<T>` | the pointer is not null | the null check at a dereference |
 | `proof::nonzero<T>` | the value is not zero | the condition on a divisor |
 
+Used from CMake, the repository offers an interface library:
+
+```cmake
+add_subdirectory(proof_cpp_dependent)
+target_link_libraries(app PRIVATE proof_cpp_dependent)
+```
+
+Or copy `include/proof/dependent.hpp` and include it; there is nothing to build.
+`ctest` in a build of this repository runs the header against a plain compiler.
+
 The header is plain C++17 and needs nothing else. On its own it gives the usual
 benefit of a type that holds its own invariant: the invariant is established
 once, where the object is built.
