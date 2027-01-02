@@ -2440,6 +2440,89 @@ class SolverTheoryTest(unittest.TestCase):
         )
 
 
+class OptionEffectTest(unittest.TestCase):
+    """挙動を変える選択肢が、実際に効くこと。
+
+    選択肢が増えても、どこかで使っていなければ効かなくなっても気づけない。
+    例や道具で使っていないものを数えて、1 つずつ当たって確かめた。
+    An option exercised nowhere can stop working unnoticed.
+    """
+
+    ROOT = Path(__file__).resolve().parent.parent
+
+    def _clang(self):
+        env_file = self.ROOT / ".env.local"
+        if not env_file.exists():
+            return None
+        for line in env_file.read_text().splitlines():
+            if line.startswith("PROOF_CPP_CLANG="):
+                path = Path(line.split("=", 1)[1].strip())
+                return str(path) if path.exists() else None
+        return None
+
+    def _run(self, *args: str):
+        import subprocess
+
+        return subprocess.run(
+            [str(self.ROOT / "verify"), *args],
+            capture_output=True,
+            text=True,
+            cwd=self.ROOT,
+        )
+
+    def test_unroll_changes_how_far_a_loop_is_read(self):
+        """`--unroll` を増やすと、届かなかったループが届くこと。"""
+        if self._clang() is None:
+            self.skipTest("ClangIR 入りの clang++ が無い")
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "loop.cpp"
+            source.write_text(
+                "int count_up(int n)\n"
+                "{\n"
+                "    int s = 0;\n"
+                "    for (int i = 0; i < n; ++i) { s += 1; }\n"
+                "    return s;\n"
+                "}\n"
+            )
+            spec = Path(tmp) / "loop.proof"
+            spec.write_text(
+                "fn count_up (n : int) -> int {\n"
+                "    requires { 0 ≤ n × n ≤ 3 }\n"
+                "    throws { false }\n"
+                "}\n"
+            )
+            shallow = self._run(
+                str(source), "-s", str(spec), "--std", "c++17", "--unroll", "2"
+            )
+            deep = self._run(
+                str(source), "-s", str(spec), "--std", "c++17", "--unroll", "8"
+            )
+        self.assertNotEqual(
+            shallow.returncode,
+            deep.returncode,
+            "`--unroll` を変えても判定が変わらない",
+        )
+
+    def test_list_axioms_prints_the_table(self):
+        """`--list-axioms` が公理を並べること。"""
+        if self._clang() is None:
+            self.skipTest("ClangIR 入りの clang++ が無い")
+        out = self._run("--list-axioms").stdout
+        from cirproof.axioms import LANGUAGE_AXIOMS
+
+        for axiom in LANGUAGE_AXIOMS:
+            self.assertIn(axiom.ident, out, f"{axiom.ident} が出ていない")
+
+    def test_list_kinds_prints_every_kind(self):
+        """`--list-kinds` が種別を並べること。"""
+        if self._clang() is None:
+            self.skipTest("ClangIR 入りの clang++ が無い")
+        out = self._run("--list-kinds").stdout
+        self.assertGreaterEqual(len(re.findall(r"^  [a-z]", out, re.M)), 40)
+
+
 class ClauseReasonTest(unittest.TestCase):
     """事前条件を課している項目に、課せる理由が書いてあること。
 
