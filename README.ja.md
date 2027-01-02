@@ -106,6 +106,7 @@ fn midpoint_safe (lo : int) (hi : int) -> int {
 ### ビルドに組み込む
 
 CMake でビルドの一部として走らせる例が [`examples/cmake-project/`](examples/cmake-project/) にある。
+`cmake -S examples/cmake-project -B build -DPROOF_CPP_ROOT=<このリポジトリ>` で構成すると、ビルドのたびに検証が走る。
 [`cmake/ProofCpp.cmake`](examples/cmake-project/cmake/ProofCpp.cmake) を自分のプロジェクトへ持っていき、検証したいターゲットに結びつける。
 
 ```cmake

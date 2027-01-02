@@ -97,7 +97,7 @@ The naive one overflows at `lo + hi` and is refuted; `lo + (hi - lo) / 2` is pro
 
 ### Wiring it into a build
 
-[`examples/cmake-project/`](examples/cmake-project/) runs the proofs as part of a CMake build. Copy [`cmake/ProofCpp.cmake`](examples/cmake-project/cmake/ProofCpp.cmake) into a project and attach it to the targets to be verified.
+[`examples/cmake-project/`](examples/cmake-project/) runs the proofs as part of a CMake build. Configure it with `cmake -S examples/cmake-project -B build -DPROOF_CPP_ROOT=<this repository>` and the proofs run on every build. Copy [`cmake/ProofCpp.cmake`](examples/cmake-project/cmake/ProofCpp.cmake) into a project and attach it to the targets to be verified.
 
 ```cmake
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
