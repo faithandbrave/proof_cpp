@@ -2157,6 +2157,15 @@ def verify_function(
         )
     if result.assumed_calls:
         print("  契約を使って置き換えた呼び出し: " + "、".join(result.assumed_calls))
+    for callee, concept, where in result.concept_axioms:
+        # 証明ではなく仮定である。渡す側が要件を満たさないものを渡せば成り立た
+        # ないので、何を置いたかを読めるようにしておく。
+        need = axioms_mod.requirements_for(concept)
+        what = need.statement if need is not None else concept
+        print(
+            f"  [仮定] `{callee}` は `{concept}` で縛られている。"
+            f"規格が課す要件を公理として置いた（{where}）: {what}"
+        )
     if result.virtual_calls:
         print(
             "  仮想呼び出し（静的な型に書かれた契約だけで要約。派生の実装が"

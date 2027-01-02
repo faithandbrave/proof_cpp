@@ -13,11 +13,12 @@ bool never_less_than_self(int a, C comp)
     return comp(a, a);
 }
 
-// 証明できない: 非対称性から偽になるはずだが、短絡評価で分かれた経路に公理が
-// 届いていない。公理は経路によらず成り立つので、これは検証器の側の不足である。
-// Not proved: asymmetry should rule this out, but the axioms do not reach the
-// path that short-circuit evaluation splits off. A gap in the verifier: the
-// axioms hold on every path.
+// 証明できる: 非対称性から、両方向が同時に成り立つことはない。2 回目の呼び出しが
+// 同じ値についての比較であることも要る。コンセプトは述語が引数を書き換えないことを
+// 課すので、呼び出しをまたいで値を忘れない。
+// Proved: asymmetry rules out both directions at once. The second call has to
+// compare the same values, and it does: a concept requires a predicate not to
+// modify its arguments, so nothing is forgotten across the call.
 template <std::strict_weak_order<int, int> C>
 bool never_both_ways(int a, int b, C comp)
 {

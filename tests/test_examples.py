@@ -460,8 +460,11 @@ CASES = [
         "90-ordering/comparator.cpp",
         "c++20",
         {"only": ["never_both_ways<std::less<int>>"]},
-        1,
-        ["事後条件"],
+        0,
+        ["すべて成立した",
+         # 仮定であることと、規格のどこに書いてあるかが出ること。
+         "[仮定]", "[concept.strictweakorder]/2", "狭義弱順序である",
+         "引数を書き換えないものとして扱う"],
     ),
     (
         "89-concept/constrained.cpp",

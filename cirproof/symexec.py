@@ -2639,6 +2639,7 @@ class Verifier:
             warnings=list(self.warnings),
             hints=list(self.hints),
             assumed_calls=sorted(set(self.assumed_calls)),
+            concept_axioms=sorted(set(self.concept_axioms)),
             virtual_calls=sorted(set(self.virtual_calls)),
             stdlib_used=sorted(set(self.stdlib_used)),
             loop_count=self.loop_count,
@@ -7540,7 +7541,17 @@ class Verifier:
             # 触れる記憶域はすべて未知に戻す。グローバル変数と、渡したポインタの
             # 指す先がそれにあたる。戻り値も未知のままにしておけば健全だが、
             # 呼び出し先で未定義動作が起きないことは何も言えない。
-            self.forget_reachable(state, args)
+            #
+            # ただし、コンセプトで縛った述語・関係は引数を書き換えない。規格が
+            # そう課している（[concept.predicate]、[concept.relation]）。ここで
+            # 忘れると、`comp(a, b) && comp(b, a)` の 2 回目が別の値についての
+            # 比較になり、非対称性の公理が繋がらない。実際それで証明できなかった。
+            if self._constrained_callable(symbol) is None:
+                self.forget_reachable(state, args)
+            else:
+                self.assumed_calls.append(
+                    f"{demangle(symbol)}（コンセプトが課す通り、引数を書き換えないものとして扱う）"
+                )
             # 印づけは忘却のあとに行う。先に立てると、ここで消えてしまう。
             self._mark_moved(state, callee, args)
             self.unchecked_calls.append((symbol, callee is None or not callee.body))
@@ -9735,6 +9746,9 @@ class FunctionResult:
     # なる（構築の値が分からないことは、通る関数には関係しない）。
     hints: list[str] = field(default_factory=list)
     assumed_calls: list[str] = field(default_factory=list)
+    #: コンセプトから導いて仮定した公理。(呼び出し先, コンセプト, 規格の位置)。
+    #: 証明ではなく仮定なので、何を置いたかを報告に出す。
+    concept_axioms: list[tuple[str, str, str]] = field(default_factory=list)
     # 仮想呼び出しとして扱った行き先。静的な型の契約だけで要約している。
     virtual_calls: list[str] = field(default_factory=list)
     unchecked_calls: list[tuple[str, bool]] = field(default_factory=list)
