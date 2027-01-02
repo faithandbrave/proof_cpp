@@ -42,6 +42,9 @@ if [ "$1" = "--roundtrip" ]; then
     echo "== 登録が確かめている判定の強さ =="
     "$python" tools/expectation_strength.py
 
+    echo "== 例で一度も立たない種別 =="
+    "$python" tools/dead_kinds.py
+
     echo "== 通る例と落ちる例の両方があるか =="
     "$python" tools/both_sides.py
 

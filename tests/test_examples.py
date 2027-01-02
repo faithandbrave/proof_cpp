@@ -476,6 +476,15 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # C++26 では不定値の読み出しがエラー性動作になる。種別が版で変わるので、
+    # その版でも走らせないと `erroneous-read` が一度も立たない。
+    (
+        "12-undefined/patterns.cpp",
+        "c++26",
+        {"only": ["uninitialized"], "check_all": True},
+        1,
+        ["エラー性動作: 不定値の読み出し"],
+    ),
     # `bitset::set(pos)` の範囲外は未定義動作ではなく例外。
     (
         "77-bitset/index.cpp",
