@@ -50,6 +50,9 @@ if [ "$1" = "--roundtrip" ]; then
 
     echo "== 登録が確かめていない関数 =="
     "$python" tools/unchecked_functions.py
+
+    echo "== 綴りへ戻せない名前 =="
+    "$python" tools/unspelled_names.py
 fi
 
 echo

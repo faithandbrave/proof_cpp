@@ -3154,9 +3154,10 @@ class UnspelledSymbolTest(unittest.TestCase):
     例に出る関数名 5042 件のうち 3268 件は綴りへ戻せない。その大半は libc++ の
     内部だが、利用者から見える名前も 98 件ある。数えてみると 3 種類しかない。
 
-      thunk（2 件）                     見出しの直後に行き先を書いている
-      std の内部に作られたラムダ（82 件） 利用者が契約を書く対象ではない
-      利用者のラムダ（14 件）            手がかりでマングル名をそのまま出す
+      thunk                      見出しの直後に行き先を書いている
+      std の内部に作られたラムダ  利用者が契約を書く対象ではない
+      std のメンバ関数            照合表がマングル名の断片で引くので効く
+      利用者のラムダ              手がかりでマングル名をそのまま出す
 
     この 3 つに当たらない名前が出たら、利用者が契約を書きたいのに指し方が
     分からない、という形かもしれない。制約つきテンプレートがまさにそれで、
@@ -3167,9 +3168,12 @@ class UnspelledSymbolTest(unittest.TestCase):
     特徴を代表する名前で確かめる。
     """
 
+    #: `tools/unspelled_names.py` と同じ分け方。並び順が効く（std の内部の
+    #: ラムダは、std のメンバ関数より先に当てる）。
     KINDS = (
         ("thunk", r"^_ZT[hv]"),
         ("std の内部に作られたラムダ", r"^_ZZ+(?:NSt|St)"),
+        ("std のメンバ関数", r"^_ZN?K?S[tio]"),
         ("利用者のラムダ", r"(?:\$_\d+|Ul.*?E_)\d*cl"),
     )
 
@@ -3192,6 +3196,9 @@ class UnspelledSymbolTest(unittest.TestCase):
              "std の内部に作られたラムダ"),
             ("_ZZSt29__make_exception_ptr_explicitIiEvT_E3$_0clEv",
              "std の内部に作られたラムダ"),
+            # std のメンバ関数そのもの。ABI タグや深い入れ子で綴りへ戻せない
+            ("_ZNKSt3__110__list_impIiNS_9allocatorIiEEE5emptyB11n240000qe23Ev",
+             "std のメンバ関数"),
             # 利用者が書いたラムダ
             ("_ZZ11no_contractiENK3$_0clEi", "利用者のラムダ"),
             ("_ZZ14writes_throughPiENK3$_0clES_", "利用者のラムダ"),
