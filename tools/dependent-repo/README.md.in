@@ -15,9 +15,15 @@ int clamp_to_percent(int raw)
 {
     if (raw < 0) { raw = 0; }
     if (raw > 100) { raw = 100; }
-    proof::ranged<int, 0, 100> p(raw);   // the range is now the type's business
-    p.add(10);                           // no overflow is possible here
-    return p.get();
+    proof::ranged<int, 0, 100> percent(raw);  // the range is the type's business
+    return percent.get();
+}
+
+int sum_of_two(int a, int b)
+{
+    proof::ranged<int, 0, 100> x(a);
+    proof::ranged<int, 0, 100> y(b);
+    return x.get() + y.get();   // 100 + 100 fits in an int: no overflow
 }
 ```
 

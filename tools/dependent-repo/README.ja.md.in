@@ -11,9 +11,15 @@ int clamp_to_percent(int raw)
 {
     if (raw < 0) { raw = 0; }
     if (raw > 100) { raw = 100; }
-    proof::ranged<int, 0, 100> p(raw);   // 範囲はここから型の持ち物になる
-    p.add(10);                           // ここで桁あふれは起こりえない
-    return p.get();
+    proof::ranged<int, 0, 100> percent(raw);  // 範囲はここから型の持ち物になる
+    return percent.get();
+}
+
+int sum_of_two(int a, int b)
+{
+    proof::ranged<int, 0, 100> x(a);
+    proof::ranged<int, 0, 100> y(b);
+    return x.get() + y.get();   // 100 + 100 は int に収まるので桁あふれしない
 }
 ```
 
