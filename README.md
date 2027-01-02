@@ -208,7 +208,7 @@ The manifest also records which version of the tool wrote it and how many langua
 
 The answer recorded in the manifest is not covered by a hash, so it is checked another way. A `status` and the `expect` of the same entry that cannot both hold mean one of them was rewritten -- turning a `refuted` into a `proved` is enough to make the report read "all re-solved". Entries can also be removed altogether, so a query that is present while nothing in the manifest points at it is reported too. An entry can also be pointed at another query -- an easy one in place of a hard obligation -- which is caught by matching the function and mangled name written in the query's own header against the entry. What was assumed is matched the same way: the query itself still carries its assumptions, so the proof stays sound, but dropping them from the manifest would misstate what it rests on. Refuted conditions are written out too, recorded as expecting `sat` -- a counterexample exists -- so that a counterexample quietly disappearing is also reported as a disagreement.
 
-Writing out and re-solving all 142 translation units of the examples across the 86 categories re-solved every one of the 51 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run, and the whole sweep is run with [`tools/roundtrip.py`](tools/roundtrip.py), which takes each example's standard version and extra arguments from the regression table so that nothing is missed.
+Writing out and re-solving all 143 translation units of the examples across the 87 categories re-solved every one of the 51 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run, and the whole sweep is run with [`tools/roundtrip.py`](tools/roundtrip.py), which takes each example's standard version and extra arguments from the regression table so that nothing is missed.
 
 Passing `--emit-proof` together with `--emit-llvm` marks the functions in the LLVM IR that was written out. The LLVM IR written out carries the source's absolute path at its head (`ModuleID` and `source_filename`): that is what clang does under `-fclangir`, which without it leaves a relative path. Shipping the IR means rewriting that yourself. The record of what was relaxed does not carry a baseline's path.
 
@@ -1893,6 +1893,12 @@ The examples are split into one directory per category. Their comments are writt
 | Example | What it covers | What happens |
 |---|---|---|
 | [`jump.cpp`](examples/43-goto/jump.cpp) | `goto` and labels | A loop written with a backward `goto` is proved from the invariant and the measure put on its label. The cleanup idiom is shown free of leaks and double releases with no contract at all; the version that mistakes its target and the one that jumps over an assignment are each refuted |
+
+### 88-lambda
+
+| Example | What it is | What it shows |
+|---|---|---|
+| [`capture.cpp`](examples/88-lambda/capture.cpp) | The return value of a lambda | From a lambda's body only the effect is read -- where it wrote -- never what the return value becomes, with or without a capture. Nor can a contract be written for one: a specification names a function, and the closure type's name is the compiler's to choose. Move the work into a named function. A write made through a lambda is still tracked, and `modifies` covers it |
 
 ### 87-correct
 

@@ -450,6 +450,28 @@ CASES = [
     ),
     # 正しい使い方が咎められないこと。反例が出たら負けである。
     (
+        "88-lambda/capture.cpp",
+        "c++17",
+        {"only": ["add_one", "uses_named", "ignores_result",
+                  "writes_through"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "88-lambda/capture.cpp",
+        "c++17",
+        {"only": ["uses_result"]},
+        1,
+        ["ラムダの戻り値は任意の値として扱う"],
+    ),
+    (
+        "88-lambda/capture.cpp",
+        "c++17",
+        {"only": ["uses_capture"]},
+        1,
+        ["ラムダには契約も書けない"],
+    ),
+    (
         "87-correct/uses.cpp",
         "c++17",
         {

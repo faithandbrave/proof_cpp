@@ -257,6 +257,9 @@ _THROW_TYPE_RE = re.compile(r"cir\.throw\s+\S+\s*:[^,]+,\s*@([\w.]+)")
 # base at offset zero, and its third entry is that base. Private, virtual and
 # multiple inheritance use `__vmi_class_type_info`, whose bases are not followed.
 _SI_CLASS_RE = re.compile(r"__cxxabiv120__si_class_type_infoE")
+# ラムダの関数呼び出し演算子。Itanium ABI では、閉包型が `$_0`（Clang）か
+# `Ul...E_`（GCC 流）として現れ、`cl` が `operator()` を表す。
+_LAMBDA_CALL_RE = re.compile(r"(?:\$_\d+|Ul.*?E_)\d*cl")
 _TYPEINFO_REF_RE = re.compile(r"global_view<@(_ZTI[\w.]+)>")
 
 def _split_record_members(body: str) -> list[str]:
@@ -8055,6 +8058,18 @@ class Verifier:
                 f"`{callee_spec.name}` からは効果（どこを書き換えたか）だけを"
                 "読み取っている。書いた値は分からないので、既定のメンバ初期化子の"
                 "値は使えない（構築に契約を書けば使える）"
+            )
+
+        # ラムダの本体。効果は読めるが、戻り値が何になるかは読まない。契約を
+        # 書いて補うこともできない（仕様ファイルは名前で関数を指すが、閉包型の
+        # 名前は処理系が付けるもので、書き手が綴れない）。黙って任意の値に
+        # すると、反例にマングル名だけが出て、理由が分からない。
+        if result is not None and _LAMBDA_CALL_RE.search(symbol):
+            self.hints.append(
+                "ラムダの戻り値は任意の値として扱う。本体からは効果（どこを"
+                "書き換えたか）だけを読み、戻り値が何になるかは読まない。"
+                "ラムダには契約も書けない（閉包型の名前を綴れないため）。"
+                "証明したい処理は、名前の付いた関数に出すこと"
             )
 
         # 取れたかどうかが戻り値で決まる操作（try_lock）。取れた道と取れなかった

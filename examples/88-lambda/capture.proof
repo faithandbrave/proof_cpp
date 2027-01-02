@@ -1,0 +1,35 @@
+fn add_one (a : int) -> int {
+    requires { 0 ≤ a × a ≤ 100 }
+    ensures  { result ≡ a + 1 }
+    throws { false }
+}
+
+fn uses_named (y : int) -> int {
+    requires { 0 ≤ y × y ≤ 100 }
+    ensures  { result ≡ y + 1 }
+    throws { false }
+}
+
+fn ignores_result (y : int) -> int {
+    requires { 0 ≤ y × y ≤ 100 }
+    ensures  { result ≡ y }
+    throws { false }
+}
+
+fn uses_result (y : int) -> int {
+    requires { 0 ≤ y × y ≤ 100 }
+    ensures  { result ≡ y + 1 }
+    throws { false }
+}
+
+fn uses_capture (x : int) -> int {
+    requires { 0 ≤ x × x ≤ 100 }
+    ensures  { result ≡ x + 1 }
+    throws { false }
+}
+
+fn writes_through (p : int*) -> void {
+    requires { p ≢ nullptr }
+    modifies { p }
+    throws { false }
+}
