@@ -2450,6 +2450,26 @@ class SolverTheoryTest(unittest.TestCase):
         )
 
 
+class SetupMessageTest(unittest.TestCase):
+    """道具立てが揃っていない人に、次に何をすればよいかを言うこと。
+
+    ClangIR を有効にしてビルドした clang++ が無いと、何も動かない。そのことは
+    言っていたが、どう渡すかを書いていなかった。読んだ人が次の一歩を踏めない
+    文面は、説明したことにならない。
+    Saying what is missing without saying how to supply it leaves the reader
+    with no next step.
+    """
+
+    ROOT = Path(__file__).resolve().parent.parent
+
+    def test_the_message_says_how_to_supply_clang(self):
+        """ClangIR が無いときの文面に、渡し方が書いてあること。"""
+        source = (self.ROOT / "cirproof" / "driver.py").read_text()
+        head = source[source.index("ClangIR を無効にしてビルドされている") :][:600]
+        for wanted in ("--clang", ".env.local", "PROOF_CPP_CLANG"):
+            self.assertIn(wanted, head, f"{wanted} の案内が無い")
+
+
 class JsonAssumptionTest(unittest.TestCase):
     """置いた前提が、CI の読む JSON にも出ること。
 

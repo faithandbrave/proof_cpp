@@ -268,7 +268,11 @@ def run_clang(cmd: list[str]) -> subprocess.CompletedProcess:
         raise SystemExit(
             f"この clang は ClangIR を無効にしてビルドされている: {cmd[0]}\n"
             "ClangIR は既定で無効なため、-DCLANG_ENABLE_CIR=ON を付けてビルドした "
-            "clang++ が要る。"
+            "clang++ が要る。\n"
+            "その clang++ は `--clang` で渡すか、リポジトリの `.env.local` に "
+            "`PROOF_CPP_CLANG=<その道筋>` と書く。\n"
+            "The clang++ built with it is passed with `--clang`, or written in "
+            "`.env.local` as `PROOF_CPP_CLANG=<path>`."
         )
     return proc
 
