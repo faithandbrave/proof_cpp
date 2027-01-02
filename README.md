@@ -153,7 +153,8 @@ Four more make a real project easier to approach.
 # when a callee's contract lives in another translation unit, list its .proof
 ./verify src/main.cpp -s src/clamp.proof -s src/buffer.proof
 
-# machine-readable output for a CI: which condition failed, where, and with what
+# machine-readable output for a CI: which condition failed, where, and with what;
+# also what was relaxed, what was assumed, the target, and what was not verified
 ./verify src/foo.cpp --json proof.json --fail-on refuted
 
 # starting on an existing codebase: record what is unproved, then fail only on what is new

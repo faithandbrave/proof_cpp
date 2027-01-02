@@ -2489,6 +2489,16 @@ class JsonAssumptionTest(unittest.TestCase):
                 self.skipTest("JSON を書き出せなかった")
             return json.loads(out.read_text())
 
+    def test_the_target_reaches_the_json(self):
+        """前提とする環境が JSON に出ること。
+
+        証明は整数の幅やポインタの大きさに依存する。違う環境で走らせた結果を
+        同じものとして扱わないよう、CI が読む側にも残す。
+        """
+        data = self._json_for("examples/03-array/at.cpp")
+        self.assertIn("target", data, "前提とする環境が JSON に無い")
+        self.assertTrue(data["target"], "前提とする環境が空")
+
     def test_a_contract_assume_reaches_the_json(self):
         """契約の `assume` が JSON に出ること。"""
         data = self._json_for("examples/70-clause/ownership.cpp")

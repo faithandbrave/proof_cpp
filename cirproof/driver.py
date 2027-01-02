@@ -1284,6 +1284,7 @@ def verify_file(
                 {
                     "source": str(source),
                     "std": std,
+                    "target": env.target.triple or "unknown",
                     # 検査を緩めたなら、その内容。CI が読むのはこの出力なので、
                     # 残さないと「失敗なし」としか見えない。
                     "relaxed": _relaxed_note(ignore_kinds, baseline, fail_on),

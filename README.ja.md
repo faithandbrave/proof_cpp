@@ -169,7 +169,8 @@ target_link_libraries(geometry PUBLIC proof_cpp::contract)
 # 呼び出し先の契約がほかの翻訳単位にあるときは、その .proof を並べて渡す
 ./verify src/main.cpp -s src/clamp.proof -s src/buffer.proof
 
-# CI から読むための JSON。どの関数のどの条件が落ちたかが、位置つきで入る
+# CI から読むための JSON。どの関数のどの条件が落ちたかが、位置つきで入る。
+# 緩めた内容・置いた前提・前提とする環境・見ていない関数も入る
 ./verify src/foo.cpp --json proof.json --fail-on refuted
 
 # 既存のコードに当てはじめるとき。いまの未証明を控え、新しく増えたぶんだけ失敗にする
