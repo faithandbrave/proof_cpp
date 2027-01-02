@@ -80,3 +80,23 @@ fn copy_whole_record (src : const Record*) -> int {
     requires { src ≢ nullptr }
     throws   { false }
 }
+
+-- `bytes_of` で縛っても、大きさは決まらない。確かめられないまま残る。
+-- Bounding with `bytes_of` does not establish the size; it stays unchecked.
+fn copy_bounded_by_bytes_of (into : char*, from : const char*, n : unsigned long) -> void {
+    requires { into ≢ nullptr × from ≢ nullptr }
+    requires { n ≤ bytes_of into × n ≤ bytes_of from }
+    requires { separated (bytes into n) (bytes from n) }
+    modifies { into }
+    throws   { false }
+}
+
+-- `size` で縛れば決まる。通る。
+-- Bounding with `size` establishes it: it goes through.
+fn copy_bounded_by_size (into : char*, from : const char*, n : unsigned long) -> void {
+    requires { into ≢ nullptr × from ≢ nullptr }
+    requires { n ≤ size into × n ≤ size from }
+    requires { separated (bytes into n) (bytes from n) }
+    modifies { into }
+    throws   { false }
+}

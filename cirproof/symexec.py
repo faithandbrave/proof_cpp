@@ -2000,7 +2000,8 @@ class Verifier:
                 note = (
                     f"`{cell.name}` は大きさが分からないので、添字が収まって"
                     "いるかどうかを確かめていない"
-                    "（契約に `size p` を書くと確かめられる）"
+                    "（契約に `size p` を書くと確かめられる。`bytes_of p` は大きさを"
+                "読むだけで、決めない）"
                 )
                 if note not in self.gaps:
                     self.gaps.append(note)
@@ -3960,7 +3961,8 @@ class Verifier:
                 self.gaps.append(
                     f"{name} の{role}の大きさが分からないため、"
                     f"長さが収まるかどうかを確かめていない"
-                    "（契約に `size p` を書くと確かめられる）"
+                    "（契約に `size p` を書くと確かめられる。`bytes_of p` は大きさを"
+                "読むだけで、決めない）"
                 )
                 continue
             self.require(

@@ -1649,7 +1649,7 @@ AnTT には `≥` と `>` がなく、`b ≤ a` と書くのが流儀である�
 | `index v` | `std::variant` のいま活性な選択肢の番号 |
 | `elem v j` | 列の `j` 番目の要素の値（連想コンテナでは、鍵 `j` に対応づいた値）（`vector` / `array` / `span` / `string` / `string_view`。`operator[]` / `at` / `front` / `back` で結ぶ。文字列では `pos == size()` のときだけ終端の NUL を指す（[string.access]/2）。`front` は 0 番目、`back` は `size - 1` 番目なので、長さが 1 のときだけ同じ添字になる） |
 | `nul s` | C の文字列の終端の位置（`strlen` が返すもの） |
-| `bytes_of p` | その領域のバイト数（`memcpy` の長さと突き合わせる） |
+| `bytes_of p` | その領域のバイト数（`memcpy` の長さと突き合わせる）。大きさを読むだけなので、これを事前条件に書いても領域の大きさは決まらない。決めるのは `size p` のほう |
 
 ```
 fn lookup (m : const map&, k : int) -> int {

@@ -99,3 +99,18 @@ int copy_whole_record(const Record* src)
     std::memcpy(&dst, src, sizeof(Record));
     return dst.value;
 }
+
+// `bytes_of p` は領域のバイト数を読むだけで、事前条件に書いても領域の大きさは
+// 決まらない。決めるのは `size p` のほうである。バイト数の話だからと
+// `bytes_of` を書くと、長さが収まるかどうかを確かめられないまま残る。
+// `bytes_of p` only reads a region's byte size: writing it in a precondition
+// does not establish how large the region is, which `size p` does.
+void copy_bounded_by_bytes_of(char* into, const char* from, unsigned long n)
+{
+    std::memcpy(into, from, n);
+}
+
+void copy_bounded_by_size(char* into, const char* from, unsigned long n)
+{
+    std::memcpy(into, from, n);
+}

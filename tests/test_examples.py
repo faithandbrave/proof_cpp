@@ -495,6 +495,21 @@ CASES = [
         1,
         ["エラー性動作: 不定値の読み出し"],
     ),
+    # `bytes_of` は大きさを読むだけで、決めない。`size` で縛れば通る。
+    (
+        "18-cmemory/memcpy.cpp",
+        "c++17",
+        {"only": ["copy_bounded_by_size"]},
+        0,
+        ["証明できた"],
+    ),
+    (
+        "18-cmemory/memcpy.cpp",
+        "c++17",
+        {"only": ["copy_bounded_by_bytes_of"]},
+        1,
+        ["`bytes_of p` は大きさを読むだけで、決めない"],
+    ),
     # `bitset::set(pos)` の範囲外は未定義動作ではなく例外。
     (
         "77-bitset/index.cpp",
