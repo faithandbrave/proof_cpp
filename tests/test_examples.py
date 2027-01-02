@@ -476,6 +476,16 @@ CASES = [
         0,
         ["証明できた"],
     ),
+    # 本体に書いた `proof_assume` も、証明せずに置いた前提である。CI が読む
+    # JSON に出ないと、何の上に立った証明かが分からない。
+    (
+        "23-assert/scaffold.cpp",
+        "c++17",
+        {"only": ["from_trusted_source"], "check_all": True,
+         "extra_args": ["-Iinclude"]},
+        1,
+        ["`proof_assume` を、証明せずに仮定として使った"],
+    ),
     # C++26 では不定値の読み出しがエラー性動作になる。種別が版で変わるので、
     # その版でも走らせないと `erroneous-read` が一度も立たない。
     (

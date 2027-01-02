@@ -2216,6 +2216,11 @@ def verify_function(
                     c.source
                     for c in (fspec.of_kind("assume") if fspec else [])
                     if c.origin != "inferred"
+                ]
+                + [
+                    "proof_assume（本体）"
+                    for gap in result.gaps
+                    if "`proof_assume` を、証明せずに仮定として使った" in gap
                 ],
                 "gaps": list(result.gaps),
                 "obligations": [

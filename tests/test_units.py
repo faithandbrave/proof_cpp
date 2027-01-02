@@ -2450,6 +2450,66 @@ class SolverTheoryTest(unittest.TestCase):
         )
 
 
+class JsonAssumptionTest(unittest.TestCase):
+    """置いた前提が、CI の読む JSON にも出ること。
+
+    契約の `assume` は出していたが、本体に書いた `proof_assume` は報告にしか
+    出ていなかった。どちらも証明せずに置いた前提なので、出口を揃える。
+    A `proof_assume` in the body is a premise as much as the contract's
+    `assume`; both must reach the JSON that CI reads.
+    """
+
+    ROOT = Path(__file__).resolve().parent.parent
+
+    def _json_for(self, source: str, *extra: str):
+        import json
+        import subprocess
+        import tempfile
+
+        if not (self.ROOT / ".env.local").exists():
+            self.skipTest("ClangIR 入りの clang が要る")
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out.json"
+            subprocess.run(
+                [
+                    str(self.ROOT / "verify"),
+                    source,
+                    "--std",
+                    "c++17",
+                    "--all",
+                    *extra,
+                    "--json",
+                    str(out),
+                ],
+                capture_output=True,
+                text=True,
+                cwd=self.ROOT,
+            )
+            if not out.exists():
+                self.skipTest("JSON を書き出せなかった")
+            return json.loads(out.read_text())
+
+    def test_a_contract_assume_reaches_the_json(self):
+        """契約の `assume` が JSON に出ること。"""
+        data = self._json_for("examples/70-clause/ownership.cpp")
+        found = {
+            item["function"]: item["assumptions"]
+            for item in data["functions"]
+            if item["assumptions"]
+        }
+        self.assertTrue(found, "契約の `assume` が JSON に出ていない")
+
+    def test_a_body_assume_reaches_the_json(self):
+        """本体の `proof_assume` が JSON に出ること。"""
+        data = self._json_for("examples/23-assert/scaffold.cpp", "-X=-Iinclude")
+        found = [
+            item["function"]
+            for item in data["functions"]
+            if any("proof_assume" in a for a in item["assumptions"])
+        ]
+        self.assertTrue(found, "本体の `proof_assume` が JSON に出ていない")
+
+
 class OptionEffectTest(unittest.TestCase):
     """挙動を変える選択肢が、実際に効くこと。
 
