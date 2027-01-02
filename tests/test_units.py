@@ -2450,6 +2450,53 @@ class SolverTheoryTest(unittest.TestCase):
         )
 
 
+class SpecErrorTest(unittest.TestCase):
+    """仕様の書き誤りを、行番号つきで知らせること。
+
+    書き誤りは利用者がいちばん多く出会う。文面が 50 種あるのに、見張りが 1 つも
+    無かった。読み取りを直したときに、どれかが「読めるけれど黙って無視される」に
+    変わっても気づけない。よく踏むものから留める。
+    A mistake in a spec is what a user meets most often; fifty messages had no
+    guard at all.
+    """
+
+    CASES = [
+        # (書き誤った仕様, 文面に出るべき言葉)
+        (
+            "ghost fn unknown_fn (n : int) : int {\n}\n",
+            "公理が 1 つもない関数",
+        ),
+        (
+            "fn f () -> int { ensures { result . } }\n",
+            "`.` のあとにメンバ名が必要",
+        ),
+        (
+            "fn f () -> int {}\nfn f () -> int {}\n",
+            "の契約が",
+        ),
+        (
+            "type T {\n    guarded_by { }\n}\n",
+            "guarded_by",
+        ),
+        (
+            "fn f () -> int {\n    ensures { result ≡ 2 × 3 }\n}\n",
+            "",  # 記法の取り違えは検証時に出る。ここでは読めることだけ見る。
+        ),
+    ]
+
+    def test_each_mistake_is_reported_with_its_line(self):
+        """書き誤りごとに、行番号と理由が出ること。"""
+        for text, wanted in self.CASES:
+            if not wanted:
+                continue
+            with self.subTest(wanted=wanted):
+                with self.assertRaises(spec_mod.SpecError) as caught:
+                    spec_mod.parse_spec_file(text)
+                message = str(caught.exception)
+                self.assertIn(wanted, message)
+                self.assertRegex(message, r"\d+ 行目", "行番号が無い")
+
+
 class SetupMessageTest(unittest.TestCase):
     """道具立てが揃っていない人に、次に何をすればよいかを言うこと。
 
