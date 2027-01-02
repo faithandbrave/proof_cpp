@@ -1,0 +1,13 @@
+-- 契約には何も書いていないが、コンセプトから導いた公理で証明できる。
+-- 公理は渡す側の責任として仮定するもので、証明の対象ではない。
+-- The contracts say nothing about the comparator; the axioms come from the
+-- concept. They are assumed of the caller, not proved.
+fn never_less_than_self<std::less<int>> (a : int) (comp : std::less<int>) -> bool {
+    ensures { result ≡ 0 }
+    throws { false }
+}
+
+fn never_both_ways<std::less<int>> (a : int) (b : int) (comp : std::less<int>) -> bool {
+    ensures { result ≡ 0 }
+    throws { false }
+}

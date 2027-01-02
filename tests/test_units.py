@@ -198,9 +198,34 @@ class DemangleTest(unittest.TestCase):
             demangle("_ZNK7CounterIiE6scaledIiEEiT_"), "Counter<int>::scaled<int>"
         )
 
+    def test_a_substitution_is_spelled_back(self) -> None:
+        """置換 (`S_` / `S0_`) を含む名前も綴りへ戻すこと。
+
+        Itanium ABI では、一度読んだ要素を番号で参照できる。これを読めないと
+        `std::vector<int, std::allocator<int>>` のように同じ名前が 2 度出る綴り
+        を諦めることになり、契約から指せなかった。コンセプトで制約した
+        テンプレート（`pick_smaller<std::less<int>>`）がまさにそれだった。
+
+        期待する綴りは `c++filt` と突き合わせて決めてある（libc++ の inline
+        namespace `__1` は省く）。
+        """
+        for symbol, want in (
+            ("_ZNSt3__16vectorIiNS_9allocatorIiEEE9push_backEOi",
+             "std::vector<int, std::allocator<int>>::push_back"),
+            ("_Z3addIiET_S0_S0_", "add<int>"),
+            ("_Z12pick_smallerITkNSt3__117strict_weak_orderIiiEENS0_4lessIiEEEiiiT_",
+             "pick_smaller<std::less<int>>"),
+        ):
+            with self.subTest(symbol=symbol):
+                self.assertEqual(demangle(symbol), want)
+
     def test_unreadable(self) -> None:
-        """読めない綴りは、マングル名のまま返す。"""
-        symbol = "_ZNSt3__16vectorIiNS_9allocatorIiEEE9push_backEOi"
+        """読めない綴りは、マングル名のまま返す。
+
+        行き先の無い置換を書いた名前。壊れた入力で例外を投げるのではなく、
+        マングル名のまま返すことを確かめる。
+        """
+        symbol = "_ZNSt3__16vectorIiS99_E9push_backEOi"
         self.assertEqual(demangle(symbol), symbol)
 
 

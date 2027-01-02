@@ -450,6 +450,20 @@ CASES = [
     ),
     # 正しい使い方が咎められないこと。反例が出たら負けである。
     (
+        "90-ordering/comparator.cpp",
+        "c++20",
+        {"only": ["never_less_than_self<std::less<int>>"]},
+        0,
+        ["証明できた", "すべて成立した"],
+    ),
+    (
+        "90-ordering/comparator.cpp",
+        "c++20",
+        {"only": ["never_both_ways<std::less<int>>"]},
+        1,
+        ["事後条件"],
+    ),
+    (
         "89-concept/constrained.cpp",
         "c++20",
         {"all": True},

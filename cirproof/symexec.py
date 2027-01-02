@@ -16,7 +16,7 @@ from dataclasses import dataclass, field, replace
 
 import z3
 
-from . import astinfo, stdlib
+from . import astinfo, axioms, stdlib
 from . import spec as spec_mod
 from .cirtypes import (
     ArrayType,
@@ -34,6 +34,7 @@ from .parse import (
     Module,
     Op,
     canonical_name,
+    constraining_concepts,
     demangle,
     special_name,
     strip_template_args,
@@ -257,6 +258,9 @@ _THROW_TYPE_RE = re.compile(r"cir\.throw\s+\S+\s*:[^,]+,\s*@([\w.]+)")
 # base at offset zero, and its third entry is that base. Private, virtual and
 # multiple inheritance use `__vmi_class_type_info`, whose bases are not followed.
 _SI_CLASS_RE = re.compile(r"__cxxabiv120__si_class_type_infoE")
+# 関数オブジェクトの呼び出し演算子。`cl` が `operator()` を表す。ラムダの閉包
+# （`$_0`）でも `std::less` のような名前付きの型でも、ここが立つ。
+_CALL_OPERATOR_RE = re.compile(r"\d*clE|\d*clB\d+[0-9a-z_]+E")
 # ラムダの関数呼び出し演算子。Itanium ABI では、閉包型が `$_0`（Clang）か
 # `Ul...E_`（GCC 流）として現れ、`cl` が `operator()` を表す。
 _LAMBDA_CALL_RE = re.compile(r"(?:\$_\d+|Ul.*?E_)\d*cl")
@@ -708,6 +712,12 @@ class Verifier:
         self.recursive_calls = 0
         # 契約が無いまま呼んだ関数。(シンボル, 本体が無いか)
         self.unchecked_calls: list[tuple[str, bool]] = []
+        # コンセプトから導いた公理。呼び出し先ごとに 1 度だけ置く。
+        self._concept_fns: dict[str, object] = {}
+        # 何を仮定したか。報告に出す（仮定であって証明ではないため）。
+        self.concept_axioms: list[tuple[str, str, str]] = []
+        # 経路によらず成り立つ公理。検証条件を立てるときに必ず足す。
+        self._concept_facts: list[object] = []
 
         self.cells: dict[int, Cell] = {}
         self.obligations: list[Obligation] = []
@@ -908,7 +918,7 @@ class Verifier:
                 kind=kind,
                 message=message,
                 condition=condition,
-                path=state.path,
+                path=self._path_with_axioms(state),
                 detail=detail,
                 loc=loc if loc is not None else getattr(self.current_op, "loc", None),
             )
@@ -1156,6 +1166,152 @@ class Verifier:
             loaded = self.load_mem(state, raw, info.elem_ty).expr
             return loaded if z3.is_bv(loaded) else None
         return raw if z3.is_bv(raw) else None
+
+    def _constrained_callable(self, symbol: str) -> str | None:
+        """いま検証している関数が、この呼び出し先をコンセプトで縛っているか。
+
+        `template <std::strict_weak_order<int, int> C> … C comp` のように書いて
+        あれば、マングル名にコンセプトの名前が入る。呼んでいるのがその引数の
+        呼び出し演算子なら、規格がそのコンセプトに課す要件を仮定してよい。
+
+        返すのはコンセプトの綴り。縛っていなければ None。
+        """
+        if self.current_symbol is None:
+            return None
+        concepts = constraining_concepts(self.current_symbol)
+        if not concepts:
+            return None
+        # 呼んでいるのが関数オブジェクトの呼び出し演算子であること。ラムダや
+        # `std::less` のような実体が、ここに来る。
+        if not _CALL_OPERATOR_RE.search(symbol):
+            return None
+        for concept in concepts:
+            if axioms.requirements_for(concept) is not None:
+                return concept
+        return None
+
+    def _assume_concept_axioms(
+        self,
+        symbol: str,
+        concept: str,
+        args: list[Value],
+        result: Value,
+        state: State,
+    ) -> Value | None:
+        """コンセプトが課す要件を、この呼び出し先について仮定する。
+
+        戻り値を「引数が同じなら同じ値を返す未解釈関数」として置き直し、その
+        関数記号についての一階の命題を前提に加える。述語を量化する必要は
+        ない。実体化後の比較子は 1 つに定まるので、その記号に性質を付ける。
+
+        仮定であって証明ではない。渡す側が狭義弱順序でないものを渡せば、
+        この仮定は成り立たない。何を仮定したかは報告に出す。
+        """
+        need = axioms.requirements_for(concept)
+        if need is None:
+            return None
+        # 引数のうち、比較の対象になる値を取る。第 1 引数は関数オブジェクト
+        # 自身（閉包）なので外れる。`std::less` のように参照で受ける比較子も
+        # あるので、ポインタなら指す先を読む。値渡しと参照渡しで扱いが変わると、
+        # 標準の比較子にだけ公理が付かないことになる。
+        operands = []
+        for arg in args:
+            expr = arg.expr
+            if isinstance(expr, Place):
+                cell = self.cells.get(expr.cell)
+                if cell is None or not isinstance(cell.elem_ty, IntType):
+                    continue
+                try:
+                    loaded = self.load_mem(state, expr, cell.elem_ty)
+                except UnsupportedConstruct:
+                    continue
+                expr = self._value_to_bv(loaded)
+            if isinstance(expr, Opaque) or not z3.is_bv(expr):
+                continue
+            operands.append(expr)
+        if len(operands) != 2:
+            # 2 引数の比較でなければ、狭義弱順序の形に当てはまらない。
+            return None
+        sort = operands[0].sort()
+        if operands[1].sort() != sort:
+            return None
+        key = f"concept.{symbol}"
+        fn = self._concept_fns.get(key)
+        if fn is None:
+            fn = z3.Function(key, sort, sort, z3.BoolSort())
+            self._concept_fns[key] = fn
+            a, b, c = (z3.Const(f"{key}#{n}", sort) for n in ("a", "b", "c"))
+            facts = []
+            for prop in need.properties:
+                if prop == "irreflexive":
+                    facts.append(z3.ForAll([a], z3.Not(fn(a, a))))
+                elif prop == "asymmetric":
+                    facts.append(
+                        z3.ForAll([a, b], z3.Implies(fn(a, b), z3.Not(fn(b, a))))
+                    )
+                elif prop == "transitive":
+                    facts.append(
+                        z3.ForAll(
+                            [a, b, c],
+                            z3.Implies(z3.And(fn(a, b), fn(b, c)), fn(a, c)),
+                        )
+                    )
+                elif prop == "incomparability-transitive":
+                    same_ab = z3.And(z3.Not(fn(a, b)), z3.Not(fn(b, a)))
+                    same_bc = z3.And(z3.Not(fn(b, c)), z3.Not(fn(c, b)))
+                    facts.append(
+                        z3.ForAll(
+                            [a, b, c],
+                            z3.Implies(
+                                z3.And(same_ab, same_bc),
+                                z3.And(z3.Not(fn(a, c)), z3.Not(fn(c, a))),
+                            ),
+                        )
+                    )
+                elif prop == "reflexive":
+                    facts.append(z3.ForAll([a], fn(a, a)))
+                elif prop == "symmetric":
+                    facts.append(
+                        z3.ForAll([a, b], z3.Implies(fn(a, b), fn(b, a)))
+                    )
+                # deterministic は未解釈関数にした時点で成り立つので、式は要らない。
+            # `ghost fn` の公理と同じ置き場所に積む。どの関数の入口でも前提に
+            # なり、`--list-axioms` や報告から読める。
+            for n, formula in enumerate(facts):
+                self.axioms.append((f"{demangle(symbol)}:{need.properties[n]}", formula))
+            self.concept_axioms.append((demangle(symbol), concept, need.reference))
+        # 入口ではなく呼び出しに当たったところで置くので、経路に足す必要が
+        # ある。ただし、いま進んでいる経路だけに足すと足りない。短絡評価で
+        # 分かれた別の経路には届かず、そちらで反例が出る（実際に出た）。
+        # 公理は経路によらず成り立つので、検証条件を立てるときに必ず入るよう
+        # 控えておき、`_require` で足す。
+        self._concept_facts.extend(
+            formula
+            for _, formula in self.axioms[-len(need.properties):]
+            if formula not in self._concept_facts
+        )
+        for formula in self._concept_facts:
+            if formula not in state.pc:
+                state.pc.append(formula)
+        # 戻り値を、その未解釈関数の値に置き直す。`Value` は書き換えられない
+        # ので、新しいものを返す。
+        applied = fn(operands[0], operands[1])
+        if isinstance(result.ty, BoolType):
+            return Value(result.ty, applied)
+        one = z3.BitVecVal(1, result.ty.width)
+        zero = z3.BitVecVal(0, result.ty.width)
+        return Value(result.ty, z3.If(applied, one, zero))
+
+    def _path_with_axioms(self, state: State) -> object:
+        """経路の前提に、コンセプトから導いた公理を足す。
+
+        公理はどの経路でも成り立つ。呼び出しに当たったところで置いているので、
+        分岐のあとで別の経路に移ると届かない。短絡評価（`comp(a,b) && comp(b,a)`）
+        で実際に落ちた。検証条件を立てるたびに足すことで、どの経路にも届く。
+        """
+        if not self._concept_facts:
+            return state.path
+        return z3.And(state.path, *self._concept_facts)
 
     def _note_ignored_clause(self, clause, callee: str, reason: str) -> None:
         """当てられなかった節を伝える。
@@ -2061,6 +2217,9 @@ class Verifier:
         self.hints = []
         self.assumed_calls = []
         self.unchecked_calls = []
+        self._concept_fns = {}
+        self.concept_axioms = []
+        self._concept_facts = []
         self.virtual_calls = []
         self._vptr_static = {}
         self._virtual_targets = set()
@@ -2449,7 +2608,7 @@ class Verifier:
                             kind="ensures",
                             message=f"事後条件 `{clause.source}`",
                             condition=cond,
-                            path=st.path,
+                            path=self._path_with_axioms(st),
                             detail=f"{clause.line} 行目",
                         )
                     )
@@ -7354,6 +7513,17 @@ class Verifier:
                 result = Value(ret_ty, Place(cell, _zero_offset()))
             else:
                 result = Value(ret_ty, Opaque())
+            # コンセプトで縛った関数オブジェクトなら、規格がそのコンセプトに
+            # 課す要件を仮定する。戻り値は「引数が同じなら同じ値」になる。
+            # 仮定を置かないと、同じ値どうしの比較が呼ぶたびに違う答えを返す
+            # ことになり、並べ替えについて何も言えない。
+            concept = self._constrained_callable(symbol)
+            if concept is not None and isinstance(ret_ty, (IntType, BoolType)):
+                replaced = self._assume_concept_axioms(
+                    symbol, concept, args, result, state
+                )
+                if replaced is not None:
+                    result = replaced
             state.vals[op.results[0]] = result
 
         if callee_spec is None and re.match(r"^_Z(?:nw|na|dl|da)", symbol):

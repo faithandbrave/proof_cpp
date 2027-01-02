@@ -279,6 +279,114 @@ LANGUAGE_AXIOMS: tuple[Axiom, ...] = (
 )
 
 
+
+# --- コンセプトが課す意味的な要件 -------------------------------------------
+#
+# C++ のコンセプトが縛るのは構文だけである。`std::strict_weak_order<C, T, T>`
+# が言うのは「`bool` に変換できる呼び出しができる」ことまでで、狭義弱順序で
+# あることは規格の散文に書かれた事前条件である（[alg.sorting]/3、
+# [concept.strictweakorder]）。満たさないものを渡せばコンパイルは通り、動作が
+# 未定義になる。
+#
+# そこで、制約つきテンプレートに渡された関数オブジェクトについては、規格が
+# そのコンセプトに課す要件を公理として置く。証明するのではなく、渡す側の責任
+# として仮定する。何を仮定したかは報告に出す。
+#
+# 公理は「その実体の呼び出し演算子」という 1 つの未解釈関数についての一階の
+# 命題である。述語を量化する必要はない。実体化後の比較子は 1 つに定まるので、
+# その関数記号に性質を付ければよい。
+
+
+@dataclass(frozen=True)
+class ConceptRequirement:
+    """コンセプト 1 つに対して、規格が課す意味的な要件。"""
+
+    concept: str  # コンセプトの名前（`std::` を付けた綴り）
+    reference: str  # 規格のどこに書いてあるか
+    statement: str
+    statement_en: str
+    #: 公理の呼び名。`(呼び名, 引数の数)` で、symexec が論理式を組み立てる。
+    properties: tuple[str, ...]
+
+
+CONCEPT_REQUIREMENTS: tuple[ConceptRequirement, ...] = (
+    ConceptRequirement(
+        "std::strict_weak_order",
+        "[concept.strictweakorder]/2",
+        "狭義弱順序である。非反射的かつ推移的で、比較できない関係も推移的である。",
+        "A strict weak ordering: irreflexive, transitive, and with transitive"
+        " incomparability.",
+        ("irreflexive", "asymmetric", "transitive", "incomparability-transitive"),
+    ),
+    ConceptRequirement(
+        "std::equivalence_relation",
+        "[concept.equiv]/2",
+        "同値関係である。反射的・対称的・推移的である。",
+        "An equivalence relation: reflexive, symmetric and transitive.",
+        ("reflexive", "symmetric", "transitive"),
+    ),
+    ConceptRequirement(
+        "std::relation",
+        "[concept.relation]",
+        "同じ関係を、どの引数の組でも同じように判定する。呼ぶたびに答えが変わらない。",
+        "The same relation however its arguments are spelled; calling it twice"
+        " gives the same answer.",
+        ("deterministic",),
+    ),
+    ConceptRequirement(
+        "std::predicate",
+        "[concept.predicate]",
+        "述語である。同じ引数に対して同じ答えを返し、引数を書き換えない。",
+        "A predicate: the same arguments give the same answer, and it does not"
+        " modify them.",
+        ("deterministic",),
+    ),
+)
+
+#: 呼び名ごとの、公理が言っていること。symexec が論理式にする。
+PROPERTY_TEXT: dict[str, tuple[str, str]] = {
+    "irreflexive": (
+        "∀ a. ¬ (comp a a)",
+        "no element compares less than itself",
+    ),
+    "asymmetric": (
+        "∀ a b. comp a b → ¬ (comp b a)",
+        "if one compares less, the other does not",
+    ),
+    "transitive": (
+        "∀ a b c. comp a b × comp b c → comp a c",
+        "the relation is transitive",
+    ),
+    "incomparability-transitive": (
+        "∀ a b c. ¬(comp a b) × ¬(comp b a) × ¬(comp b c) × ¬(comp c b)"
+        " → ¬(comp a c) × ¬(comp c a)",
+        "incomparability is transitive",
+    ),
+    "reflexive": ("∀ a. comp a a", "every element relates to itself"),
+    "symmetric": (
+        "∀ a b. comp a b → comp b a",
+        "the relation is symmetric",
+    ),
+    "deterministic": (
+        "∀ a b. comp a b ≡ comp a b",
+        "the same arguments give the same answer",
+    ),
+}
+
+
+def requirements_for(concept: str) -> ConceptRequirement | None:
+    """コンセプトの綴りから、規格が課す要件を引く。
+
+    マングル名から取れる綴りはテンプレート実引数を含む
+    （`std::strict_weak_order<int, int>`）ので、`<` の手前で比べる。
+    """
+    head = concept.split("<", 1)[0]
+    for item in CONCEPT_REQUIREMENTS:
+        if item.concept == head:
+            return item
+    return None
+
+
 def language_axioms() -> tuple[Axiom, ...]:
     return LANGUAGE_AXIOMS
 

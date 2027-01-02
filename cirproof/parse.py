@@ -135,6 +135,20 @@ _BUILTIN_TYPES = {
 }
 
 
+#: ABI が決めている置換の略号。表の番号とは別に、固定の意味を持つ。
+_SHORT_SUBSTITUTIONS = {
+    "St": "std",
+    "Sa": "std::allocator",
+    "Sb": "std::basic_string",
+    "Ss": "std::string",
+    "Si": "std::istream",
+    "So": "std::ostream",
+    "Sd": "std::iostream",
+}
+
+_SUBSTITUTION_RE = re.compile(r"S([0-9A-Z]*)_")
+
+
 class _Demangler:
     """Itanium ABI のマングル名から、人が読める関数名を組み立てる。
 
@@ -149,6 +163,38 @@ class _Demangler:
     def __init__(self, text: str) -> None:
         self.s = text
         self.i = 0
+        # 置換の表。Itanium ABI では、読んだ要素を順に番号で参照できる
+        # （`S_` が 0 番、`S0_` が 1 番、`S1_` が 2 番…）。表を持たないと、
+        # `std::less<int>` を 2 度目に書いた箇所が読めず、名前ごと諦めることに
+        # なる。実際、コンセプトで制約したテンプレートがそれで綴りへ戻せなかった。
+        self.subs: list[str] = []
+
+    def remember(self, text: str) -> str:
+        """置換の表に積む。同じものを 2 度積まない。"""
+        if text and text not in self.subs:
+            self.subs.append(text)
+        return text
+
+    def substitution(self) -> str:
+        """`S_` / `S0_` / `St` などを読む。
+
+        `St` のような略号は ABI が決めている固定の意味で、表とは別に扱う。
+        """
+        assert self.peek() == "S"
+        short = _SHORT_SUBSTITUTIONS.get(self.s[self.i : self.i + 2])
+        if short is not None:
+            self.i += 2
+            return short
+        m = _SUBSTITUTION_RE.match(self.s, self.i)
+        if m is None:
+            raise _MangleError(f"置換が読めない: {self.s[self.i :]!r}")
+        self.i = m.end()
+        digits = m.group(1)
+        # `S_` は 0 番。`S0_` は 1 番、`S9_` は 10 番、`SA_` は 11 番（36 進）。
+        index = 0 if not digits else int(digits, 36) + 1
+        if index >= len(self.subs):
+            raise _MangleError(f"置換 {m.group(0)} の行き先が無い")
+        return self.subs[index]
 
     # --- 読み取りの道具 ---
 
@@ -212,15 +258,19 @@ class _Demangler:
             if self.eof():
                 raise _MangleError("入れ子の名前が閉じていない")
             parts.append(self.component(parts))
+            # 入れ子の接頭辞は、そこまでの綴りで置換の表に載る
+            # （`std`、`std::less`、`std::less<int>` がそれぞれ別の番号）。
+            self.remember(
+                "::".join(part for part in parts if part and part != "__1")
+            )
         # libc++ の inline namespace (std::__1) は省いて読みやすくする。
         return "::".join(part for part in parts if part and part != "__1")
 
     def component(self, parts: list[str] | None = None) -> str:
         """名前の 1 要素。構築子・破棄子・演算子・テンプレートも読む。"""
-        if self.take("St"):
-            return "std"
         if self.peek() == "S":
-            raise _MangleError("置換 (S_) は読まない")
+            # 置換。`St`（std）のような略号も、表の番号もここで読む。
+            return self.substitution()
         if self.peek() == "T":
             raise _MangleError("テンプレート仮引数の参照は読まない")
         m = re.compile(r"(C[1234]|D[0125])").match(self.s, self.i)
@@ -258,6 +308,9 @@ class _Demangler:
         """名前のあとにテンプレート実引数が続いていれば付ける。"""
         if self.peek() != "I":
             return name
+        # 実引数を読む前に、素の名前を表へ載せる。ABI では接頭辞と、実引数を
+        # 付けた形が別の番号になる。
+        self.remember(name)
         return f"{name}<{self.template_args()}>"
 
     def template_args(self) -> str:
@@ -303,7 +356,9 @@ class _Demangler:
             # 制約つきのテンプレート実引数 (`Tk5Smalli` = コンセプト `Small` を
             # 満たす `int`)。契約は型だけで指すので、コンセプトの名前は読み飛ばす。
             # 綴りに残すと `twice<Small int>` のようになり、書き手が綴れない。
-            self.source_name()
+            # コンセプト名は入れ子のこともある（`std::strict_weak_order<int,
+            # int>`）。`source_name()` だけでは読めないので `name()` で読む。
+            self.name()
             return self.template_arg()
         return self.type_name()
 
@@ -375,6 +430,37 @@ def demangle(symbol: str) -> str:
         return symbol
     return name or symbol
 
+
+
+def constraining_concepts(symbol: str) -> list[str]:
+    """マングル名に書かれたコンセプトの名前を集める。
+
+    制約つきのテンプレート実引数は `Tk<コンセプト名>` として名前に入る。
+    `_Z12pick_smallerITkNSt3__117strict_weak_orderIiiEE...` なら
+    `std::strict_weak_order` が返る。
+
+    綴りへ戻すときはコンセプト名を読み飛ばす（`twice<Small int>` と書いても
+    書き手が綴れないため）。一方、規格がコンセプトに課す意味的な要件を公理
+    として置くには、この名前が要る。読み飛ばす側と取り出す側で同じ場所を
+    2 度読むことになるが、戻り値の用途が違うので分けてある。
+
+    読めない綴りに当たったら、それまでに取れたぶんを返す。
+    """
+    if not symbol.startswith("_Z"):
+        return []
+    found: list[str] = []
+    body = symbol[2:]
+    at = 0
+    while True:
+        at = body.find("Tk", at)
+        if at < 0:
+            return found
+        reader = _Demangler(body[at + 2 :])
+        try:
+            found.append(reader.name())
+        except _MangleError:
+            return found
+        at += 2
 
 #: 特殊な名前の前置。仮想関数表と型情報は関数ではないが、クラスの名前を
 #: 取り出したいので、同じ読み手で読む。

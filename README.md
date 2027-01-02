@@ -65,9 +65,10 @@ Writing and contents:
 
 - [Writing contracts](#writing-contracts) -- the notation
 - [What the prover knows](#what-the-prover-knows) -- the language and the target
-- [The examples](#the-examples) -- 88 categories, 144 translation units
+- [The examples](#the-examples) -- 89 categories, 145 translation units
 - [Meaning and limits of the verification](#meaning-and-limits-of-the-verification)
 - [FAQ](#faq) -- SMT and theorem proving, second-order logic, sanitizers and static analysis
+- [Future work](#future-work-proving-the-template-itself-a-separate-repository) -- a design for proving the template itself
 
 ## What is actually proved
 
@@ -358,7 +359,7 @@ The manifest also records which version of the tool wrote it and how many langua
 
 The answer recorded in the manifest is not covered by a hash, so it is checked another way. A `status` and the `expect` of the same entry that cannot both hold mean one of them was rewritten -- turning a `refuted` into a `proved` is enough to make the report read "all re-solved". Entries can also be removed altogether, so a query that is present while nothing in the manifest points at it is reported too. An entry can also be pointed at another query -- an easy one in place of a hard obligation -- which is caught by matching the function and mangled name written in the query's own header against the entry. What was assumed is matched the same way: the query itself still carries its assumptions, so the proof stays sound, but dropping them from the manifest would misstate what it rests on. Refuted conditions are written out too, recorded as expecting `sat` -- a counterexample exists -- so that a counterexample quietly disappearing is also reported as a disagreement.
 
-Writing out and re-solving all 144 translation units of the examples across the 88 categories re-solved every one of the 51 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run, and the whole sweep is run with [`tools/roundtrip.py`](tools/roundtrip.py), which takes each example's standard version and extra arguments from the regression table so that nothing is missed.
+Writing out and re-solving all 145 translation units of the examples across the 89 categories re-solved every one of the 51 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run, and the whole sweep is run with [`tools/roundtrip.py`](tools/roundtrip.py), which takes each example's standard version and extra arguments from the regression table so that nothing is missed.
 
 Passing `--emit-proof` together with `--emit-llvm` marks the functions in the LLVM IR that was written out. The LLVM IR written out carries the source's absolute path at its head (`ModuleID` and `source_filename`): that is what clang does under `-fclangir`, which without it leaves a relative path. Shipping the IR means rewriting that yourself. The record of what was relaxed does not carry a baseline's path.
 
@@ -2044,6 +2045,12 @@ The examples are split into one directory per category. Their comments are writt
 |---|---|---|
 | [`jump.cpp`](examples/43-goto/jump.cpp) | `goto` and labels | A loop written with a backward `goto` is proved from the invariant and the measure put on its label. The cleanup idiom is shown free of leaks and double releases with no contract at all; the version that mistakes its target and the one that jumps over an assignment are each refuted |
 
+### 90-ordering
+
+| Example | What it is | What it shows |
+|---|---|---|
+| [`comparator.cpp`](examples/90-ordering/comparator.cpp) | Assuming a strict weak ordering | A C++ concept constrains syntax only: `std::strict_weak_order` says no more than that a call returning `bool` is possible, while being a strict weak ordering is a precondition stated in the standard's prose ([concept.strictweakorder]). So the concept's name, which survives in the mangled name, is looked up in a table of what the standard requires; the comparator's call operator becomes an uninterpreted function, and irreflexivity, asymmetry, transitivity and transitivity of incomparability are assumed of it -- assumed of the caller, not proved. The case resting on irreflexivity goes through; the one where short-circuit evaluation splits the path does not, the axioms failing to reach it |
+
 ### 89-concept
 
 | Example | What it is | What it shows |
@@ -2630,11 +2637,104 @@ The preconditions, postconditions, exceptions and complexity the standard states
 
 ### How much slower does the build get?
 
-Per function it depends on how the contract is written. The whole example suite -- 428 checks over 88 categories and 144 translation units -- finishes in a few minutes here. Contracts with quantifiers are the exception, and there the unit is minutes rather than seconds.
+Per function it depends on how the contract is written. The whole example suite -- 430 checks over 89 categories and 145 translation units -- finishes in a few minutes here. Contracts with quantifiers are the exception, and there the unit is minutes rather than seconds.
 
 ### Is it ready for production?
 
 Not yet. Quantifiers put some forms out of reach, the standard-library table copies only part of the standard, and writing contracts still leaves plenty of ranges to be spelled out by hand. What works and what does not is set out under [meaning and limits of the verification](#meaning-and-limits-of-the-verification).
+
+## Future work: proving the template itself (a separate repository)
+
+The sharpest limit of this verifier is that a template cannot be proved as a template. What reaches ClangIR is the instantiation, so `add<int>` is within reach while `template <class T> T add(T, T)` -- for every `T` -- is not. What follows is a design for lifting that limit. The work belongs in a separate repository, not this one.
+
+### The obstacle is not the position in the pipeline but the absence of meaning in a bound
+
+One shape worth considering is a C++ extension language carrying proof syntax, proved on the way down to C++. Moving earlier does not by itself solve anything. Proving `template <class T> T add(T, T)` over `T` needs the meaning of `T`'s `+`, and a C++20 concept constrains syntax alone: `std::strict_weak_order` says no more than that a call returning `bool` is possible, while being a strict weak ordering is a precondition in the standard's prose ([concept.strictweakorder]).
+
+Verifiers for Rust solve the same problem by putting meaning on the trait bound. Verus lets a trait's functions carry `requires` and `ensures`, and a generic function sees the trait's specification and nothing else -- an implementation may strengthen an `ensures` but may not add a `requires`. Creusot has `OrdLogic` declare `refl`, `antisym` and the rest as laws. What is needed is not a move between stages but a declaration that puts a formula on a bound.
+
+```
+-- A bound carrying meaning, on top of the C++20 concept
+trait StrictWeakOrder<T, C> : std::strict_weak_order<C, T, T> {
+    fn lt (c : C, a : T, b : T) -> bool      -- an abstraction of c(a, b)
+
+    law irreflexive { ∀ c a.     ¬ lt(c, a, a) }
+    law asymmetric  { ∀ c a b.   lt(c, a, b) → ¬ lt(c, b, a) }
+    law transitive  { ∀ c a b d. lt(c,a,b) × lt(c,b,d) → lt(c,a,d) }
+}
+
+-- A contract on the template itself, proved once under the bound
+template<T, C> where StrictWeakOrder<T, C>
+fn pick_smaller (a : T, b : T, c : C) -> T {
+    ensures { result ≡ a ∨ result ≡ b }
+    ensures { ¬ lt(c, b, result) × ¬ lt(c, a, result) }
+}
+
+-- The bridge to a concrete type, where C++ operations finally enter
+impl StrictWeakOrder<int, std::less<int>> {
+    define lt (c, a, b) = a < b
+}
+```
+
+Within a proof `lt` is an uninterpreted function and the laws are all that give it properties. `define` is the single point where the abstraction meets a C++ operation.
+
+### Not writing a C++ front end
+
+Reading "earlier in the pipeline" as "a parser for a new language" is expensive. Name lookup, overload resolution, ADL and implicit conversions would all have to agree with Clang, and what has to be trusted grows accordingly. Circle wrote a front end equivalent to C++17 on top of LLVM, which shows the size of that undertaking; cppfront goes the other way, translating Cpp2 to Cpp1 and stating plainly that it replaces no standard C++ compiler.
+
+There is a third way. **The uninstantiated template is absent from ClangIR but present in Clang's own AST.** Checked here with `clang++ -Xclang -ast-dump`:
+
+```
+|-FunctionTemplateDecl  add
+| |-FunctionDecl  add 'T (T, T)'
+| |     `-BinaryOperator '<dependent type>' '+'
+| `-FunctionDecl  add 'int (int, int)' implicit_instantiation
+|       `-BinaryOperator 'int' '+'
+```
+
+Both the pattern (`T (T, T)`, `<dependent type>`) and the instantiation (`int (int, int)`) are there. What is missing is not a stage but expressive power in CIR. The front end, then, means reading Clang's AST through libTooling. Of two-phase lookup, the non-dependent names are already resolved by Clang, and what remains is marked as dependent -- `UnresolvedLookupExpr` and its kin. Those dependent names are exactly where a bound carrying meaning supplies the meaning. No private interpretation of C++ enters, and what has to be trusted grows by the single step of reading the AST rather than CIR.
+
+### Dividing the work between the stages
+
+SPARK sets a precedent: its rules are not guaranteed inside a generic, and a `Global` or `Depends` written on one is copied to the instances, so it must hold for all of them. The work divides, but the instance has the last word.
+
+The front end proves the template body once under the bound and emits a set of obligations.
+
+```
+-- pick_smaller.obl (generated)
+pattern  pick_smaller<T, C>  sha256:…   -- which pattern was proved
+require  StrictWeakOrder<T, C>
+require  pure(C::operator())
+```
+
+For each instantiation the ClangIR stage checks three things: that the laws really hold for the concrete type once `impl`'s `define` is substituted, that the instance in CIR comes from the recorded pattern and was not taken over by a specialisation, and the undefined behaviour that lies outside the bound.
+
+That this division works is shown by `twice<short>` under [A contract on a template](#a-contract-on-a-template). `short + short` is promoted to `int` and truncated on the way back. The front end, seeing `add` as an uninterpreted function, tells no lie about it; the break appears as a counterexample in the middle stage, where `define lt (c, a, b) = a < b` is checked at `short`. **The front end handles no C++ semantics, and the middle stage handles no genericity.**
+
+### The order to build it in
+
+1. Look a concept's name up in a table of axioms at the instantiation level ([90-ordering](#90-ordering) is the first step)
+2. Add `trait`, `law` and `impl` to `.proof`, so that a user can state axioms for their own comparator
+3. Stop assuming the laws: have the middle stage prove them for the concrete type, and report proved laws separately from assumed ones
+4. Add the front end: read the pattern from Clang's AST, prove it once under the `where` clause, emit the obligations, and have the middle stage consume them
+
+Steps 1 to 3 are worth having on their own, so nothing is wasted if step 4 does not arrive.
+
+### What this design still cannot do
+
+- **Specialisations.** One specialisation falsifies what was proved about the template. The middle stage detects specialisations; it does not prove their absence
+- **Anything about representation.** Width, alignment, `sizeof` and floating-point rounding are beyond the front end unless the bound pins them down
+- **Instantiation outside the bound.** A C++ concept constrains no meaning, so a compiler accepts an instantiation with a comparator that breaks the laws. A verifier can refuse only the translation units it sees
+- **An impure comparator.** Modelling a call as an uninterpreted function assumes it is a function of its arguments alone; a comparator that reads state breaks the shape of the axioms
+- **Properties a bound cannot state.** Complexity, storage, or "the same comparator was passed" -- whatever does not take the form of an axiom
+
+### Sources
+
+- [Verus -- Traits](https://verus-lang.github.io/verus/guide/traits.html)
+- [Creusot -- `OrdLogic`](https://doc.creusot.rs/doc/creusot_std/logic/ord/trait.OrdLogic.html)
+- [SPARK 2014 LRM -- Generic Units](https://docs.adacore.com/spark2014-docs/html/lrm/generic-units.html)
+- [cppfront -- Overview](https://hsutter.github.io/cppfront/welcome/overview/)
+- [Circle](https://github.com/seanbaxter/circle/blob/master/README.md)
 
 ## Structure of the implementation
 
