@@ -21,7 +21,7 @@ from urllib.parse import unquote
 
 import z3
 
-from cirproof import astinfo, certificate, dependent, stdlib, symexec
+from cirproof import astinfo, certificate, dependent, parse, stdlib, symexec
 from cirproof import spec as spec_mod
 from cirproof.cirtypes import ArrayType, BoolType, IntType, PtrType, parse_type
 from cirproof.driver import _unknown_hint, format_model
@@ -3146,6 +3146,32 @@ class RegisteredNameTest(unittest.TestCase):
         # 走査が空振りしたまま通ると、何も調べずに「きれい」と言ってしまう。
         self.assertGreaterEqual(checked, 500, "登録の名前を読めていない")
         self.assertEqual(missing, [], "登録が実在しない関数を名指ししている")
+
+
+class ConstrainedMangleTest(unittest.TestCase):
+    """制約つきテンプレートのマングル名を綴りへ戻せること。
+
+    制約つきのテンプレート実引数は `Tk<コンセプト名>` として、末尾の
+    requires 節は `Q<式>` として名前に入る。読み手がこれを知らないと名前を
+    綴りへ戻せず、書き手の契約がどれにも当たらない。警告は出るが「見つから
+    ない」としか言わないので、制約が理由だとは読めなかった。
+
+    制約は型の指し方を変えないので読み飛ばす。`twice<Small int>` のように
+    綴りへ残すと、書き手がその綴りを書けない。
+    """
+
+    def test_a_constrained_template_is_spelled_back(self) -> None:
+        for symbol, want in (
+            # コンセプトで制約した `template <Small T> T twice(T)`
+            ("_Z5twiceITk5SmalliET_S0_", "twice<int>"),
+            # requires 節で制約した `template <class T> requires integral<T>`
+            ("_Z9negate_itIiQsr3stdE8integralIT_EES0_S0_", "negate_it<int>"),
+            # 制約の無いものが壊れていないこと
+            ("_Z3addIiET_S0_S0_", "add<int>"),
+            ("_Z5applyIiLi3EET_S0_", "apply<int, 3>"),
+        ):
+            with self.subTest(symbol=symbol):
+                self.assertEqual(parse.demangle(symbol), want)
 
 
 class SpecNotationTest(unittest.TestCase):

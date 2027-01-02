@@ -266,6 +266,13 @@ class _Demangler:
         while not self.take("E"):
             if self.eof():
                 raise _MangleError("テンプレート実引数が閉じていない")
+            if self.s.startswith("Q", self.i):
+                # 末尾の requires 節 (`Qsr3stdE8integralIT_E`)。制約は式なので
+                # 綴りへ戻さない。ここで打ち切らないと、式の中の `E` を実引数の
+                # 終わりと取り違えて、読めない名前として諦めることになる。
+                # 契約は型だけで指すので、制約を落としても指し方は変わらない。
+                self.i = len(self.s)
+                break
             args.append(self.template_arg())
         if not args:
             raise _MangleError("テンプレート実引数が空")
@@ -292,6 +299,12 @@ class _Demangler:
             return ("-" + value[1:]) if value.startswith("n") else value
         if self.take("X"):
             raise _MangleError("式のテンプレート実引数は読まない")
+        if self.take("Tk"):
+            # 制約つきのテンプレート実引数 (`Tk5Smalli` = コンセプト `Small` を
+            # 満たす `int`)。契約は型だけで指すので、コンセプトの名前は読み飛ばす。
+            # 綴りに残すと `twice<Small int>` のようになり、書き手が綴れない。
+            self.source_name()
+            return self.template_arg()
         return self.type_name()
 
     # --- 型 ---

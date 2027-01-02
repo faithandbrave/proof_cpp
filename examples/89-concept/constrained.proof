@@ -1,0 +1,32 @@
+fn twice<int> (x : int) -> int {
+    requires { 0 ≤ x × x ≤ 100 }
+    ensures  { result ≡ 2 * x }
+    throws { false }
+}
+
+fn use_concept () -> int {
+    ensures { result ≡ 6 }
+    throws { false }
+}
+
+fn negate_it<int> (x : int) -> int {
+    requires { 0 ≤ x × x ≤ 100 }
+    ensures  { result ≡ 0 - x }
+    throws { false }
+}
+
+fn use_requires () -> int {
+    ensures { result ≡ 0 - 5 }
+    throws { false }
+}
+
+fn sum_all<int, int, int> (a : int) (b : int) (c : int) -> int {
+    requires { 0 ≤ arg0 × arg0 ≤ 100 × 0 ≤ arg1 × arg1 ≤ 100 × 0 ≤ arg2 × arg2 ≤ 100 }
+    ensures  { result ≡ arg0 + arg1 + arg2 }
+    throws { false }
+}
+
+fn use_fold () -> int {
+    ensures { result ≡ 6 }
+    throws { false }
+}

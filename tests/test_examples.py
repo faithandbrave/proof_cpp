@@ -450,6 +450,13 @@ CASES = [
     ),
     # 正しい使い方が咎められないこと。反例が出たら負けである。
     (
+        "89-concept/constrained.cpp",
+        "c++20",
+        {"all": True},
+        0,
+        ["twice<int>", "negate_it<int>", "sum_all<int, int, int>"],
+    ),
+    (
         "88-lambda/capture.cpp",
         "c++17",
         {"only": ["add_one", "uses_named", "ignores_result",
