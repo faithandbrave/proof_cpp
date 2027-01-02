@@ -16,16 +16,16 @@ int ignores_result(int y)
 int add_one(int a) { return a + 1; }
 int uses_named(int y) { return add_one(y); }
 
-// 証明できない: ラムダの戻り値を使う。捕捉の有無によらない。
-// Not proved: the return value of the lambda is used, with or without a capture.
+// 証明できる: ラムダ自身に契約を書いたので、戻り値が使える。
+// Proved: a contract is written on the lambda, so its return value is usable.
 int uses_result(int y)
 {
     auto f = [](int a) { return a + 1; };
     return f(y);
 }
 
-// 証明できない: 捕捉した値も追えない。
-// Not proved: a captured value is not tracked either.
+// 証明できる: 捕捉した値は、閉包のメンバとして名指しできる。
+// Proved: a captured value is named through the closure.
 int uses_capture(int x)
 {
     auto add = [x](int y) { return x + y; };
@@ -38,4 +38,12 @@ void writes_through(int* p)
 {
     auto store = [](int* q) { *q = 0; };
     store(p);
+}
+
+// 証明できない: 契約を書いていないラムダの戻り値に頼る。手がかりが出る。
+// Not proved: relies on the return value of a lambda with no contract.
+int no_contract(int y)
+{
+    auto f = [](int a) { return a * 2; };
+    return f(y);
 }

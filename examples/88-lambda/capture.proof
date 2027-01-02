@@ -33,3 +33,41 @@ fn writes_through (p : int*) -> void {
     modifies { p }
     throws { false }
 }
+
+-- ラムダ自身に契約を書けば、戻り値も使える。閉包が第 1 引数に来る。
+-- A contract on the lambda itself makes its return value usable.
+fn _ZZ11uses_resultiENK3$_0clEi (self : closure, a : int) -> int {
+    requires { 0 ≤ a × a ≤ 100 }
+    ensures  { result ≡ a + 1 }
+    throws { false }
+}
+
+-- 捕捉した値も、閉包のメンバとして名指しできる。
+-- A captured value is named through the closure.
+fn _ZZ12uses_captureiENK3$_0clEi (self : closure, y : int) -> int {
+    requires { 0 ≤ y × y ≤ 100 × 0 ≤ self.x × self.x ≤ 100 }
+    ensures  { result ≡ self.x + y }
+    throws { false }
+}
+
+-- 契約を書かないラムダは、それ自体が検証の対象にならない。ここでは全関数を
+-- 対象にするため、残る 2 つにも書いておく。
+-- A lambda with no contract is not verified itself; these two get one so that
+-- every function in the file is covered.
+fn _ZZ14ignores_resultiENK3$_0clEi (self : closure, a : int) -> int {
+    requires { 0 ≤ a × a ≤ 100 }
+    ensures  { result ≡ a + 1 }
+    throws { false }
+}
+
+fn _ZZ14writes_throughPiENK3$_0clES_ (self : closure, q : int*) -> void {
+    requires { q ≢ nullptr }
+    modifies { q }
+    throws { false }
+}
+
+fn no_contract (y : int) -> int {
+    requires { 0 ≤ y × y ≤ 100 }
+    ensures  { result ≡ 2 * y }
+    throws { false }
+}

@@ -1904,7 +1904,7 @@ The examples are split into one directory per category. Their comments are writt
 
 | Example | What it is | What it shows |
 |---|---|---|
-| [`capture.cpp`](examples/88-lambda/capture.cpp) | The return value of a lambda | From a lambda's body only the effect is read -- where it wrote -- never what the return value becomes, with or without a capture. Nor can a contract be written for one: a specification names a function, and the closure type's name is the compiler's to choose. Move the work into a named function. A write made through a lambda is still tracked, and `modifies` covers it |
+| [`capture.cpp`](examples/88-lambda/capture.cpp) | The return value of a lambda | From a lambda's body only the effect is read -- where it wrote -- never what the return value becomes. Without a contract the return value is an arbitrary one. The hint prints the mangled name that denotes the lambda (`fn _ZZ11uses_resultiENK3$_0clEi (self : closure, ...)`), ready to copy. A captured value is named as `self.x`, and a write made through a lambda is covered by `modifies`. How such a contract is written is shown in [54-lambda](#54-lambda) |
 
 ### 87-correct
 
