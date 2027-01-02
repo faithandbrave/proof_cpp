@@ -3581,6 +3581,11 @@ def check_dependent_repo() -> int:
             print("NG  ライブラリの切り出し: 組み立てに失敗した")
             print(built.stdout + built.stderr)
             return 1
+        shipped = out / "include" / "proof" / "dependent.hpp"
+        source = ROOT / "include" / "proof" / "dependent.hpp"
+        if shipped.exists() and shipped.read_text() != source.read_text():
+            print("NG  ライブラリの切り出し: 配るヘッダが原本と違う")
+            return 1
         missing = [
             name
             for name in (
