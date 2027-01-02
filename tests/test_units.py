@@ -2440,6 +2440,50 @@ class SolverTheoryTest(unittest.TestCase):
         )
 
 
+class ClauseReasonTest(unittest.TestCase):
+    """事前条件を課している項目に、課せる理由が書いてあること。
+
+    事前条件は「守らなければ動作が未定義」のときにしか課せない。規格では例外を
+    投げるだけのものに課すと、例外を捕まえる正しいコードまで反例になる。実際、
+    `bitset::set(pos)` の範囲外を事前条件にしていて、捕まえる形を咎めていた。
+    理由を書く決まりにしておくと、書くときに気づく。
+    A precondition may only be demanded where the standard leaves the behaviour
+    undefined; demanded where it merely throws, it faults code that catches.
+    """
+
+    # 節が 1 つで自明なもの（資源を手放すだけ）。説明が無くてよい。
+    OBVIOUS = {
+        "std::lock_guard::~lock_guard",
+        "std::unique_lock::unlock",
+        "operator delete",
+        "operator delete[]",
+        "std::unique_ptr::~unique_ptr",
+        "std::thread::join / detach",
+        "free",
+        "fclose",
+        "std::optional::emplace",
+    }
+
+    def test_a_precondition_says_why_it_may_be_demanded(self):
+        """`requires` を持つ項目の説明に、課せる理由があること。"""
+        missing = []
+        for entry in stdlib.ENTRIES:
+            if entry.name in self.OBVIOUS:
+                continue
+            if not any(kind == "requires" for kind, _ in entry.clauses):
+                continue
+            note = entry.note or ""
+            if not note.strip():
+                missing.append(f"{entry.name}: 説明が無い")
+        self.assertEqual(
+            missing, [], "事前条件を課しているのに理由が書かれていない"
+        )
+
+    def test_the_table_is_read(self):
+        """照合表を読み取れていること。"""
+        self.assertGreaterEqual(len(stdlib.ENTRIES), 150)
+
+
 class DocumentedCodeTest(unittest.TestCase):
     """文書に載せた C++ が、例として検証しているものであること。
 

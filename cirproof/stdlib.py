@@ -295,7 +295,7 @@ ENTRIES: list[StdEntry] = [
         # 持っている値の名前で、数である。真偽値として使うと検証器が落ちる。
         # この項目は例のどれからも当たっていなかったため、気づかれなかった。
         [("requires", "locked arg1"), ("owns", "arg1")],
-        "すでに保持しているロックを引き継ぐ",
+        "すでに保持しているロックを引き継ぐ。持っていないものを引き継ぐと動作は未定義（[thread.lock.guard]）",
     ),
     _entry(
         r"^_ZNSt(?:\d+__[a-z0-9]+)?\d*(?:lock_guard|unique_lock|scoped_lock)I.*C[12].*try_to_lock",
@@ -863,6 +863,7 @@ ENTRIES: list[StdEntry] = [
             # 範囲外を捕まえるが、読むだけの関数にはそれが無い。
             ("requires", "arg2 ≤ bytes_of arg0 × arg2 ≤ bytes_of arg1"),
         ],
+        "どちらも長さぶんが読めること。越えて読むと動作は未定義（ISO C 7.26.4.1）",
         "",
     ),
     # --- C の文字列関数 -----------------------------------------------------
@@ -894,7 +895,7 @@ ENTRIES: list[StdEntry] = [
         "strdup",
         [("nul_terminated", "arg0"), ("requires", "arg0 ≢ nullptr"), ("allocates", "result"),
          ("may_return_null", "result")],
-        "確保して複製を返す。free で解放する",
+        "確保して複製を返す。free で解放する。終端されていない領域を渡すと動作は未定義",
         "strdup で確保した記憶域",
         "[C の記憶域]",
     ),
