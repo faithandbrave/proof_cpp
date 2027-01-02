@@ -1,0 +1,33 @@
+# 素のコンパイラでビルドと ctest が通ることを確かめる。このライブラリは
+# ClangIR を要らないので、ここで回せる。proof_cpp 側では「例のテスト」が
+# 証明まで確かめているが、あちらは ClangIR 入りの clang が要るので CI に
+# 載せられない。ここが見るのは「ライブラリとして成り立っているか」だけである。
+#
+# That the header builds and its test passes with a plain compiler. This library
+# needs no ClangIR, so it can run here; the proofs are checked in proof_cpp,
+# whose tests need a clang built with ClangIR and cannot run on CI.
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        compiler: [g++, clang++]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and run the test directly
+        run: |
+          ${{ matrix.compiler }} -std=c++17 -Wall -Wextra -Werror \
+            -Iinclude tests/standalone.cpp -o standalone
+          ./standalone
+      - name: Build with CMake and run ctest
+        run: |
+          cmake -S . -B build -DCMAKE_CXX_COMPILER=${{ matrix.compiler }}
+          cmake --build build
+          ctest --test-dir build --output-on-failure

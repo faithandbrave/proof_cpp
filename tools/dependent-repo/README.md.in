@@ -45,7 +45,8 @@ target_link_libraries(app PRIVATE proof_cpp_dependent)
 ```
 
 Or copy `include/proof/dependent.hpp` and include it; there is nothing to build.
-`ctest` in a build of this repository runs the header against a plain compiler.
+`ctest` in a build of this repository runs the header against a plain compiler. A GitHub
+Action does the same on every push, with g++ and clang++ alike.
 
 The header is plain C++17 and needs nothing else. On its own it gives the usual
 benefit of a type that holds its own invariant: the invariant is established

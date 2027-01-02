@@ -14,12 +14,13 @@ here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 out=${1:-$(cd "$root/.." && pwd)/proof_cpp_dependent}
 
-mkdir -p "$out/include/proof" "$out/tests"
+mkdir -p "$out/include/proof" "$out/tests" "$out/.github/workflows"
 cp "$root/include/proof/dependent.hpp" "$out/include/proof/dependent.hpp"
 cp "$root/LICENSE" "$out/LICENSE"
 cp "$here/README.md.in" "$out/README.md"
 cp "$here/README.ja.md.in" "$out/README.ja.md"
 cp "$here/standalone.cpp" "$out/tests/standalone.cpp"
+cp "$here/ci.yml.in" "$out/.github/workflows/build.yml"
 
 cat > "$out/.gitignore" <<'IGNORE'
 build/

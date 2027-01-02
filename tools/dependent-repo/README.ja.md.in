@@ -41,7 +41,7 @@ target_link_libraries(app PRIVATE proof_cpp_dependent)
 ```
 
 `include/proof/dependent.hpp` を写して include するだけでもよい。ビルドするものは無い。
-このリポジトリをビルドして `ctest` を走らせると、素のコンパイラでヘッダが通ることを確かめる。
+このリポジトリをビルドして `ctest` を走らせると、素のコンパイラでヘッダが通ることを確かめる。同じことを push のたびに GitHub Actions でも回している（g++ と clang++ の両方）。
 
 ヘッダは C++17 だけで書いてあり、ほかに何も要らない。これ単体でも「不変条件を自分で持つ型」のふつうの利点がある。不変条件を確かめるのは、オブジェクトを作るところ 1 か所で済む。
 

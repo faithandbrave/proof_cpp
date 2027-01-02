@@ -3660,6 +3660,7 @@ def check_dependent_repo() -> int:
             name
             for name in (
                 "include/proof/dependent.hpp",
+                ".github/workflows/build.yml",
                 "README.md",
                 "README.ja.md",
                 "LICENSE",
