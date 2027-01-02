@@ -50,3 +50,11 @@ lemma doubling_is_monotone (a : int, b : int) {
     requires { 0 ≤ a × a ≤ b × b ≤ 1000 }
     ensures  { 2 * a ≤ 2 * b }
 }
+
+-- 成り立たない補題。段階が示せないので「不明」になり、以後の関数では仮定として
+-- 使わない。使ってしまうと、嘘の上に証明を積むことになる。
+-- A lemma that does not hold: its step cannot be shown, so it comes out unknown
+-- and is not assumed later. Assuming it would stack proofs on a falsehood.
+lemma tripling_is_not_doubling (n : int) by induction n {
+    ensures { sum_to n ≡ 3 * n }
+}
