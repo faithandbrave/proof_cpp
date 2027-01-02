@@ -2440,6 +2440,64 @@ class SolverTheoryTest(unittest.TestCase):
         )
 
 
+class DocumentedCodeTest(unittest.TestCase):
+    """文書に載せた C++ が、例として検証しているものであること。
+
+    検証していないコードを「通る」として載せると、通らないものを載せてしまう。
+    実際、公開したライブラリの README に `ranged<int, 0, 100>` へ 10 を足す例を
+    載せていたが、`add` の事前条件を満たさず通らなかった。その例は proof_cpp の
+    例には無く、README の雛形にだけ書かれていた。
+    Code shown as passing but never verified ends up not passing, as happened
+    with the shipped library's README.
+    """
+
+    ROOT = Path(__file__).resolve().parent.parent
+    # 書き方が違うだけのもの。README は 1 行に詰めて書くことがある。
+    SPELT_DIFFERENTLY = {
+        "int midpoint_naive(int lo, int hi) { return (lo + hi) / 2; }",
+        "template class Ring<int, 4>;",
+        "struct Plain { int a = 1; int b = 2; };",
+    }
+
+    def _corpus(self) -> str:
+        parts = [
+            path.read_text()
+            for path in sorted((self.ROOT / "examples").rglob("*.cpp"))
+        ]
+        parts += [
+            path.read_text() for path in sorted((self.ROOT / "include").rglob("*.h*"))
+        ]
+        return "\n".join(parts)
+
+    def test_every_shown_function_exists_as_an_example(self):
+        """文書の C++ に出てくる関数が、例の中にもあること。"""
+        corpus = self._corpus()
+        self.assertGreater(len(corpus), 10000, "例を読み取れていない")
+        missing = []
+        docs = [
+            self.ROOT / "README.ja.md",
+            self.ROOT / "tools" / "dependent-repo" / "README.md.in",
+            self.ROOT / "tools" / "dependent-repo" / "README.ja.md.in",
+        ]
+        for doc in docs:
+            for block in re.findall(r"```cpp\n(.*?)```", doc.read_text(), re.S):
+                for line in block.splitlines():
+                    stripped = line.strip()
+                    # 関数の定義らしい行だけを見る。
+                    if not re.match(r"^[\w:<>,\s*&]+\s+\w+\(", stripped):
+                        continue
+                    if stripped in self.SPELT_DIFFERENTLY:
+                        continue
+                    name = re.search(r"(\w+)\(", stripped)
+                    if name is None:
+                        continue
+                    if f"{name.group(1)}(" not in corpus:
+                        missing.append(f"{doc.name}: {stripped[:50]}")
+        self.assertEqual(
+            missing, [], "文書に載せた関数が例に無い（例として検証すること）"
+        )
+
+
 class ToolchainLimitTest(unittest.TestCase):
     """道具立ての都合で「できない」と書いたことが、いまも成り立つこと。
 
