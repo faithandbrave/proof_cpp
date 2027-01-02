@@ -1823,6 +1823,7 @@ int first_and_last(int* p, unsigned long n)
 
 #### ライブラリだけを単体で配る
 
+単体で配っているものは [faithandbrave/proof_cpp_dependent](https://github.com/faithandbrave/proof_cpp_dependent) にある。
 このライブラリはヘッダ 1 つで、C++17 のほかに何も要らない。
 proof_cpp を使わなくても「不変条件を自分で持つ型」としてのふつうの利点はある。
 単体で配れる形は、次で組み立てる。

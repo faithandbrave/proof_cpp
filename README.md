@@ -1489,6 +1489,7 @@ The whole of it is in [`examples/38-dependent/`](examples/38-dependent/) and [`e
 
 #### Shipping the library on its own
 
+It is shipped at [faithandbrave/proof_cpp_dependent](https://github.com/faithandbrave/proof_cpp_dependent).
 The library is a single header and needs nothing beyond C++17. Without proof_cpp it still gives the usual benefit of a type that holds its own invariant. A form that can be shipped on its own is built with:
 
 ```sh
