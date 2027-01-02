@@ -38,6 +38,7 @@ from .parse import (
     overrides,
     parse_module,
     strip_template_args,
+    thunk_target,
 )
 from .symexec import _ALIAS_LIMIT as DEFAULT_ALIAS_LIMIT
 from .symexec import Obligation, UnsupportedConstruct, Verifier
@@ -1975,6 +1976,12 @@ def verify_function(
         if wanted in (canonical_name(actual), canonical_name(strip_template_args(actual))):
             label = actual
     print(f"── 関数 {label}  [{func.symbol}] " + "─" * max(0, 46 - len(label) - len(func.symbol)))
+    target = thunk_target(func.symbol)
+    if target != func.symbol:
+        print(
+            "  これは呼び出し調整のための中継（thunk）で、コンパイラが作る。"
+            f"行き先: {demangle(target)}"
+        )
 
     verifier = Verifier(
         module,
