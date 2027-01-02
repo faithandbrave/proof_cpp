@@ -15,6 +15,156 @@ C++ source ──clang -fclangir──▶ ClangIR ──[ proof_cpp ]──▶ L
 mode to pass. What a contract is written in is a separate matter: the notation takes both AnTT spellings
 and ASCII ones.
 
+## What it buys you
+
+A test picks inputs and runs them. This verifier keeps inputs symbolic, so a function of two `int`s faces all 2^64 combinations at once -- proving `midpoint_safe` takes 0.3 s. A sanitizer sees the path that ran; this sees every path, without running any.
+
+| Means | What it sees | What comes out |
+|---|---|---|
+| Tests | The paths the chosen inputs took | The input that failed |
+| Sanitizers (UBSan / ASan) | The path that ran | The violation where it was hit |
+| Static analysis | Every path, approximated | Warnings, false positives among them |
+| proof_cpp | Every path, symbolically | A counterexample (a concrete input), or a proof |
+
+Nothing is approximated, so what comes back is a counterexample or a proof rather than a warning. A counterexample names the inputs and the line, so it reproduces as it stands.
+
+```
+── 関数 midpoint_naive  [_Z14midpoint_naiveii] ────────────
+  契約の出どころ: 仕様ファイル、本体から読み取った効果
+  検証条件: 2 件（証明 0 / 反例 2 / 不明 0）
+  [反例] 未定義動作: 符号付き整数のオーバーフロー
+         符号付き整数の加算によるオーバーフロー（!s32i）
+         該当: examples/01-integer/midpoint.cpp:5:13
+                   return (lo + hi) / 2;
+                           ^
+         反例: hi = 2147483646, lo = 1073741829
+```
+
+Contracts live outside the source, in a `.proof` file, so nothing in existing code has to change to begin. Without a contract the undefined-behaviour checks still apply. LLVM IR is emitted only when the proof goes through, which is what makes this fit into a build ([Wiring it into a build](#wiring-it-into-a-build)).
+
+Leaving the language alone is the other reason for this position in the pipeline. Rather than constraining the language the way Rust or Rattle does, it takes the C++ that is already written.
+
+## Contents
+
+- [What it buys you](#what-it-buys-you) -- against tests, sanitizers and static analysis
+- [What is actually proved](#what-is-actually-proved) -- what a proof here claims
+- [How this differs from a proof assistant (Lean and the like)](#how-this-differs-from-a-proof-assistant-lean-and-the-like) -- automation against expressive power
+- [Requirements](#requirements) / [Usage](#usage)
+- [Why between ClangIR and LLVM IR?](#why-between-clangir-and-llvm-ir) -- the reason for this position
+
+What can be proved:
+
+- [Catching undefined behaviour](#catching-undefined-behaviour) -- lifetime, bounds, type punning, storage, iterators, NaN, uninitialised members
+- [Proving across function boundaries](#proving-across-function-boundaries) -- separate declaration and definition, inherited contracts, external input
+- [Control flow and termination](#control-flow-and-termination) -- loops, recursion, `goto`
+- [Resources and concurrency](#resources-and-concurrency) -- destructors, mutexes, deadlock
+- [Keeping exceptions inside the function](#keeping-exceptions-inside-the-function)
+- [How the C++ standard library is treated](#how-the-c-standard-library-is-treated)
+
+Writing and contents:
+
+- [Writing contracts](#writing-contracts) -- the notation
+- [What the prover knows](#what-the-prover-knows) -- the language and the target
+- [The examples](#the-examples) -- 88 categories, 144 translation units
+- [Meaning and limits of the verification](#meaning-and-limits-of-the-verification)
+- [FAQ](#faq)
+
+## What is actually proved
+
+When proof_cpp reports success, it has shown that for *every* input satisfying the preconditions,
+
+- no undefined behaviour occurs inside the function, and
+- if the function returns, the postconditions hold (partial correctness).
+
+The set of inputs is not finite, so this is not done by enumeration: inputs stay symbolic and the resulting formulas are discharged by the solver. Two `int` parameters span 2^64 combinations, yet proving `midpoint_safe` takes 0.3 s here, clang's own start-up included.
+
+One point deserves care: the range of the output is not inferred automatically — it is checked against what you wrote. Write `ensures 0 <= result && result <= 100` and that range is proved. Write nothing and the tool only says that no undefined behaviour occurs. That is the difference from abstract interpretation, which infers value ranges by itself.
+
+## How this differs from a proof assistant (Lean and the like)
+
+This verifier and a proof assistant such as Lean sit at opposite ends of the trade-off between automation and expressive power. Neither replaces the other, so the differences are set out here. This section is rewritten whenever the expressive power grows.
+
+| | proof_cpp | Lean and other proof assistants |
+|---|---|---|
+| Logic | First order: a decidable fragment (bit-vectors, arrays, IEEE 754) plus uninterpreted functions and limited quantifiers | Dependent type theory; higher order and inductive definitions alike |
+| How a proof is made | Verification conditions are generated and handed to an SMT solver; a person writes contracts, and lemmas where needed | A person builds it with tactics; automation assists |
+| Induction | Over an index only, split into a base case and a step for the solver | Over any inductive definition |
+| What the proof leaves behind | SMT-LIB2 per verification condition, plus a manifest; another solver can redo them (`--emit-proof` / `--recheck`). It carries the hashes of the source and the contracts, how the source was compiled, the versions of the tool and its rules, which checks were relaxed and which functions were never looked at, so what was proved and under what conditions can be read off the artifact | A proof term, recheckable by a small kernel |
+| What rechecking establishes | That the solver's answer was right; not that the query was the right one | That the proof follows the rules of the system |
+| What is verified | The ClangIR the compiler actually emits | A function written in that system, or a model built by hand |
+| What failure looks like | A counterexample, or "unknown" | The proof does not finish; the person stops |
+| Effort per function | A few lines of contract; total correctness of a binary search in five clauses and 0.4 s | Hours to days of hand-written proof |
+
+### Where the expressive power ends
+
+What can and cannot be stated is decided by one question: what can be quantified over. Here, that is **integers** -- and, through them, the **subscripts** of a contiguous region.
+
+| Quantified over | Can it be stated | Example |
+|-----------------|------------------|---------|
+| Integers | Yes | `∀ j. 0 ≤ j × j < n → a[j] ≡ 0`, `lemma … (n : int)` |
+| Elements of a contiguous region | Yes, by way of the subscript | `∀ j. … → a[j] ≤ a[j + 1]` |
+| Storage (a pointer itself) | No | "for any array whatsoever". A predicate expanded at a use site says it of that site only |
+| A recursive data structure | No | The length of a linked list, the height of a binary tree |
+| Functions and predicates | No | "an operation preserving a predicate P", which takes a predicate as an argument |
+| Types | No | "for any T". A template is handled one instantiation at a time |
+| Real numbers | No | A bound on the rounding error; floating point is the bits of IEEE 754 |
+
+Because integers are all that can be quantified over, invariants **can** be named and built upon (`predicate` / `ghost fn` / `lemma`), while induction **over a structure** cannot be done. A predicate such as `sorted a n` is expressible; "the result is a permutation of the input" is not, as a permutation quantifies over a correspondence (a bijection) between elements.
+
+The other limit is not what can be quantified over but what the solver can settle.
+
+- Non-linear bit-vector arithmetic (a product such as `n * (n + 1)`) is within reach when the range is bounded and nearly hopeless when it is not. Reading lemmas and axioms as mathematical integers is how that wall is avoided
+- A formula mixing program values (bit-vectors) with mathematical integers is heavy going for the solver. They mix where a specification-only function is applied to a program value
+- With a quantified premise around, satisfiability -- whether a path is reachable -- is almost never settled. When it is not, the path is taken to be reachable and a note says so
+
+### How far dependent types reach
+
+The largest single difference from Lean is whether the logic is a dependent type theory. This does not divide into can and cannot, so it is set out in three parts.
+
+**As refinement types, they can be written.** `{ n : int | 0 ≤ n }`, or an array of length `n`: dependence on a value carried as a predicate. `proof::ranged<T, Lo, Hi>` and `proof::fin<N>` in [`include/proof/dependent.hpp`](include/proof/dependent.hpp) are exactly this, and the verifier knows that library (see [Value-dependent types](#value-dependent-types-proofranged--prooffin)). Dafny, F\*, Liquid Haskell and Frama-C all do this with an SMT solver. A dependent pair (a Σ type) can be written too, as a struct with an invariant (`proof::sized<T>`), and a dependent function (a Π type) is just a contract that mentions the value of an argument.
+
+**Dependent types in full do not close automatically.** Once type-level computation, theorems over inductive data types, or deciding when two types are equal come into it, type checking needs a proof of an arbitrary proposition. That is outside the decidable fragment, and does not come down to anything an SMT solver can be handed. It is why a person writes proof terms in Lean or Agda.
+
+**C++ constrains this as well.** A C++ type cannot depend on a runtime value: only constants may be template arguments, so a type carrying its length, as `Vec n` does, cannot be given to the C++ code and never appears in ClangIR. Dependent types can live only on the specification side; a length fixed at run time has to be carried as a value, the way `proof::sized<T>` does.
+
+### Impossible in principle, versus not implemented
+
+[Meaning and limits of the verification](#meaning-and-limits-of-the-verification) sets these out in three groups.
+
+- **Impossible in principle** (undecidability around termination, liveness, whether the specification says what was meant). Changing method does not remove these
+- **Needs a different model** (memory ordering, thread interleaving, priority inversion, a template as opposed to an instantiation). Outside this design, but a different design reaches them
+- **Not in ClangIR** (the range of values of an unscoped enum with no fixed underlying type). Looking only at ClangIR cannot tell, but the same compiler yields it by another route
+- **Merely unimplemented** (`contract_assert` is all that is left; it goes in once Clang implements P2900)
+
+The third kind follows from this design taking ClangIR as its input. An unscoped enum with no fixed underlying type has a range of values fixed by its enumerators, and putting a value outside it in is undefined ([expr.static.cast]/10). In ClangIR the enum has already been lowered to that underlying type, and `static_cast<Small>(i)` appears as nothing more than `cir.cast integral %2 : !s32i -> !u32i`. Not even the enum's name occurs anywhere in the CIR, so the range check cannot be written there.
+
+That turned out not to mean "no amount of work on the verifier recovers it". Running the same compiler again under `-fsyntax-only -Xclang -ast-dump=json` yields both the enumerators' values and the position of each conversion, and matching those against the position a ClangIR operation carries fixes which conversion has to fall in which range. That is implemented as [`cirproof/astinfo.py`](cirproof/astinfo.py) ([the range of values of an enumeration](examples/51-enum/)). Where a position is not matched no check is added, so a miss falls on the side of staying quiet, as before.
+
+So what belongs in this kind is decided by whether stepping outside ClangIR recovers it. If it does, the gap is one of implementation; if it does not, it is a real limit. Nothing is left here at present.
+
+The limit of expressive power belongs to the second group. Widening what can be quantified over means leaving this decidable fragment, and at that moment the work moves to the side where a person writes the proof. How far the automatic side can be pushed is the question this design asks.
+
+### What a proof assistant can do and this verifier cannot
+
+- **Induction over a structure.** Induction over an index is available through `lemma … by induction`; induction over the structure of a list or a tree is not
+- **Higher-order properties:** a predicate taking a predicate, or quantification over functions as values
+- **Real numbers and analysis.** Floating point is treated as the bits of IEEE 754, so an analytic property such as a bound on the rounding error cannot be proved
+- **Refinement of an abstract data type.** There is no way to state that a C++ implementation corresponds to an operation on a mathematical set (a model field), which keeps the postconditions of code using the standard library to claims about concrete values
+- **Trust in the system itself.** A proof assistant rechecks its proof terms in a kernel, so what has to be trusted is tiny; here the SMT solver's answer is believed (see below)
+
+### What this verifier can do and a proof assistant cannot (not as it stands)
+
+- **It already knows what C++ means:** integer promotion, signed overflow, the ban on overlap in `memcpy`, the preconditions of the standard library. Doing the same in a proof assistant starts with formalising the semantics of C++
+- **What is verified is the compilation itself.** Not a model, but the ClangIR on its way down to LLVM IR, which leaves the gap between model and code nowhere above the level of ClangIR
+- **Nobody writes a proof.** Contracts alone are enough, and it runs as one stage of the build. Whether a tool can be added to an existing codebase is decided by this difference
+- **Properties peculiar to programs are picked up mechanically:** a cycle in lock acquisition order, a forgotten release, an invalidated iterator, an expired lifetime, a local handed to a thread
+
+### The difference in what has to be trusted
+
+A proof assistant trusts its kernel. This verifier trusts the SMT solver, ClangIR, the description of the target environment, the table of standard library contracts, and itself -- some fifteen thousand lines of Python. That last one is demonstrably the weak point: twelve holes that let a false proof through turned up while trying it out (a symbol recreated after being discarded, a precondition checked in the state after the call, `old` read at the wrong point, a callee's writes before it threw, and three cases of state added without being dropped). The axioms of a `ghost fn` and anything written with `proof_assume` are premises too, not obligations; the axioms are checked for contradiction and the report lists which ones were assumed.
+
+The first of those five can be dropped, with [the proof artifact](#leaving-the-proof-behind): once the queries are written out, another solver can redo them. The remaining four cannot. The verifier itself in particular has nothing answering to the small kernel that rechecks a proof term, and that is where the difference in trust from a proof assistant lies.
+
 ## Requirements
 
 - A Clang built with ClangIR enabled
@@ -261,7 +411,6 @@ The `at:` line of a counterexample is the source position, read from ClangIR's `
 
 `--fail-on` chooses how much counts as a failure: `refuted` for counterexamples alone, `unknown` for those and what could not be decided, and the default `any` for what was not verified as well.
 
-
 ## Why between ClangIR and LLVM IR?
 
 Most of the information needed to reason about undefined behaviour is lost on the way down to LLVM IR.
@@ -278,18 +427,260 @@ Most of the information needed to reason about undefined behaviour is lost on th
 
 At the same time, CIR sits below the AST, so overload resolution and template instantiation are already done and the semantics are unambiguous. Keeping structured control flow also pays off: verification conditions can be generated directly in the style of Hoare logic, instead of computing a fixed point over a set of basic blocks. Only a function with a `goto` in it is split into basic blocks, and there the labels are treated as cuts in the proof (see [Control flow written with goto](#control-flow-written-with-goto)).
 
-## What is actually proved
+## Catching undefined behaviour
 
-When proof_cpp reports success, it has shown that for *every* input satisfying the preconditions,
+These apply with no contract written. That no undefined behaviour occurs is checked for every input satisfying the preconditions.
 
-- no undefined behaviour occurs inside the function, and
-- if the function returns, the postconditions hold (partial correctness).
+### Pointer validity and lifetime
 
-The set of inputs is not finite, so this is not done by enumeration: inputs stay symbolic and the resulting formulas are discharged by the solver. Two `int` parameters span 2^64 combinations, yet proving `midpoint_safe` takes 0.1 s.
+ClangIR keeps scopes as `cir.scope` and destructor calls as `cir.cleanup.scope`, and distinguishes null through `cir.const #cir.ptr<null>`. The verifier therefore tracks whether each piece of storage is alive and checks validity at every dereference.
 
-One point deserves care: the range of the output is not inferred automatically — it is checked against what you wrote. Write `ensures 0 <= result && result <= 100` and that range is proved. Write nothing and the tool only says that no undefined behaviour occurs. That is the difference from abstract interpretation, which infers value ranges by itself.
+```
+$ ./verify examples/04-pointer/lifetime.cpp --all
+── function dangling ──
+  [counterexample] undefined behaviour: returning a pointer to an object whose lifetime ends
+         returning a pointer to `x`, local to the function
+── function use_after_scope ──
+  [counterexample] undefined behaviour: access to an object whose lifetime has ended
+         read of `y`, whose lifetime has ended
+── function ok_scope ──
+  → proved: no undefined behaviour, postconditions hold (partial correctness)
+```
 
-## When the declaration and the definition are in different files
+A pointer parameter is treated as something the caller may pass null for. Paths are split between pointing at valid storage and being null, so `deref` in [`examples/04-pointer/pointer.cpp`](examples/04-pointer/pointer.cpp) is refuted.
+
+```
+  [counterexample] undefined behaviour: dereference of a null pointer
+         counterexample: p = nullptr
+```
+
+To get it through, either narrow it with a precondition or rule it out in the function; both are proved.
+
+Where pointer parameters point at the same type, the case where the caller passes the same object -- aliasing -- is examined too. Since `f(&x, &x)` is allowed, assuming they are distinct would be a false proof.
+
+```cpp
+int write_then_divide(int* p, int* q)   // → counterexample: p and q are the same
+{
+    *p = 1;
+    *q = 0;
+    return 100 / *p;
+}
+```
+
+Adding `requires { p ≢ q }` proves the same body, moving the obligation to show they do not alias onto the caller.
+
+With three or more parameters, every way of partitioning them into groups that may be the same is laid out: five ways for three, from all distinct to all the same, and fifteen for four. In `rotate_three` the path where `a` and `b` are the same breaks `*a ≡ old(*b)`, and that partition comes out in the counterexample.
+
+```
+  [counterexample] postcondition
+         postcondition `* a ≡ old ( * b )`
+         counterexample: a and b are the same
+```
+
+The number of partitions climbs steeply with the count -- 52 for five, 203 for six, 877 for seven -- so six is as far as it goes by default, and beyond that a gap is reported instead. Six takes about four seconds in practice and seven about ten; `--alias-limit` moves the bound for anyone willing to pay for it.
+
+```
+fn deref_safe (p : int*) -> int {
+    requires { p ≢ nullptr }
+}
+```
+
+```cpp
+int deref_checked(int* p)   // proved with no contract
+{
+    if (p == nullptr) { return 0; }
+    return *p;
+}
+```
+
+### The bounds of a region passed as a pointer
+
+Unlike an array, a pointer carries no size. Declaring `size p` in the contract is what lets the subscript be checked against it. In real code it is the buffer and length passed as arguments, rather than a local array, where bounds are crossed.
+
+```
+fn checked (a : int*) (n : int) (i : int) -> int {
+    requires { a ≢ nullptr }
+    requires { size a ≡ n }
+    requires { 0 ≤ i × i < n }
+}
+```
+
+Declare the size without constraining the subscript and a counterexample comes back.
+
+```
+  [counterexample] undefined behaviour: out-of-bounds access
+         out-of-bounds access to `a` (element count from the `size` contract)
+         counterexample: a.size = 0, i = 2147483646, n = 0
+```
+
+Filling a range works the same way: `k <= n` yields a counterexample writing one past the end, while `k < n` proves both that the writes are in range and that the loop terminates.
+
+### Access through a type the object does not have
+
+Reading or writing an object through a type unrelated to its dynamic type is undefined behaviour ([basic.lval]/11). Optimisations assume this rule, so the usual way it surfaces is code that appears to work and breaks when optimised.
+
+```cpp
+int read_as_int(float f)
+{
+    return *reinterpret_cast<int*>(&f);
+}
+```
+
+```
+  [counterexample] undefined behaviour: access through another type
+         `f` is an object of `!cir.float`, read as `!s32i` ([basic.lval]/11)
+```
+
+What is allowed is the type of the object itself, the same type differing only in signedness, and access as `char`, `unsigned char` or `std::byte`. When an object is viewed as bytes it may be touched as a sequence of as many bytes as it is wide ([basic.types.general]/4), so anything inside `sizeof` is not out of bounds. The subscript counts bytes, so dividing by the width of an element settles which byte of which element it is: on a little-endian target the second byte of a `v` viewed as `unsigned char` is bits 8 to 15, and a byte of the second element of an array viewed as bytes can be read as well. A subscript that stays symbolic says the same thing: which element it is can be left as the subscript into storage and which bits as the amount to shift by, so a contract such as `k ≡ 0 → result ≡ v - (v / 256) * 256` is proved without splitting on the subscript.
+
+Access to an object placed in a byte array is let through. What is built with placement new lands there, and reporting it would hold correct code at fault. Because it leans that way, a shape that really is undefined behaviour — writing an `int` into `char buf[4]` — is missed.
+
+To copy the bits, use `memcpy`: that is a copy and not a reinterpretation, so nothing happens. The whole of it is in [`examples/46-aliasing/`](examples/46-aliasing/).
+
+### Acquiring and releasing storage
+
+The same mechanism covers storage management. Declare `allocates` on the function that acquires and `frees` on the one that releases.
+
+```cpp
+int* allocate_int() allocates(result);
+void free_int(int* p) frees(p);
+```
+
+Freed storage is treated as storage whose lifetime has ended, so the lifetime check catches any access after the release.
+
+| Check | What it means |
+|-------|---------------|
+| Forgotten release | Still held on leaving the function, except what is handed back as the return value |
+| Double free | Releasing storage that is not currently held |
+| Access after the release | Reading or writing storage that has been freed |
+
+```
+── function early_return ──
+  [counterexample] forgotten release of storage
+         storage was acquired and not released before leaving: return value of allocate_int()
+         counterexample: x = -1
+── function use_after_free ──
+  [counterexample] undefined behaviour: access to freed storage
+         read of `return value of allocate_int()`, already freed
+```
+
+### Validity of references and iterators
+
+A reference or iterator taken from a sequence becomes invalid once the sequence is modified. The container's storage carries a generation, the reference remembers the generation it was taken at, and the two are compared at each use.
+
+```cpp
+int dangling_reference(std::vector<int>& v)   // → counterexample
+{
+    int& r = v[0];
+    v.push_back(1);
+    return r;
+}
+
+int taken_again(std::vector<int>& v)          // → proved
+{
+    v.push_back(1);
+    int& r = v[0];
+    return r;
+}
+```
+
+Operations returning a reference (`operator[]` / `front` / `back` / `data` / `begin` / `end`) are declared with `derives`, and those changing the sequence (`push_back` / `insert` / `erase` / `clear` / `resize` / `reserve` / `assign`) with `invalidates`. The same clauses on your own container give the same check.
+
+An iterator is wrapped in `__wrap_iter` (libc++) or `__normal_iterator` (libstdc++) and comes back by value. There is no place to mark, so the variable holding it remembers which sequence and which generation it came from, and the dereference operators (`operator*` / `operator->` / `operator[]`) inherit that. Assignment and copy construction carry the origin over to the destination. Without that, tracking an iterator that was taken again stops right there.
+
+#### Across a function with no contract
+
+Calling a function with no contract leaves the caller unable to say anything about what happened inside. A function that modifies a sequence and invalidates iterators, one that allocates and returns, one that frees its argument -- all look like nothing from the outside. But the body is right there, so what it does can be read off it. Before verification each body is read and the effects that can be substituted for actual arguments (`invalidates` / `derives` / `allocates` / `frees`) are handed to the caller as a contract.
+
+In [`examples/13-invalidation/across_functions.cpp`](examples/13-invalidation/across_functions.cpp) the `push_back` inside `append` invalidates the caller's iterator, and the pointer `head` returns goes stale once the caller grows the sequence. The pair of `make`, which allocates and returns, and `dispose`, which frees its argument, is proved even though the allocation and the release sit in different functions. The kind of allocation is read off too, so releasing `new[]` storage with plain `delete` is reported.
+
+Only effects are inferred; preconditions and postconditions are not. Using a condition read from a body would quietly strengthen a specification nobody wrote, blurring what is declared and what merely happens to hold. Nor does the frame condition apply to inferred effects. Which storage a body writes is not being inferred, so "it is not declared, therefore it does not change" does not follow. Only what a person wrote counts as a declaration.
+
+The effects read off a body are treated as complete only when every call inside it was already known. A function read in full invalidates exactly when it is known to. One that could not be read in full -- because it calls an external function, say -- is treated as doing anything, and iterators taken from a sequence passed to it are considered invalidated. That is why a generation is carried forward rather than dropped: dropping it recreates a symbol of the same name, which then matches the stale iterator's generation. Something that ought to be invalid would come back valid, the most dangerous direction for a mistake to go.
+
+#### How a local's address gets out
+
+A local's lifetime ends when the function returns ([basic.life]/5). Besides returning its address there is storing it in a global or a member, and having a callee store it. Whether the destination outlives the function is decided by walking a cell's parents to the root. Storing it in a local's member matches the lifetimes, so that is not reported.
+
+The path through a callee is read off the body. `keep(int* p) { saved = p; }` puts what it is handed somewhere that outlives the call. The function is correct in itself, so what gets reported is the caller that handed it a local's address. Handing it static storage is fine.
+
+```
+── function stashed_through_call ──
+  [counterexample] undefined behaviour: a local's address is stored where it
+                   outlives the function
+         the address of the local `x` is handed to `keep`, which stores what it
+         is given somewhere that outlives the call
+```
+
+State such as whether a `std::optional` holds a value crosses a call the same way. `*o` after calling `fill(std::optional<int>& o) { o = 1; }` is proved, because the body of `fill` says a value goes in.
+
+C++ references never hold null, so a parameter that came from a reference is not split into a null case: ClangIR marks it `llvm.nonnull`, and that is read.
+
+### Keeping floating point away from NaN
+
+Floating point arithmetic is solved under the rules of IEEE 754. NaN is not undefined behaviour but a value the standard prescribes; an unintended one is usually a mistake all the same, so a contract can require its absence.
+
+```
+fn divide_guarded (a : double) (b : double) -> double {
+    requires { ¬ isnan a }
+    requires { ¬ isnan b }
+    requires { b ≢ 0.0 }
+    requires { ¬ isinf a × ¬ isinf b }
+
+    ensures  { ¬ isnan result }
+}
+```
+
+The predicates `isnan` / `isinf` / `isfinite` and decimal literals (`0.0`) are available. Comparisons and arithmetic are read under IEEE 754 whenever either side is floating point, which is enough to prove that `x != x` in `is_nan` is the test for NaN.
+
+Every floating point operation can also be checked for NaN and infinity without writing a contract.
+
+```
+$ ./verify examples/14-float/nan.cpp --check-nan --all
+  [counterexample] floating point: the result is NaN
+         counterexample: a = +∞, b = -∞
+  [counterexample] floating point: the result is infinite
+         counterexample: a = -8.98847e+307, b = 2
+```
+
+Rounding is fixed to round-to-nearest-even.
+
+A `long double` is handled too. ClangIR carries the type used for its representation inside it (`!cir.long_double<!cir.double>`), and the width is taken from there. Here it is the same 64 bits as a `double`, but in C++ it is a distinct type, and [access through one as the other](#access-through-a-type-the-object-does-not-have) is not treated as the same. An x87 extended double (80 bits) is solved as the format with 15 exponent bits and 64 significand bits.
+
+### A member the constructor forgot to initialise
+
+A call to a constructor is replaced by its contract, as any call is. That alone would mean the callee wrote all of it, and a forgotten member would disappear. The body of a constructor is visible, so the members it writes are counted and the rest are left uninitialised.
+
+```cpp
+struct Pair {
+    int a_;
+    int b_;
+    Pair(int a) : a_(a) {}       // b_ is never initialised
+    int sum() const { return a_ + b_; }
+};
+```
+
+```
+  [counterexample] undefined behaviour: read of an indeterminate value
+         uninitialised `p.b_` is read
+```
+
+It is caught even when the read is inside the callee: what members a callee reads is known when its body is visible, so the call site can establish it.
+
+```
+  [counterexample] undefined behaviour: read of an indeterminate value
+         uninitialised `p.b_` is read by `Pair::sum`
+```
+
+The constructor for the complete object appears as a call to the constructor for the base object and nothing else (C1 and C2 under the Itanium ABI). Following that call is the only way to learn anything, so a call to another constructor of the same class is followed. Where `this` goes to some other function instead, or the object is copied or filled wholesale, what was initialised cannot be settled; there the verifier falls back on treating it as initialised. Falling back that way can miss a forgotten member, but it never reports one that is not there.
+
+Assigning a member after construction and then reading it is not a forgotten member, so nothing happens. The whole of it is in [`examples/45-ctor/`](examples/45-ctor/).
+
+## Proving across function boundaries
+
+Properties that do not close within one function. A callee's contract is assumed, and its preconditions are discharged at the call site.
+
+### When the declaration and the definition are in different files
 
 The most ordinary C++ arrangement has the declaration in a header, the definition in a `.cpp`, and the caller in yet another `.cpp`. There are two routes to writing a contract once and using it on both sides, and [`examples/28-translation-unit/`](examples/28-translation-unit/) has both of them working.
 
@@ -312,7 +703,7 @@ int clamp_to(int value, int hi)
 
 A contract whose function is not in this translation unit's ClangIR draws a warning. A name in the source's own `<source>.proof` that cannot be matched is taken for a misspelling and fails, with the closest name offered; a file given with `-s` only warns, since library contracts cover other translation units. `--strict-spec` makes those fail too.
 
-### A class declared in a header
+#### A class declared in a header
 
 A member's name appears only in ClangIR's `cir.get_member`, so a contract cannot name a member unless code in this translation unit touches it. A type block takes the layout instead, which is what a translation unit holding only the header needs.
 
@@ -330,7 +721,7 @@ A constructor is written `Stack::Stack` and a destructor `Stack::~Stack`. The sa
 
 The whole of it is in [`examples/29-class/`](examples/29-class/).
 
-### A contract on a template
+#### A contract on a template
 
 Only instantiations appear in ClangIR, never the template itself, so only instantiations can be proved. A function template is named `add<int>` and a member function of a class template `Box<int>::twice`.
 
@@ -375,13 +766,13 @@ The arguments have to be written out. `--instantiate twice`, a bare name, does n
 
 The whole of it is in [`examples/36-template/`](examples/36-template/).
 
-### Why the template itself cannot be proved
+#### Why the template itself cannot be proved
 
 That ClangIR holds only instantiations is not an accident of implementation but a consequence of what C++ templates are. The meaning of a template's body is not fixed until its arguments are: name lookup of dependent names (two-phase lookup), overload resolution, `if constexpr`, `sizeof`, and above all **specialisation** -- `vector<bool>`, where one argument makes the body another thing entirely. Anything proved of a template once is false as soon as one specialisation exists.
 
 The code generator stops at the same place: a declaration with a dependent type is dropped (`CIRGenTypes.cpp` returns on `isDependentType()`). Emitting CIR with parameterised types would mean adding type parameters to the CIR types themselves and a generation path over dependent ASTs -- and then, to fix the meaning of a body without its arguments, a mechanism that constrains the interface completely, the way Rust's trait bounds do. A C++ concept constrains syntax, not meaning. This is not something a compiler option adds; it is another language. Rattle and Rust can prove things about generics as generics because their languages bind that down.
 
-### Virtual calls, and inheriting the base's contract
+#### Virtual calls, and inheriting the base's contract
 
 Where a virtual call goes is not known until the dynamic type is. For the caller it is summarised by **the contract written on the static type alone**.
 
@@ -425,7 +816,7 @@ Conversion to a virtual base (`Scaled*` to `Reading*`) goes through as well. The
 
 The whole of it is in [`examples/42-virtual/`](examples/42-virtual/).
 
-## Verification across function boundaries
+### Verification across function boundaries
 
 Function calls are not inlined; they are replaced by the callee's contract.
 
@@ -443,7 +834,7 @@ Each function is thus verified independently, while the chain of obligations gua
   → proved: no undefined behaviour, postconditions hold (partial correctness)
 ```
 
-## What a callee may modify
+### What a callee may modify
 
 List in `modifies` the storage a function writes. At the call site only that storage is reset to an unknown value; everything else keeps what the caller already knew.
 
@@ -521,7 +912,7 @@ int after_bump()      // → result ≡ 1 is proved
 }
 ```
 
-## Handling external input
+### Handling external input
 
 Nothing can be assumed about values that come from user input or from a file. The return value of a function without a body (an external declaration) is treated as *any* value the type admits: 0 to 255 for `unsigned char`, `INT_MIN` to `INT_MAX` for `int`.
 
@@ -553,144 +944,7 @@ Contracts on functions without a body are assumed, not verified (where trust is 
 
 The trust boundary therefore collects in one place, which narrows what has to be audited. Whether you chose to validate the input (`apply_checked`) or to state the external guarantee as an assumption (`apply_trusted`) is visible both in the source and in the report.
 
-## Proving that a loop terminates
-
-A measure written in `decreases` brings termination into the proof. It carries two obligations: that the measure strictly decreases on each iteration, and that it never goes below zero. Both holding means the loop finishes in finitely many steps.
-
-```
-fn sum_to (n : int) -> int {
-    requires { 0 ≤ n × n ≤ 1000 }
-
-    invariant { 0 ≤ i × i ≤ n }
-    invariant { s ≡ i * (i - 1) / 2 }
-    decreases { n - i }
-
-    ensures   { result ≡ n * (n - 1) / 2 }
-}
-```
-
-Only when every loop in a function has a measure and all of them are proved does the report change to total correctness.
-
-```
-  → proved: no undefined behaviour, always terminates, postconditions hold (total correctness)
-```
-
-For a loop that does not terminate, which of the two obligations fails tells the cause apart. In [`examples/02-loop/termination.cpp`](examples/02-loop/termination.cpp), `forgot_to_advance` never advances `i`, so the measure does not fall; `countdown_by_two` subtracts two at a time and steps over zero, so the lower bound fails.
-
-```
-  [counterexample] termination (the measure decreases)
-  [counterexample] termination (lower bound of the measure)
-```
-
-## Proving that a recursion ends
-
-`decreases` applies to self-calls as well as to loops. Checking that the measure falls across the call and never goes below zero shows that the recursion has finite depth.
-
-```
-fn digit_sum (n : int) -> int {
-    requires { 0 ≤ n }
-    decreases { n }
-    ensures  { 0 ≤ result × result ≤ n }
-}
-```
-
-The postcondition may also be assumed of the recursive call. Phrasing it as "the digit sum never exceeds the number itself" is what lets the addition be shown not to overflow at the same time.
-
-```
-── function digit_sum ──
-  → proved: no undefined behaviour, always terminates, postconditions hold (total correctness)
-```
-
-`no_progress`, which forgets to reduce its argument, fails the decrease; `even_only`, which reduces by two, steps over zero and fails the lower bound.
-
-## Access through a type the object does not have
-
-Reading or writing an object through a type unrelated to its dynamic type is undefined behaviour ([basic.lval]/11). Optimisations assume this rule, so the usual way it surfaces is code that appears to work and breaks when optimised.
-
-```cpp
-int read_as_int(float f)
-{
-    return *reinterpret_cast<int*>(&f);
-}
-```
-
-```
-  [counterexample] undefined behaviour: access through another type
-         `f` is an object of `!cir.float`, read as `!s32i` ([basic.lval]/11)
-```
-
-What is allowed is the type of the object itself, the same type differing only in signedness, and access as `char`, `unsigned char` or `std::byte`. When an object is viewed as bytes it may be touched as a sequence of as many bytes as it is wide ([basic.types.general]/4), so anything inside `sizeof` is not out of bounds. The subscript counts bytes, so dividing by the width of an element settles which byte of which element it is: on a little-endian target the second byte of a `v` viewed as `unsigned char` is bits 8 to 15, and a byte of the second element of an array viewed as bytes can be read as well. A subscript that stays symbolic says the same thing: which element it is can be left as the subscript into storage and which bits as the amount to shift by, so a contract such as `k ≡ 0 → result ≡ v - (v / 256) * 256` is proved without splitting on the subscript.
-
-Access to an object placed in a byte array is let through. What is built with placement new lands there, and reporting it would hold correct code at fault. Because it leans that way, a shape that really is undefined behaviour — writing an `int` into `char buf[4]` — is missed.
-
-To copy the bits, use `memcpy`: that is a copy and not a reinterpretation, so nothing happens. The whole of it is in [`examples/46-aliasing/`](examples/46-aliasing/).
-
-## A member the constructor forgot to initialise
-
-A call to a constructor is replaced by its contract, as any call is. That alone would mean the callee wrote all of it, and a forgotten member would disappear. The body of a constructor is visible, so the members it writes are counted and the rest are left uninitialised.
-
-```cpp
-struct Pair {
-    int a_;
-    int b_;
-    Pair(int a) : a_(a) {}       // b_ is never initialised
-    int sum() const { return a_ + b_; }
-};
-```
-
-```
-  [counterexample] undefined behaviour: read of an indeterminate value
-         uninitialised `p.b_` is read
-```
-
-It is caught even when the read is inside the callee: what members a callee reads is known when its body is visible, so the call site can establish it.
-
-```
-  [counterexample] undefined behaviour: read of an indeterminate value
-         uninitialised `p.b_` is read by `Pair::sum`
-```
-
-The constructor for the complete object appears as a call to the constructor for the base object and nothing else (C1 and C2 under the Itanium ABI). Following that call is the only way to learn anything, so a call to another constructor of the same class is followed. Where `this` goes to some other function instead, or the object is copied or filled wholesale, what was initialised cannot be settled; there the verifier falls back on treating it as initialised. Falling back that way can miss a forgotten member, but it never reports one that is not there.
-
-Assigning a member after construction and then reading it is not a forgotten member, so nothing happens. The whole of it is in [`examples/45-ctor/`](examples/45-ctor/).
-
-## A destructor releasing what it declared
-
-A destructor that says `frees(owned)` can be established from its body alone. When a destructor is verified on its own, `this` is an object that came from outside, so where the resource its member points at came from is unknown. Taking the declaration at its word — this object is holding it — makes it possible to ask whether the body really releases it.
-
-```cpp
-struct FileGuard {
-    std::FILE* f;
-
-    explicit FileGuard(std::FILE* handle) pre(arg1 != nullptr) owns(arg1) : f(handle) {}
-    ~FileGuard() frees(owned) { std::fclose(f); }
-};
-```
-
-```
-── function FileGuard::~FileGuard ──
-  → proved: no undefined behaviour, and the postcondition holds (partial correctness)
-```
-
-A destructor that forgets to release comes out as a leak, and one that releases twice as a double release.
-
-```
-  [counterexample] a resource is not released
-         storage acquired is not released before the function returns: *arg0.f
-  [counterexample] double release
-         `*arg0.f` is released without having been acquired (possible double release)
-```
-
-Writing `owns` is itself the declaration that this object holds a resource, so where nothing is declared to release it, an object of that class leaves the resource behind every time it dies. Where no member of the class declares a release at all, that is raised as a note (handing ownership to another member -- a `release()` -- is a design too, so a single one is enough to keep quiet).
-
-```
-  [note] `ForgottenGuard::ForgottenGuard` declares `owns`, and no member of
-         `ForgottenGuard` declares a release
-```
-
-Which member is the resource is not written in the declaration, so the assumption is made only where there is exactly one pointer member: with two or more it would amount to demanding the release of something never held. What kind of acquisition it was — `new`, `malloc` or `fopen` — is not known from the declaration either, so a mismatch between acquisition and release is not asked here. That is established at the caller, against the place it was acquired.
-
-## Pointers to functions and to member functions
+### Pointers to functions and to member functions
 
 Even when the target of a call sits in a variable, the target's contract is used as it is, as long as what went into that variable is followed: a local, a member of a struct, or the result of a choice all behave the same.
 
@@ -729,7 +983,61 @@ When the target cannot be followed — a function pointer taken as a parameter, 
 
 The whole of it is in [`examples/44-funcptr/`](examples/44-funcptr/).
 
-## Control flow written with goto
+## Control flow and termination
+
+Termination is treated apart from partial correctness. Given a measure -- a quantity that decreases -- the proof extends to the function returning at all.
+
+### Proving that a loop terminates
+
+A measure written in `decreases` brings termination into the proof. It carries two obligations: that the measure strictly decreases on each iteration, and that it never goes below zero. Both holding means the loop finishes in finitely many steps.
+
+```
+fn sum_to (n : int) -> int {
+    requires { 0 ≤ n × n ≤ 1000 }
+
+    invariant { 0 ≤ i × i ≤ n }
+    invariant { s ≡ i * (i - 1) / 2 }
+    decreases { n - i }
+
+    ensures   { result ≡ n * (n - 1) / 2 }
+}
+```
+
+Only when every loop in a function has a measure and all of them are proved does the report change to total correctness.
+
+```
+  → proved: no undefined behaviour, always terminates, postconditions hold (total correctness)
+```
+
+For a loop that does not terminate, which of the two obligations fails tells the cause apart. In [`examples/02-loop/termination.cpp`](examples/02-loop/termination.cpp), `forgot_to_advance` never advances `i`, so the measure does not fall; `countdown_by_two` subtracts two at a time and steps over zero, so the lower bound fails.
+
+```
+  [counterexample] termination (the measure decreases)
+  [counterexample] termination (lower bound of the measure)
+```
+
+### Proving that a recursion ends
+
+`decreases` applies to self-calls as well as to loops. Checking that the measure falls across the call and never goes below zero shows that the recursion has finite depth.
+
+```
+fn digit_sum (n : int) -> int {
+    requires { 0 ≤ n }
+    decreases { n }
+    ensures  { 0 ≤ result × result ≤ n }
+}
+```
+
+The postcondition may also be assumed of the recursive call. Phrasing it as "the digit sum never exceeds the number itself" is what lets the addition be shown not to overflow at the same time.
+
+```
+── function digit_sum ──
+  → proved: no undefined behaviour, always terminates, postconditions hold (total correctness)
+```
+
+`no_progress`, which forgets to reduce its argument, fails the decrease; `even_only`, which reduces by two, steps over zero and fails the lower bound.
+
+### Control flow written with goto
 
 A function with a `goto` has a body split into basic blocks, and a jump can go forwards or backwards. The verifier cuts the body at the labels and follows the jumps.
 
@@ -771,69 +1079,47 @@ Without an invariant the jump is unrolled. If a path still has not finished afte
 
 The cleanup idiom inherited from C is confirmed without a line of contract. Even where the releases a path owes depend on which acquisition failed, nothing leaks on any path and nothing is released twice. `two_buffers` in [`examples/43-goto/jump.cpp`](examples/43-goto/jump.cpp) has that shape; `double_release` mistakes its target and passes a release twice, and `skips_init`, which jumps over an assignment, is caught as a read of an indeterminate value.
 
-## Pointer validity and lifetime
+## Resources and concurrency
 
-ClangIR keeps scopes as `cir.scope` and destructor calls as `cir.cleanup.scope`, and distinguishes null through `cir.const #cir.ptr<null>`. The verifier therefore tracks whether each piece of storage is alive and checks validity at every dereference.
+That what was acquired is released, and that the order of acquisition agrees.
 
-```
-$ ./verify examples/04-pointer/lifetime.cpp --all
-── function dangling ──
-  [counterexample] undefined behaviour: returning a pointer to an object whose lifetime ends
-         returning a pointer to `x`, local to the function
-── function use_after_scope ──
-  [counterexample] undefined behaviour: access to an object whose lifetime has ended
-         read of `y`, whose lifetime has ended
-── function ok_scope ──
-  → proved: no undefined behaviour, postconditions hold (partial correctness)
-```
+### A destructor releasing what it declared
 
-A pointer parameter is treated as something the caller may pass null for. Paths are split between pointing at valid storage and being null, so `deref` in [`examples/04-pointer/pointer.cpp`](examples/04-pointer/pointer.cpp) is refuted.
-
-```
-  [counterexample] undefined behaviour: dereference of a null pointer
-         counterexample: p = nullptr
-```
-
-To get it through, either narrow it with a precondition or rule it out in the function; both are proved.
-
-Where pointer parameters point at the same type, the case where the caller passes the same object -- aliasing -- is examined too. Since `f(&x, &x)` is allowed, assuming they are distinct would be a false proof.
+A destructor that says `frees(owned)` can be established from its body alone. When a destructor is verified on its own, `this` is an object that came from outside, so where the resource its member points at came from is unknown. Taking the declaration at its word — this object is holding it — makes it possible to ask whether the body really releases it.
 
 ```cpp
-int write_then_divide(int* p, int* q)   // → counterexample: p and q are the same
-{
-    *p = 1;
-    *q = 0;
-    return 100 / *p;
-}
+struct FileGuard {
+    std::FILE* f;
+
+    explicit FileGuard(std::FILE* handle) pre(arg1 != nullptr) owns(arg1) : f(handle) {}
+    ~FileGuard() frees(owned) { std::fclose(f); }
+};
 ```
 
-Adding `requires { p ≢ q }` proves the same body, moving the obligation to show they do not alias onto the caller.
-
-With three or more parameters, every way of partitioning them into groups that may be the same is laid out: five ways for three, from all distinct to all the same, and fifteen for four. In `rotate_three` the path where `a` and `b` are the same breaks `*a ≡ old(*b)`, and that partition comes out in the counterexample.
-
 ```
-  [counterexample] postcondition
-         postcondition `* a ≡ old ( * b )`
-         counterexample: a and b are the same
+── function FileGuard::~FileGuard ──
+  → proved: no undefined behaviour, and the postcondition holds (partial correctness)
 ```
 
-The number of partitions climbs steeply with the count -- 52 for five, 203 for six, 877 for seven -- so six is as far as it goes by default, and beyond that a gap is reported instead. Six takes about four seconds in practice and seven about ten; `--alias-limit` moves the bound for anyone willing to pay for it.
+A destructor that forgets to release comes out as a leak, and one that releases twice as a double release.
 
 ```
-fn deref_safe (p : int*) -> int {
-    requires { p ≢ nullptr }
-}
+  [counterexample] a resource is not released
+         storage acquired is not released before the function returns: *arg0.f
+  [counterexample] double release
+         `*arg0.f` is released without having been acquired (possible double release)
 ```
 
-```cpp
-int deref_checked(int* p)   // proved with no contract
-{
-    if (p == nullptr) { return 0; }
-    return *p;
-}
+Writing `owns` is itself the declaration that this object holds a resource, so where nothing is declared to release it, an object of that class leaves the resource behind every time it dies. Where no member of the class declares a release at all, that is raised as a note (handing ownership to another member -- a `release()` -- is a design too, so a single one is enough to keep quiet).
+
+```
+  [note] `ForgottenGuard::ForgottenGuard` declares `owns`, and no member of
+         `ForgottenGuard` declares a release
 ```
 
-## Mutexes and deadlock
+Which member is the resource is not written in the declaration, so the assumption is made only where there is exactly one pointer member: with two or more it would amount to demanding the release of something never held. What kind of acquisition it was — `new`, `malloc` or `fopen` — is not known from the declaration either, so a mismatch between acquisition and release is not asked here. That is established at the caller, against the place it was acquired.
+
+### Mutexes and deadlock
 
 Acquiring and releasing a lock is written with `acquires` / `releases`, an extension that C++ contracts do not have. `lock` and `unlock` have no body, so only the annotations reach the verifier.
 
@@ -882,7 +1168,7 @@ Starvation itself -- that every thread eventually proceeds -- can be neither pro
 
 In [`examples/06-concurrency/mutex.cpp`](examples/06-concurrency/mutex.cpp), `order_ab` and `order_ba` are each correct on their own; only together do they show that a deadlock is possible.
 
-### Tracking locks inside a class
+#### Tracking locks inside a class
 
 A deadlock is not decided by any one function. It is decided by which functions take which locks in which order, and by which threads may call them. Every function here is treated as callable from any thread. Nothing narrows the callers, so "several threads calling a class's functions as they please" is exactly what the check assumes.
 
@@ -990,138 +1276,6 @@ On a path that leaves through a `throw`, whether what was acquired has been rele
          storage acquired is not released before the function returns: storage acquired with malloc
          at: examples/15-exception/noexcept.cpp:104:9
                        throw std::runtime_error("bad");
-```
-
-## Keeping floating point away from NaN
-
-Floating point arithmetic is solved under the rules of IEEE 754. NaN is not undefined behaviour but a value the standard prescribes; an unintended one is usually a mistake all the same, so a contract can require its absence.
-
-```
-fn divide_guarded (a : double) (b : double) -> double {
-    requires { ¬ isnan a }
-    requires { ¬ isnan b }
-    requires { b ≢ 0.0 }
-    requires { ¬ isinf a × ¬ isinf b }
-
-    ensures  { ¬ isnan result }
-}
-```
-
-The predicates `isnan` / `isinf` / `isfinite` and decimal literals (`0.0`) are available. Comparisons and arithmetic are read under IEEE 754 whenever either side is floating point, which is enough to prove that `x != x` in `is_nan` is the test for NaN.
-
-Every floating point operation can also be checked for NaN and infinity without writing a contract.
-
-```
-$ ./verify examples/14-float/nan.cpp --check-nan --all
-  [counterexample] floating point: the result is NaN
-         counterexample: a = +∞, b = -∞
-  [counterexample] floating point: the result is infinite
-         counterexample: a = -8.98847e+307, b = 2
-```
-
-Rounding is fixed to round-to-nearest-even.
-
-A `long double` is handled too. ClangIR carries the type used for its representation inside it (`!cir.long_double<!cir.double>`), and the width is taken from there. Here it is the same 64 bits as a `double`, but in C++ it is a distinct type, and [access through one as the other](#access-through-a-type-the-object-does-not-have) is not treated as the same. An x87 extended double (80 bits) is solved as the format with 15 exponent bits and 64 significand bits.
-
-## Validity of references and iterators
-
-A reference or iterator taken from a sequence becomes invalid once the sequence is modified. The container's storage carries a generation, the reference remembers the generation it was taken at, and the two are compared at each use.
-
-```cpp
-int dangling_reference(std::vector<int>& v)   // → counterexample
-{
-    int& r = v[0];
-    v.push_back(1);
-    return r;
-}
-
-int taken_again(std::vector<int>& v)          // → proved
-{
-    v.push_back(1);
-    int& r = v[0];
-    return r;
-}
-```
-
-Operations returning a reference (`operator[]` / `front` / `back` / `data` / `begin` / `end`) are declared with `derives`, and those changing the sequence (`push_back` / `insert` / `erase` / `clear` / `resize` / `reserve` / `assign`) with `invalidates`. The same clauses on your own container give the same check.
-
-An iterator is wrapped in `__wrap_iter` (libc++) or `__normal_iterator` (libstdc++) and comes back by value. There is no place to mark, so the variable holding it remembers which sequence and which generation it came from, and the dereference operators (`operator*` / `operator->` / `operator[]`) inherit that. Assignment and copy construction carry the origin over to the destination. Without that, tracking an iterator that was taken again stops right there.
-
-### Across a function with no contract
-
-Calling a function with no contract leaves the caller unable to say anything about what happened inside. A function that modifies a sequence and invalidates iterators, one that allocates and returns, one that frees its argument -- all look like nothing from the outside. But the body is right there, so what it does can be read off it. Before verification each body is read and the effects that can be substituted for actual arguments (`invalidates` / `derives` / `allocates` / `frees`) are handed to the caller as a contract.
-
-In [`examples/13-invalidation/across_functions.cpp`](examples/13-invalidation/across_functions.cpp) the `push_back` inside `append` invalidates the caller's iterator, and the pointer `head` returns goes stale once the caller grows the sequence. The pair of `make`, which allocates and returns, and `dispose`, which frees its argument, is proved even though the allocation and the release sit in different functions. The kind of allocation is read off too, so releasing `new[]` storage with plain `delete` is reported.
-
-Only effects are inferred; preconditions and postconditions are not. Using a condition read from a body would quietly strengthen a specification nobody wrote, blurring what is declared and what merely happens to hold. Nor does the frame condition apply to inferred effects. Which storage a body writes is not being inferred, so "it is not declared, therefore it does not change" does not follow. Only what a person wrote counts as a declaration.
-
-The effects read off a body are treated as complete only when every call inside it was already known. A function read in full invalidates exactly when it is known to. One that could not be read in full -- because it calls an external function, say -- is treated as doing anything, and iterators taken from a sequence passed to it are considered invalidated. That is why a generation is carried forward rather than dropped: dropping it recreates a symbol of the same name, which then matches the stale iterator's generation. Something that ought to be invalid would come back valid, the most dangerous direction for a mistake to go.
-
-### How a local's address gets out
-
-A local's lifetime ends when the function returns ([basic.life]/5). Besides returning its address there is storing it in a global or a member, and having a callee store it. Whether the destination outlives the function is decided by walking a cell's parents to the root. Storing it in a local's member matches the lifetimes, so that is not reported.
-
-The path through a callee is read off the body. `keep(int* p) { saved = p; }` puts what it is handed somewhere that outlives the call. The function is correct in itself, so what gets reported is the caller that handed it a local's address. Handing it static storage is fine.
-
-```
-── function stashed_through_call ──
-  [counterexample] undefined behaviour: a local's address is stored where it
-                   outlives the function
-         the address of the local `x` is handed to `keep`, which stores what it
-         is given somewhere that outlives the call
-```
-
-State such as whether a `std::optional` holds a value crosses a call the same way. `*o` after calling `fill(std::optional<int>& o) { o = 1; }` is proved, because the body of `fill` says a value goes in.
-
-C++ references never hold null, so a parameter that came from a reference is not split into a null case: ClangIR marks it `llvm.nonnull`, and that is read.
-
-## The bounds of a region passed as a pointer
-
-Unlike an array, a pointer carries no size. Declaring `size p` in the contract is what lets the subscript be checked against it. In real code it is the buffer and length passed as arguments, rather than a local array, where bounds are crossed.
-
-```
-fn checked (a : int*) (n : int) (i : int) -> int {
-    requires { a ≢ nullptr }
-    requires { size a ≡ n }
-    requires { 0 ≤ i × i < n }
-}
-```
-
-Declare the size without constraining the subscript and a counterexample comes back.
-
-```
-  [counterexample] undefined behaviour: out-of-bounds access
-         out-of-bounds access to `a` (element count from the `size` contract)
-         counterexample: a.size = 0, i = 2147483646, n = 0
-```
-
-Filling a range works the same way: `k <= n` yields a counterexample writing one past the end, while `k < n` proves both that the writes are in range and that the loop terminates.
-
-## Acquiring and releasing storage
-
-The same mechanism covers storage management. Declare `allocates` on the function that acquires and `frees` on the one that releases.
-
-```cpp
-int* allocate_int() allocates(result);
-void free_int(int* p) frees(p);
-```
-
-Freed storage is treated as storage whose lifetime has ended, so the lifetime check catches any access after the release.
-
-| Check | What it means |
-|-------|---------------|
-| Forgotten release | Still held on leaving the function, except what is handed back as the return value |
-| Double free | Releasing storage that is not currently held |
-| Access after the release | Reading or writing storage that has been freed |
-
-```
-── function early_return ──
-  [counterexample] forgotten release of storage
-         storage was acquired and not released before leaving: return value of allocate_int()
-         counterexample: x = -1
-── function use_after_free ──
-  [counterexample] undefined behaviour: access to freed storage
-         read of `return value of allocate_int()`, already freed
 ```
 
 ## How the C++ standard library is treated
@@ -1649,7 +1803,6 @@ The examples are split into one directory per category. Their comments are writt
 | [`alias.cpp`](examples/04-pointer/alias.cpp) / [`alias.proof`](examples/04-pointer/alias.proof) | Aliasing | Examines the case where two, and three, pointer parameters point at the same object, splitting the paths by partition |
 | [`struct_stride.cpp`](examples/04-pointer/struct_stride.cpp) | The range when walking a pointer to a struct | Members are separate storage, so without checking the range where a member is taken, an out-of-range position turns into storage at offset zero and is caught nowhere after. The stride is the struct's real size, padding included. Both ends of a whole-object copy (`cir.copy`) are checked as well |
 
-
 ### 05-contract
 
 | Example | Subject | Result |
@@ -1764,7 +1917,6 @@ The examples are split into one directory per category. Their comments are writt
 | [`malloc.cpp`](examples/18-cmemory/malloc.cpp) / [`malloc.proof`](examples/18-cmemory/malloc.proof) | Returning null | Catches unchecked use, a leak on one path, and release with `delete` |
 | [`memset.cpp`](examples/18-cmemory/memset.cpp) | Whether the length fits in the region | The region's byte size is the element size, padding included, times the count. Without the size of a class or struct, what fits is reported as out of bounds. The body of a CIR struct omits padding, which is recovered with the alignment rules |
 
-
 ### 17-buffer
 
 | Example | Subject | Result |
@@ -1783,7 +1935,6 @@ The examples are split into one directory per category. Their comments are writt
 |---------|---------|--------|
 | [`noexcept.cpp`](examples/15-exception/noexcept.cpp) / [`noexcept.proof`](examples/15-exception/noexcept.proof) | Exception propagation | Catches paths where `value()` or `at()` throws out of a function declared not to throw. The body of a catch clause is verified too, from the state at the throw: a division by zero there is refuted, and so is a resource acquired in the try and released only after it |
 | [`catch_all.cpp`](examples/15-exception/catch_all.cpp) | `catch (...)` versus a catch listing types | `catch (...)` catches whatever arrives, so it can be said that nothing leaves through it. A catch listing types is certain where the type matches what is thrown; caught by a base class it is certain under public single non-virtual inheritance, whose base is followed through the type info; private, virtual and multiple inheritance are not followed and are reported as unchecked. Which handler applies is not looked at, so every handler is executed and the path of one that does not apply is required as well. Even where the destination is certain the handler's body is executed, so a rethrow such as `catch (...) { throw; }` is caught |
-
 
 ### 14-float
 
@@ -1826,7 +1977,6 @@ The examples are split into one directory per category. Their comments are writt
 |---------|---------|--------|
 | [`stack.hpp`](examples/29-class/stack.hpp) / [`stack.cpp`](examples/29-class/stack.cpp) / [`stack.proof`](examples/29-class/stack.proof) | A fixed-capacity stack | A declared member layout, a constructor's contract, a type invariant. Pushing without checking the capacity is a counterexample |
 | [`stack.proof`](examples/29-class/stack.proof) | Where a type invariant does not apply | Where the invariant of an object from outside is assumed, a pointer member whose target is not tracked cannot be referred to by name, and the clause is reported as not applied. Dropped silently, the writer would go on believing it holds |
-
 
 ### 30-units
 
@@ -2396,90 +2546,77 @@ On encountering this the tool prints `[unsupported]` or `[not verified]` and doe
 
 The dials between cost and precision are a separate matter. How far a loop is unrolled (`unroll`) and how many pointer parameters are examined for aliasing (`--alias-limit`) both stop by default and report a gap, and both go further when raised. That is a choice about what to pay, not something out of reach.
 
-## How this differs from a proof assistant (Lean and the like)
+## FAQ
 
-This verifier and a proof assistant such as Lean sit at opposite ends of the trade-off between automation and expressive power. Neither replaces the other, so the differences are set out here. This section is rewritten whenever the expressive power grows.
+### Is discharging this with an SMT solver theorem proving?
 
-| | proof_cpp | Lean and other proof assistants |
+As logic, yes. The negation of the desired property is shown unsatisfiable, which is a proof of a theorem in a decidable fragment of first-order logic. That it is not enumeration shows in the timing: a function of two `int`s is done in 0.3 s.
+
+In another sense no, and that is where Lean differs.
+
+| | proof_cpp | Lean and the like |
 |---|---|---|
-| Logic | First order: a decidable fragment (bit-vectors, arrays, IEEE 754) plus uninterpreted functions and limited quantifiers | Dependent type theory; higher order and inductive definitions alike |
-| How a proof is made | Verification conditions are generated and handed to an SMT solver; a person writes contracts, and lemmas where needed | A person builds it with tactics; automation assists |
-| Induction | Over an index only, split into a base case and a step for the solver | Over any inductive definition |
-| What the proof leaves behind | SMT-LIB2 per verification condition, plus a manifest; another solver can redo them (`--emit-proof` / `--recheck`). It carries the hashes of the source and the contracts, how the source was compiled, the versions of the tool and its rules, which checks were relaxed and which functions were never looked at, so what was proved and under what conditions can be read off the artifact | A proof term, recheckable by a small kernel |
-| What rechecking establishes | That the solver's answer was right; not that the query was the right one | That the proof follows the rules of the system |
-| What is verified | The ClangIR the compiler actually emits | A function written in that system, or a model built by hand |
-| What failure looks like | A counterexample, or "unknown" | The proof does not finish; the person stops |
-| Effort per function | A few lines of contract; total correctness of a binary search in 0.65 s | Hours to days of hand-written proof |
+| What remains | The answer, and the query it came from, re-solvable as SMT-LIB2 | The proof term itself |
+| What re-checking confirms | That the solver's answer is right | That the proof follows the rules of the system |
+| Soundness of the system | Z3 is trusted | Traceable down to a small kernel |
 
-### Where the expressive power ends
+So "proved" holds given Z3, ClangIR and this verifier itself. What is taken on trust is listed under [what has to be trusted](#the-difference-in-what-has-to-be-trusted). A proof artifact (`--emit-proof`) carries the query and its assumptions, so another solver can discharge it again (`--recheck`).
 
-What can and cannot be stated is decided by one question: what can be quantified over. Here, that is **integers** -- and, through them, the **subscripts** of a contiguous region.
+### How does this differ from sanitizers (UBSan / ASan)?
 
-| Quantified over | Can it be stated | Example |
-|-----------------|------------------|---------|
-| Integers | Yes | `∀ j. 0 ≤ j × j < n → a[j] ≡ 0`, `lemma … (n : int)` |
-| Elements of a contiguous region | Yes, by way of the subscript | `∀ j. … → a[j] ≤ a[j + 1]` |
-| Storage (a pointer itself) | No | "for any array whatsoever". A predicate expanded at a use site says it of that site only |
-| A recursive data structure | No | The length of a linked list, the height of a binary tree |
-| Functions and predicates | No | "an operation preserving a predicate P", which takes a predicate as an argument |
-| Types | No | "for any T". A template is handled one instantiation at a time |
-| Real numbers | No | A bound on the rounding error; floating point is the bits of IEEE 754 |
+A sanitizer sees only the path that actually ran. Without an input that takes that path, a violation sitting there never surfaces. This verifier keeps inputs symbolic and covers every input satisfying the preconditions.
 
-Because integers are all that can be quantified over, invariants **can** be named and built upon (`predicate` / `ghost fn` / `lemma`), while induction **over a structure** cannot be done. A predicate such as `sorted a n` is expressible; "the result is a permutation of the input" is not, as a permutation quantifies over a correspondence (a bijection) between elements.
+The cost is the contract, and the forms that cannot be discharged. A sanitizer always answers when run; this one sometimes answers "unknown".
 
-The other limit is not what can be quantified over but what the solver can settle.
+### How does this differ from static analysis (clang-tidy, cppcheck)?
 
-- Non-linear bit-vector arithmetic (a product such as `n * (n + 1)`) is within reach when the range is bounded and nearly hopeless when it is not. Reading lemmas and axioms as mathematical integers is how that wall is avoided
-- A formula mixing program values (bit-vectors) with mathematical integers is heavy going for the solver. They mix where a specification-only function is applied to a program value
-- With a quantified premise around, satisfiability -- whether a path is reachable -- is almost never settled. When it is not, the path is taken to be reachable and a note says so
+Static analysis approximates, so warnings land on forms that cannot actually occur. What comes back here is a counterexample or a proof, and a counterexample is a concrete input. Nothing is approximated, so there are no false positives -- "unknown" takes their place.
 
-### How far dependent types reach
+It also differs from abstract interpretation, which infers ranges. The range of a result is not inferred here: what is written is what gets verified.
 
-The largest single difference from Lean is whether the logic is a dependent type theory. This does not divide into can and cannot, so it is set out in three parts.
+### Is the cost of writing contracts worth it?
 
-**As refinement types, they can be written.** `{ n : int | 0 ≤ n }`, or an array of length `n`: dependence on a value carried as a predicate. `proof::ranged<T, Lo, Hi>` and `proof::fin<N>` in [`include/proof/dependent.hpp`](include/proof/dependent.hpp) are exactly this, and the verifier knows that library (see [Value-dependent types](#value-dependent-types-proofranged--prooffin)). Dafny, F\*, Liquid Haskell and Frama-C all do this with an SMT solver. A dependent pair (a Σ type) can be written too, as a struct with an invariant (`proof::sized<T>`), and a dependent function (a Π type) is just a contract that mentions the value of an argument.
+It depends. Total correctness of a binary search -- no out-of-bounds access, it always terminates, and the result lies between `-1` and `n` -- is five clauses, seventeen verification conditions and 0.4 s. Saying that the element at the position found really equals `key`, or that nothing matches when none is found, needs quantifiers, which is another matter. Relations between values, on the other hand, such as "this sequence is sorted", bring in quantifiers, and then even a two-line function with no loop can fall outside any practical time ([where the expressive power ends](#where-the-expressive-power-ends) has the measurements).
 
-**Dependent types in full do not close automatically.** Once type-level computation, theorems over inductive data types, or deciding when two types are equal come into it, type checking needs a proof of an arbitrary proposition. That is outside the decidable fragment, and does not come down to anything an SMT solver can be handed. It is why a person writes proof terms in Lean or Agda.
+### Where does one start on an existing codebase?
 
-**C++ constrains this as well.** A C++ type cannot depend on a runtime value: only constants may be template arguments, so a type carrying its length, as `Vec n` does, cannot be given to the C++ code and never appears in ClangIR. Dependent types can live only on the specification side; a length fixed at run time has to be carried as a value, the way `proof::sized<T>` does.
+Contracts sit in a separate `.proof` file, so the source needs no change. With no contract the undefined-behaviour checks still apply, so one translation unit can be run as it is and contracts added where counterexamples appear. `--only` narrows it to a function.
 
-### Impossible in principle, versus not implemented
+### Do tests become unnecessary?
 
-[Meaning and limits of the verification](#meaning-and-limits-of-the-verification) sets these out in three groups.
+No. What is proved is the contract as written; whether the contract states the right thing is a separate question, and a contract that says the wrong thing is not caught by a proof.
 
-- **Impossible in principle** (undecidability around termination, liveness, whether the specification says what was meant). Changing method does not remove these
-- **Needs a different model** (memory ordering, thread interleaving, priority inversion, a template as opposed to an instantiation). Outside this design, but a different design reaches them
-- **Not in ClangIR** (the range of values of an unscoped enum with no fixed underlying type). Looking only at ClangIR cannot tell, but the same compiler yields it by another route
-- **Merely unimplemented** (`contract_assert` is all that is left; it goes in once Clang implements P2900)
+### Is code that passes free of bugs?
 
-The third kind follows from this design taking ClangIR as its input. An unscoped enum with no fixed underlying type has a range of values fixed by its enumerators, and putting a value outside it in is undefined ([expr.static.cast]/10). In ClangIR the enum has already been lowered to that underlying type, and `static_cast<Small>(i)` appears as nothing more than `cir.cast integral %2 : !s32i -> !u32i`. Not even the enum's name occurs anywhere in the CIR, so the range check cannot be written there.
+That cannot be claimed. What can is that for inputs satisfying the preconditions, no undefined behaviour occurs and the stated postconditions hold. What is assumed is listed under [what has to be trusted](#the-difference-in-what-has-to-be-trusted): ClangIR, Z3, the description of the target, and the verifier itself, which is not among the things it proves.
 
-That turned out not to mean "no amount of work on the verifier recovers it". Running the same compiler again under `-fsyntax-only -Xclang -ast-dump=json` yields both the enumerators' values and the position of each conversion, and matching those against the position a ClangIR operation carries fixes which conversion has to fall in which range. That is implemented as [`cirproof/astinfo.py`](cirproof/astinfo.py) ([the range of values of an enumeration](examples/51-enum/)). Where a position is not matched no check is added, so a miss falls on the side of staying quiet, as before.
+### Are there false negatives?
 
-So what belongs in this kind is decided by whether stepping outside ClangIR recovers it. If it does, the gap is one of implementation; if it does not, it is a real limit. Nothing is left here at present.
+Yes, and the deliberate ones are listed under [what has to be trusted](#the-difference-in-what-has-to-be-trusted). An object passed to a function with no contract, for instance, is taken to have been initialised by it -- the choice that keeps `fill(&p)` from being flagged, at the price of missing the case where it really was not initialised.
 
-The limit of expressive power belongs to the second group. Widening what can be quantified over means leaving this decidable fragment, and at that moment the work moves to the side where a person writes the proof. How far the automatic side can be pushed is the question this design asks.
+### How does this relate to C++26 contracts (P2900)?
 
-### What a proof assistant can do and this verifier cannot
+P2900 checks at run time; this proves statically. The notation is kept close: `pre`, `post` and binding the result are spelled as in P2900. Clang has not implemented P2900, so the `annotate` attribute stands in for now ([Writing contracts](#writing-contracts)). `contract_assert` is a statement and cannot ride on an attribute, so it is out of reach; `proof_assert` in the body says the same thing.
 
-- **Induction over a structure.** Induction over an index is available through `lemma … by induction`; induction over the structure of a list or a tree is not
-- **Higher-order properties:** a predicate taking a predicate, or quantification over functions as values
-- **Real numbers and analysis.** Floating point is treated as the bits of IEEE 754, so an analytic property such as a bound on the rounding error cannot be proved
-- **Refinement of an abstract data type.** There is no way to state that a C++ implementation corresponds to an operation on a mathematical set (a model field), which keeps the postconditions of code using the standard library to claims about concrete values
-- **Trust in the system itself.** A proof assistant rechecks its proof terms in a kernel, so what has to be trusted is tiny; here the SMT solver's answer is believed (see below)
+### Why not move to Rust?
 
-### What this verifier can do and a proof assistant cannot (not as it stands)
+What Rust's borrow checking prevents is mostly lifetime errors and data races. Arithmetic overflow is caught at run time in a debug build and wraps by default in a release build; an out-of-range subscript is always a run-time check. This verifier proves those statically. That Rust and Rattle can prove a generic as a generic comes from constraints in the language, which C++ does not offer ([why the template itself cannot be proved](#why-the-template-itself-cannot-be-proved)). What is on offer here is the C++ already written, taken as it is.
 
-- **It already knows what C++ means:** integer promotion, signed overflow, the ban on overlap in `memcpy`, the preconditions of the standard library. Doing the same in a proof assistant starts with formalising the semantics of C++
-- **What is verified is the compilation itself.** Not a model, but the ClangIR on its way down to LLVM IR, which leaves the gap between model and code nowhere above the level of ClangIR
-- **Nobody writes a proof.** Contracts alone are enough, and it runs as one stage of the build. Whether a tool can be added to an existing codebase is decided by this difference
-- **Properties peculiar to programs are picked up mechanically:** a cycle in lock acquisition order, a forgotten release, an invalidated iterator, an expired lifetime, a local handed to a thread
+### Can templates be proved?
 
-### The difference in what has to be trusted
+Only instantiations. What appears in ClangIR is the instantiated function, so a contract names it as `add<int>`. Why the template itself is out of reach is under [why the template itself cannot be proved](#why-the-template-itself-cannot-be-proved).
 
-A proof assistant trusts its kernel. This verifier trusts the SMT solver, ClangIR, the description of the target environment, the table of standard library contracts, and itself -- some fifteen thousand lines of Python. That last one is demonstrably the weak point: twelve holes that let a false proof through turned up while trying it out (a symbol recreated after being discarded, a precondition checked in the state after the call, `old` read at the wrong point, a callee's writes before it threw, and three cases of state added without being dropped). The axioms of a `ghost fn` and anything written with `proof_assume` are premises too, not obligations; the axioms are checked for contradiction and the report lists which ones were assumed.
+### How much of the standard library does it know?
 
-The first of those five can be dropped, with [the proof artifact](#leaving-the-proof-behind): once the queries are written out, another solver can redo them. The remaining four cannot. The verifier itself in particular has nothing answering to the small kernel that rechecks a proof term, and that is where the difference in trust from a proof assistant lies.
+The preconditions, postconditions, exceptions and complexity the standard states, as far as the 197 entries of the table copy them: dereferencing `std::optional`, the bounds of `std::vector::operator[]`, iterator validity, overlap in `memcpy`, and more. Only part of the standard is copied, so a function it does not know is treated as a function with no contract -- everything it might have touched is discarded.
+
+### How much slower does the build get?
+
+Per function it depends on how the contract is written. The whole example suite -- 428 checks over 88 categories and 144 translation units -- finishes in a few minutes here. Contracts with quantifiers are the exception, and there the unit is minutes rather than seconds.
+
+### Is it ready for production?
+
+Not yet. Quantifiers put some forms out of reach, the standard-library table copies only part of the standard, and writing contracts still leaves plenty of ranges to be spelled out by hand. What works and what does not is set out under [meaning and limits of the verification](#meaning-and-limits-of-the-verification).
 
 ## Structure of the implementation
 

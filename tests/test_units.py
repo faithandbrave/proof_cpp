@@ -2750,6 +2750,119 @@ class ClauseReasonTest(unittest.TestCase):
         self.assertGreaterEqual(len(stdlib.ENTRIES), 150)
 
 
+class ReadmeEntryCountTest(unittest.TestCase):
+    """README が書いている照合表の項目数が、実際と合っていること。
+
+    項目を足すたびに README の数がずれる。カテゴリ数と翻訳単位数は既に
+    見張っているので、同じ形で項目数も見る。
+
+    The entry count the READMEs state, kept in step with the table itself.
+    """
+
+    def test_the_readmes_state_the_table_size(self) -> None:
+        import re
+
+        root = Path(symexec.__file__).parent.parent
+        source = (root / "cirproof" / "stdlib.py").read_text(encoding="utf-8")
+        entries = len(re.findall(r"(?m)^\s*_entry\(", source))
+        self.assertGreater(entries, 100, "照合表を読み取れていない")
+        for name, wanted in (
+            ("README.ja.md", f"照合表に写した {entries} 項目"),
+            ("README.md", f"the {entries} entries of the table"),
+        ):
+            text = (root / name).read_text(encoding="utf-8")
+            with self.subTest(readme=name):
+                self.assertIn(wanted, text, f"{name} の項目数が古い（実際は {entries}）")
+
+
+class ReadmeTimingTest(unittest.TestCase):
+    """README が書いている所要時間が、1 つの組に揃っていること。
+
+    同じ証明の所要を複数の箇所で書いており、片方だけ直すとずれる。実際
+    `midpoint_safe` を 0.1 秒、二分探索を 0.65 秒と書いたまま、実測が
+    0.3 秒と 0.4 秒になっていた。測り直したときに全部直す。
+
+    ここで見るのは「書いてある数が、許した組に入っているか」である。実測
+    そのものは ClangIR が要るので、計測は手で行って、この一覧を更新する。
+
+    The same proof's timing appears in several places; fixing one leaves the
+    others stale, as happened when the measured times moved.
+    """
+
+    #: 実測して許している値。測り直したらここを更新する。
+    ALLOWED = {"0.3", "0.4"}
+
+    def test_every_timing_is_one_of_the_measured_ones(self) -> None:
+        import re
+
+        root = Path(symexec.__file__).parent.parent
+        seen = 0
+        for name in ("README.ja.md", "README.md"):
+            text = (root / name).read_text(encoding="utf-8")
+            for m in re.finditer(r"(\d+\.\d+) (?:秒|s\b)", text):
+                seen += 1
+                with self.subTest(readme=name, value=m.group(1)):
+                    self.assertIn(
+                        m.group(1),
+                        self.ALLOWED,
+                        f"{name} に実測と違う所要 {m.group(0)} がある",
+                    )
+        self.assertGreaterEqual(seen, 8, "所要時間の記述を読み取れていない")
+
+
+class ReadmeSampleRunTest(unittest.TestCase):
+    """冒頭に載せた実行結果が、実物と同じ形をしていること。
+
+    「何がうれしいのか」に貼った反例は、読み手が最初に見る出力である。手で
+    書くと実物とずれる。実際、初めに貼ったものは `該当: 3 行目` と書いて
+    いたが、未定義動作の報告は `ファイル:行:桁` と該当行の抜き書きを出す。
+    引数名も `a`/`b` と書いていたが実物は `lo`/`hi` である。
+
+    ここで見るのは、見本が実物の書式に従っているかである。出力そのものを
+    作るには ClangIR が要るので、書式を決めている文字列と突き合わせる。
+
+    A counterexample pasted by hand drifts from the real output, as the first
+    one did: it named a line number where the real report gives file:line:col
+    with the offending source line, and invented parameter names.
+    """
+
+    def test_the_opening_sample_follows_the_real_format(self) -> None:
+        root = Path(symexec.__file__).parent.parent
+        for name in ("README.ja.md", "README.md"):
+            text = (root / name).read_text(encoding="utf-8")
+            start = text.index("── 関数 midpoint_naive")
+            sample = text[start:text.index("```", start)]
+            with self.subTest(readme=name):
+                # 実物が出す並びに従っていること。
+                self.assertIn("  契約の出どころ: ", sample)
+                self.assertIn("  検証条件: ", sample)
+                self.assertIn("  [反例] ", sample)
+                # 未定義動作の該当は `ファイル:行:桁` で出る。
+                self.assertRegex(sample, r"該当: \S+\.cpp:\d+:\d+")
+                # 反例の引数名は、例の実物に合っていること。
+                self.assertIn("反例: hi = ", sample)
+                self.assertNotIn("反例: a = ", sample)
+
+    def test_the_sample_names_parameters_the_example_has(self) -> None:
+        """見本の引数名が、その例のソースに実在すること。"""
+        import re
+
+        root = Path(symexec.__file__).parent.parent
+        source = (root / "examples/01-integer/midpoint.cpp").read_text(
+            encoding="utf-8"
+        )
+        text = (root / "README.ja.md").read_text(encoding="utf-8")
+        start = text.index("── 関数 midpoint_naive")
+        sample = text[start:text.index("```", start)]
+        names = re.findall(r"(?:反例: |, )([A-Za-z_]\w*) = ", sample)
+        self.assertTrue(names, "見本に反例の値が無い")
+        for name in names:
+            with self.subTest(parameter=name):
+                self.assertRegex(
+                    source, rf"\bint {name}\b", f"`{name}` が例のソースに無い"
+                )
+
+
 class DocumentedCodeTest(unittest.TestCase):
     """文書に載せた C++ が、例として検証しているものであること。
 
