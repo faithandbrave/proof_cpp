@@ -751,10 +751,20 @@ class StdlibTest(unittest.TestCase):
             _relaxed_note(frozenset({"out-of-bounds", "signed-overflow"}), None, "any"),
             ["out-of-bounds", "signed-overflow"],
         )
-        self.assertEqual(
-            _relaxed_note(frozenset(), Path("b.json"), "refuted"),
-            ["基準線 b.json", "--fail-on refuted"],
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            baseline = Path(tmp) / "b.json"
+            baseline.write_text("{}\n")
+            note = _relaxed_note(frozenset(), baseline, "refuted")
+        self.assertEqual(len(note), 2)
+        self.assertTrue(
+            note[0].startswith("基準線 b.json ("), f"道筋が残っている: {note[0]}"
         )
+        self.assertNotIn(
+            str(Path(tmp)), note[0], "手元の道筋が記録に残っている"
+        )
+        self.assertEqual(note[1], "--fail-on refuted")
 
     def test_a_relaxed_certificate_says_so(self) -> None:
         """緩めて書き出した成果物が、そのことを目録に残すこと。

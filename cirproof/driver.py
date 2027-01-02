@@ -2259,7 +2259,11 @@ def _relaxed_note(
     """
     note = sorted(ignore_kinds or [])
     if baseline is not None:
-        note.append(f"基準線 {baseline}")
+        path = Path(baseline)
+        digest = (
+            cert_mod.sha256_file(path)[:16] if path.exists() else "読めなかった"
+        )
+        note.append(f"基準線 {path.name} ({digest})")
     if fail_on != "any":
         note.append(f"--fail-on {fail_on}")
     return note
