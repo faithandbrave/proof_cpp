@@ -6,3 +6,8 @@ fn both_ways<Evil> (a : int) (b : int) (comp : Evil) -> bool {
     ensures { result ≡ 0 }
     throws { false }
 }
+
+fn self_compare<AlwaysTrue> (a : int) (comp : AlwaysTrue) -> bool {
+    ensures { result ≡ 0 }
+    throws { false }
+}

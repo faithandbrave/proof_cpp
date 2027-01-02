@@ -28,3 +28,24 @@ bool both_ways(int a, int b, C comp)
 }
 
 bool use_it(int x, int y) { return both_ways(x, y, Evil{}); }
+
+// 状態を持たないが、法則を破る比較子。記憶域を書き換えないので、書き込みの
+// 検査では捕まらない。引数を読まずに定数を返すことで見分ける。
+// A comparator with no state that still breaks a law. It writes to no storage,
+// so a check for writes misses it; what gives it away is returning a constant
+// without reading its arguments.
+struct AlwaysTrue {
+    bool operator()(int, int) const { return true; }
+};
+
+// 証明できない: 非反射性を破るので、公理を仮定に使わない。
+// 実行すると true を返す。
+// Not proved: irreflexivity is broken, so the axioms are not assumed. Run it
+// and it returns true.
+template <std::strict_weak_order<int, int> C>
+bool self_compare(int a, C comp)
+{
+    return comp(a, a);
+}
+
+bool use_always(int x) { return self_compare(x, AlwaysTrue{}); }

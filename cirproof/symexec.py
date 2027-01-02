@@ -1167,14 +1167,23 @@ class Verifier:
             return loaded if z3.is_bv(loaded) else None
         return raw if z3.is_bv(raw) else None
 
-    def _body_looks_pure(self, symbol: str) -> str | None:
-        """本体が見えるとき、その関数が記憶域を書き換えていないか。
+    def _body_breaks_concept(self, symbol: str) -> str | None:
+        """本体が見えるとき、コンセプトの要件を満たしていないと分かるか。
 
-        コンセプトが課す要件は仮定として置くが、本体が同じ翻訳単位にあるなら
-        確かめられる。書き換えていれば、要件を満たしていないので仮定を外す。
+        公理は仮定として置くが、本体が同じ翻訳単位にあるなら、満たしていない
+        ことが分かる場合がある。分かったら仮定を外す。外さないと偽の証明に
+        なる（状態を持つ比較子で実際になった）。
 
-        返すのは、書き換えている場合にその理由。純粋に見えるなら None。
+        ここで見るのは 2 つある。
+
+          記憶域への書き込み  呼ぶたびに答えが変わりうる（`Evil`）
+          定数を返す本体      法則を破りうる（`return true;` は非反射性を破る）
+
+        返すのは、満たしていないと分かる場合にその理由。分からなければ None。
         見えない本体については何も言えないので None を返す（仮定のまま）。
+
+        なお、満たしていることを確かめてはいない。本体から法則そのものを
+        証明するのは別の作りで、README の「これから」に書いた段階 3 にあたる。
         """
         callee = self.module.funcs.get(symbol)
         if callee is None or not callee.body:
@@ -1194,6 +1203,29 @@ class Verifier:
                 return "本体が、自分で確保したのではない記憶域へ書き込んでいる"
             if "cir.get_global" in head:
                 return "本体が大域変数に触れている"
+        # 引数の値を読まずに定数を返す本体。`return true;` は非反射性を破るが、
+        # 記憶域は書き換えないので、書き込みの検査では捕まらない。
+        #
+        # 引数は、まず局所へ写されてから読まれる（`cir.store %arg1, %2` のあと
+        # `cir.load %2`）。`this` と戻り値も同じ形で読まれるので、引数を写した
+        # 先だけを追う。これを分けないと、`std::equal_to` まで止まる。
+        holds_arg: set[str] = set()
+        for op in callee.body:
+            m = re.search(r"cir\.store\s+(%arg\d+)\s*,\s*(%[\w.]+)", op.header)
+            # `this` は第 1 引数に来る。比較の対象ではないので外す。
+            if m is not None and m.group(1) != "%arg0":
+                holds_arg.add(m.group(2))
+        reads_arg = any(
+            re.search(r"cir\.load[^%]*(%[\w.]+)", op.header)
+            and re.search(r"cir\.load[^%]*(%[\w.]+)", op.header).group(1) in holds_arg
+            for op in callee.body
+        )
+        returns_const = any(
+            re.search(r"cir\.const\s+#(true|false)\b", op.header)
+            for op in callee.body
+        )
+        if returns_const and not reads_arg:
+            return "本体が引数を読まずに定数を返している"
         return None
 
     def _constrained_callable(self, symbol: str) -> str | None:
@@ -1216,7 +1248,7 @@ class Verifier:
             return None
         # 本体が見えて、それが要件を満たしていないなら、公理を置かない。
         # 置くと偽の証明になる（状態を持つ比較子で実際になった）。
-        if self._body_looks_pure(symbol) is not None:
+        if self._body_breaks_concept(symbol) is not None:
             return None
         for concept in concepts:
             if axioms.requirements_for(concept) is not None:
@@ -7582,7 +7614,7 @@ class Verifier:
             # 縛られているかは、純粋性の判定を外して見る。`_constrained_callable`
             # は純粋でないものに None を返すので、そのままでは「縛られていない」
             # と区別が付かず、理由を報告できない。
-            impure = self._body_looks_pure(symbol)
+            impure = self._body_breaks_concept(symbol)
             bound = bool(
                 self.current_symbol
                 and constraining_concepts(self.current_symbol)

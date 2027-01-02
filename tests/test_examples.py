@@ -457,6 +457,13 @@ CASES = [
         ["事後条件"],
     ),
     (
+        "90-ordering/violating.cpp",
+        "c++20",
+        {"only": ["self_compare<AlwaysTrue>"]},
+        1,
+        ["事後条件"],
+    ),
+    (
         "90-ordering/equivalence.cpp",
         "c++20",
         {"only": ["same_as_self<std::equal_to<int>>"]},
