@@ -2363,16 +2363,39 @@ class ReadmeLinkTest(unittest.TestCase):
             if path.is_dir() and path.name[0].isdigit()
         )
         units = len(list((self.ROOT / "examples").glob("*/*.cpp")))
-        for name, pattern in (
-            ("README.ja.md", f"全 {categories} カテゴリ・{units} 翻訳単位"),
-            ("README.md", f"all {units} translation units of the examples across the {categories} categories"),
-        ):
+        # 決まった 1 つの言い回しだけを見ると、別の書き方で書いた箇所が腐る。
+        # 実際、README を並べ替えたときに目次と FAQ へ「88 カテゴリ 144 翻訳
+        # 単位」と書いたが、この検査が見ていたのは「全 88 カテゴリ・144 翻訳
+        # 単位」の 1 か所だけだった。数のほうから全部拾う。
+        import re
+
+        for name in ("README.ja.md", "README.md"):
             text = (self.ROOT / name).read_text(encoding="utf-8")
-            self.assertIn(
-                pattern,
-                text,
-                f"{name} の数え方が古い（いま {categories} カテゴリ・{units} 翻訳単位）",
-            )
+            found = 0
+            for m in re.finditer(
+                r"(\d+)\s*(?:カテゴリ|categories)", text, re.IGNORECASE
+            ):
+                found += 1
+                with self.subTest(readme=name, where=m.start()):
+                    self.assertEqual(
+                        int(m.group(1)),
+                        categories,
+                        f"{name} のカテゴリ数が古い（いま {categories}）",
+                    )
+            for m in re.finditer(
+                r"(\d+)\s*(?:翻訳単位|translation units)", text, re.IGNORECASE
+            ):
+                found += 1
+                with self.subTest(readme=name, where=m.start()):
+                    self.assertEqual(
+                        int(m.group(1)),
+                        units,
+                        f"{name} の翻訳単位数が古い（いま {units}）",
+                    )
+            with self.subTest(readme=name):
+                self.assertGreaterEqual(
+                    found, 4, f"{name} から数え方を読み取れていない"
+                )
 
     def test_every_example_is_exercised(self) -> None:
         """例は、回帰テストから一度は参照されていること。
@@ -2748,6 +2771,45 @@ class ClauseReasonTest(unittest.TestCase):
     def test_the_table_is_read(self):
         """照合表を読み取れていること。"""
         self.assertGreaterEqual(len(stdlib.ENTRIES), 150)
+
+
+class QuantifierSortTest(unittest.TestCase):
+    """量化できるのが個体だけであること。
+
+    FAQ に「述語や関数は量化できない」と書いた。その根拠は、束縛変数を作る
+    ところが整数かビットベクタしか作らないことである。ここが変われば FAQ の
+    記述も変わるので、実装の側を見張る。
+
+    二階の量化（`∀ P. …`）は実装の不足ではなく、SMT ソルバが決定する範囲の
+    外にある。範囲が変わったときに README を直せるよう、ここで気づけるように
+    しておく。
+
+    Quantification reaches individuals only; the FAQ says so, and this guards
+    the line of code that makes it true.
+    """
+
+    def test_a_bound_variable_is_a_scalar(self) -> None:
+        import inspect
+
+        source = inspect.getsource(symexec)
+        start = source.index("if isinstance(node, spec_mod.Quant):")
+        block = source[start:start + 700]
+        # 束縛変数は整数かビットベクタに限る。
+        self.assertIn("z3.Int(name)", block)
+        self.assertIn("z3.BitVec(name, self.spec_width)", block)
+        # 関数や配列のソートを作っていないこと。
+        for forbidden in ("z3.Function", "z3.Array", "z3.ArraySort"):
+            with self.subTest(sort=forbidden):
+                self.assertNotIn(forbidden, block)
+
+    def test_the_faq_says_what_the_code_does(self) -> None:
+        root = Path(symexec.__file__).parent.parent
+        ja = (root / "README.ja.md").read_text(encoding="utf-8")
+        en = (root / "README.md").read_text(encoding="utf-8")
+        self.assertIn("### 二階述語論理は扱えるのか", ja)
+        self.assertIn("### Can second-order logic be handled?", en)
+        # 根拠として挙げた「整数かビットベクタ」が書かれていること。
+        self.assertIn("束縛変数はつねに整数かビットベクタになる", ja)
 
 
 class ReadmeEntryCountTest(unittest.TestCase):

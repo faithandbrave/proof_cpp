@@ -67,7 +67,7 @@ Writing and contents:
 - [What the prover knows](#what-the-prover-knows) -- the language and the target
 - [The examples](#the-examples) -- 88 categories, 144 translation units
 - [Meaning and limits of the verification](#meaning-and-limits-of-the-verification)
-- [FAQ](#faq)
+- [FAQ](#faq) -- SMT and theorem proving, second-order logic, sanitizers and static analysis
 
 ## What is actually proved
 
@@ -2561,6 +2561,24 @@ In another sense no, and that is where Lean differs.
 | Soundness of the system | Z3 is trusted | Traceable down to a small kernel |
 
 So "proved" holds given Z3, ClangIR and this verifier itself. What is taken on trust is listed under [what has to be trusted](#the-difference-in-what-has-to-be-trusted). A proof artifact (`--emit-proof`) carries the query and its assumptions, so another solver can discharge it again (`--recheck`).
+
+### Can second-order logic be handled?
+
+No. Quantification reaches individuals -- indices and values -- and nothing else, so `∀ P. ...` over a predicate or a function cannot be written. A bound variable is always an integer or a bit-vector, and `∀ P. P n → P n` stops with `P` reported as an unsupported function.
+
+This is not a matter of implementation but of what can be discharged. An SMT solver decides fragments of many-sorted first-order logic, and a formula quantifying over predicates falls outside them. Second-order logic under the standard semantics has no complete recursive axiomatisation at all, so no automatic procedure reaches that far.
+
+Plenty of what looks second-order is first-order once written out.
+
+| What one wants to say | How it is written |
+|---|---|
+| "every element is 7" | `∀ i. 0 ≤ i × i < n → a[i] ≡ 7`, bounded over the index |
+| "a property holds inductively" | `lemma ... by induction n`, split into base and step, written per predicate |
+| "a function used only in specifications" | `ghost fn`, one fixed uninterpreted symbol, never quantified over |
+
+On induction specifically, the second-order axiom (`∀ P. P 0 × (∀ n. P n → P (n+1)) → ∀ n. P n`) is not among what the verifier has. What it has is a procedure that instantiates that shape for the predicate written, splitting it into base and step for the solver. Expansion per predicate stands in for quantification over predicates.
+
+This is also where a proof assistant parts company. In dependent type theory `Prop` is itself a type, so `∀ P : α → Prop, ...` is expressible; here it is not. What else is out of reach is listed under [what a proof assistant can do and this verifier cannot](#what-a-proof-assistant-can-do-and-this-verifier-cannot).
 
 ### How does this differ from sanitizers (UBSan / ASan)?
 
