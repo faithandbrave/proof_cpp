@@ -11,6 +11,10 @@ C++ source ──clang -fclangir──▶ ClangIR ──[ proof_cpp ]──▶ L
                            contracts (pre/post) knowledge of the target environment
 ```
 
+**The verifier's own output is in Japanese.** Every run it shows here is translated; there is no English
+mode to pass. What a contract is written in is a separate matter: the notation takes both AnTT spellings
+and ASCII ones.
+
 ## Requirements
 
 - A Clang built with ClangIR enabled
@@ -221,7 +225,7 @@ What the artifact removes is one thing only: **having to believe the solver's an
 
 `./verify --list-kinds` prints the names a check goes by, so that `--ignore-kind signed-overflow` can leave out one that is not wanted yet. The IR can still be written with one switched off, but it is announced -- "passed verification apart from what was relaxed (...)" -- and what was relaxed is recorded in the `!proof_cpp.verified` metadata. Three options relax in the same way: `--ignore-kind` drops a kind, `--baseline` lets known findings pass, and `--fail-on` loosens what counts as a failure. A proof artifact (`--emit-proof`) and the machine-readable result (`--json`) carry the same note as `relaxed`, and `--recheck` says so at the top: the queries that were relaxed away are never written, so without the note a re-solve shows nothing but "all re-solved". The record is there so that a later tool reading only the mark does not take everything to have been checked.
 
-Example run (the real output is in Japanese; translated here):
+Example run:
 
 ```
 $ ./verify examples/01-integer/midpoint.cpp
