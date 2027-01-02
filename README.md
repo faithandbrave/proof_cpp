@@ -65,7 +65,7 @@ Writing and contents:
 
 - [Writing contracts](#writing-contracts) -- the notation
 - [What the prover knows](#what-the-prover-knows) -- the language and the target
-- [The examples](#the-examples) -- 89 categories, 145 translation units
+- [The examples](#the-examples) -- 89 categories, 146 translation units
 - [Meaning and limits of the verification](#meaning-and-limits-of-the-verification)
 - [FAQ](#faq) -- SMT and theorem proving, second-order logic, sanitizers and static analysis
 - [Future work](#future-work-proving-the-template-itself-a-separate-repository) -- a design for proving the template itself
@@ -359,7 +359,7 @@ The manifest also records which version of the tool wrote it and how many langua
 
 The answer recorded in the manifest is not covered by a hash, so it is checked another way. A `status` and the `expect` of the same entry that cannot both hold mean one of them was rewritten -- turning a `refuted` into a `proved` is enough to make the report read "all re-solved". Entries can also be removed altogether, so a query that is present while nothing in the manifest points at it is reported too. An entry can also be pointed at another query -- an easy one in place of a hard obligation -- which is caught by matching the function and mangled name written in the query's own header against the entry. What was assumed is matched the same way: the query itself still carries its assumptions, so the proof stays sound, but dropping them from the manifest would misstate what it rests on. Refuted conditions are written out too, recorded as expecting `sat` -- a counterexample exists -- so that a counterexample quietly disappearing is also reported as a disagreement.
 
-Writing out and re-solving all 145 translation units of the examples across the 89 categories re-solved every one of the 51 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run, and the whole sweep is run with [`tools/roundtrip.py`](tools/roundtrip.py), which takes each example's standard version and extra arguments from the regression table so that nothing is missed.
+Writing out and re-solving all 146 translation units of the examples across the 89 categories re-solved every one of the 51 kinds of verification condition. The example tests round-trip five of them, chosen to differ in kind, on every run, and the whole sweep is run with [`tools/roundtrip.py`](tools/roundtrip.py), which takes each example's standard version and extra arguments from the regression table so that nothing is missed.
 
 Passing `--emit-proof` together with `--emit-llvm` marks the functions in the LLVM IR that was written out. The LLVM IR written out carries the source's absolute path at its head (`ModuleID` and `source_filename`): that is what clang does under `-fclangir`, which without it leaves a relative path. Shipping the IR means rewriting that yourself. The record of what was relaxed does not carry a baseline's path.
 
@@ -2049,6 +2049,7 @@ The examples are split into one directory per category. Their comments are writt
 
 | Example | What it is | What it shows |
 |---|---|---|
+| [`equivalence.cpp`](examples/90-ordering/equivalence.cpp) | The three laws of an equivalence relation | Reflexivity, symmetry and transitivity, each exercised on its own: drop one from the table and exactly one function stops proving. [`tools/unused_laws.py`](tools/unused_laws.py) counts the laws no example needs -- asymmetry was among them, since the three the standard names (irreflexivity, transitivity, transitivity of incomparability) already imply it |
 | [`comparator.cpp`](examples/90-ordering/comparator.cpp) | Assuming a strict weak ordering | A C++ concept constrains syntax only: `std::strict_weak_order` says no more than that a call returning `bool` is possible, while being a strict weak ordering is a precondition stated in the standard's prose ([concept.strictweakorder]). So the concept's name, which survives in the mangled name, is looked up in a table of what the standard requires; the comparator's call operator becomes an uninterpreted function, and irreflexivity, asymmetry, transitivity and transitivity of incomparability are assumed of it -- assumed of the caller, not proved, so what was assumed is reported as `[仮定]` with its place in the standard. A concept also requires a predicate not to modify its arguments ([concept.predicate]), so nothing is forgotten across the call -- without that, the second call in `comp(a, b) && comp(b, a)` compares different values and asymmetry does not connect |
 
 ### 89-concept
@@ -2637,7 +2638,7 @@ The preconditions, postconditions, exceptions and complexity the standard states
 
 ### How much slower does the build get?
 
-Per function it depends on how the contract is written. The whole example suite -- 430 checks over 89 categories and 145 translation units -- finishes in a few minutes here. Contracts with quantifiers are the exception, and there the unit is minutes rather than seconds.
+Per function it depends on how the contract is written. The whole example suite -- 434 checks over 89 categories and 146 translation units -- finishes in a few minutes here. Contracts with quantifiers are the exception, and there the unit is minutes rather than seconds.
 
 ### Is it ready for production?
 

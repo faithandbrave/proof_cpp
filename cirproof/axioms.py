@@ -316,7 +316,9 @@ CONCEPT_REQUIREMENTS: tuple[ConceptRequirement, ...] = (
         "狭義弱順序である。非反射的かつ推移的で、比較できない関係も推移的である。",
         "A strict weak ordering: irreflexive, transitive, and with transitive"
         " incomparability.",
-        ("irreflexive", "asymmetric", "transitive", "incomparability-transitive"),
+        # 規格が挙げるのはこの 3 つである。非対称性はここから導けるので置かない
+        # （冗長な公理は、外しても例が落ちないので置物になる）。
+        ("irreflexive", "transitive", "incomparability-transitive"),
     ),
     ConceptRequirement(
         "std::equivalence_relation",

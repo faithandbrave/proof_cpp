@@ -1,0 +1,18 @@
+-- 3 つの法則を 1 つずつ使い分ける。どれか 1 つを表から外すと、対応する関数だけ
+-- が落ちる。法則を置いただけで誰も使っていない、という状態を避けるための形。
+-- Each law is exercised on its own: drop one from the table and exactly one of
+-- these stops proving. A law nothing uses is a law nothing checks.
+fn same_as_self<std::equal_to<int>> (a : int) (eq : std::equal_to<int>) -> bool {
+    ensures { result ≢ 0 }
+    throws { false }
+}
+
+fn forward_implies_back<std::equal_to<int>> (a : int) (b : int) (eq : std::equal_to<int>) -> bool {
+    ensures { result ≢ 0 }
+    throws { false }
+}
+
+fn chains<std::equal_to<int>> (a : int) (b : int) (c : int) (eq : std::equal_to<int>) -> bool {
+    ensures { result ≢ 0 }
+    throws { false }
+}

@@ -450,6 +450,34 @@ CASES = [
     ),
     # 正しい使い方が咎められないこと。反例が出たら負けである。
     (
+        "90-ordering/equivalence.cpp",
+        "c++20",
+        {"only": ["same_as_self<std::equal_to<int>>"]},
+        0,
+        ["すべて成立した", "[concept.equiv]/2"],
+    ),
+    (
+        "90-ordering/equivalence.cpp",
+        "c++20",
+        {"only": ["forward_implies_back<std::equal_to<int>>"]},
+        0,
+        ["すべて成立した"],
+    ),
+    (
+        "90-ordering/equivalence.cpp",
+        "c++20",
+        {"only": ["chains<std::equal_to<int>>"]},
+        0,
+        ["すべて成立した"],
+    ),
+    (
+        "90-ordering/comparator.cpp",
+        "c++20",
+        {"only": ["equivalence_chains<std::less<int>>"]},
+        0,
+        ["すべて成立した"],
+    ),
+    (
         "90-ordering/comparator.cpp",
         "c++20",
         {"only": ["never_less_than_self<std::less<int>>"]},

@@ -53,6 +53,9 @@ if [ "$1" = "--roundtrip" ]; then
 
     echo "== 綴りへ戻せない名前 =="
     "$python" tools/unspelled_names.py
+
+    echo "== どの例にも要らない法則 =="
+    "$python" tools/unused_laws.py
 fi
 
 echo

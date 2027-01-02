@@ -27,3 +27,20 @@ bool never_both_ways(int a, int b, C comp)
 
 bool use_irreflexive(int x) { return never_less_than_self(x, std::less<int>{}); }
 bool use_asymmetric(int x, int y) { return never_both_ways(x, y, std::less<int>{}); }
+
+// 証明できる: 比較できない関係（同値）の推移性。a と b が同値で b と c が同値
+// なら、a と c も同値である。狭義弱順序の 3 つ目の法則が要る。
+// Proved: transitivity of incomparability. If a is equivalent to b and b to c,
+// then a is equivalent to c -- the third law of a strict weak ordering.
+template <std::strict_weak_order<int, int> C>
+bool equivalence_chains(int a, int b, int c, C comp)
+{
+    if (comp(a, b) || comp(b, a)) { return true; }
+    if (comp(b, c) || comp(c, b)) { return true; }
+    return !comp(a, c) && !comp(c, a);
+}
+
+bool use_incomparable(int x, int y, int z)
+{
+    return equivalence_chains(x, y, z, std::less<int>{});
+}
