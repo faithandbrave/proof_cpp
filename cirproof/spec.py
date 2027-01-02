@@ -1180,6 +1180,7 @@ class Parser:
 
     def parse_application(self) -> Expr:
         """関数適用は AnTT と同じく並置で書く（`abs x`、`max a b`）。"""
+        at = self.current
         head = self.parse_atom()
         args: list[Expr] = []
         while self._starts_atom():
@@ -1188,7 +1189,7 @@ class Parser:
             return head
         if isinstance(head, Ref):
             return Call(head.name, args)
-        raise SpecError("関数適用の先頭には名前を書くこと")
+        raise SpecError(f"{at.line} 行目: 関数適用の先頭には名前を書くこと")
 
     def _starts_atom(self) -> bool:
         tok = self.current

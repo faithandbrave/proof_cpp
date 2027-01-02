@@ -2460,6 +2460,8 @@ class SpecErrorTest(unittest.TestCase):
     guard at all.
     """
 
+    ROOT = Path(__file__).resolve().parent.parent
+
     CASES = [
         # (書き誤った仕様, 文面に出るべき言葉)
         (
@@ -2483,6 +2485,40 @@ class SpecErrorTest(unittest.TestCase):
             "",  # 記法の取り違えは検証時に出る。ここでは読めることだけ見る。
         ),
     ]
+
+    # 行番号を付けられない箇所。理由つきで並べる。
+    WITHOUT_LINE = {
+        "`{name}` の注釈": "ソース内の注釈なので、行番号の代わりに関数名を出す",
+    }
+
+    def test_every_message_carries_a_line_number(self):
+        """仕様の書き誤りの文面に、行番号が入っていること。
+
+        どこを直せばよいかが分からない文面は、出しても役に立たない。50 種の
+        うち 1 種だけ行番号が無く、ほかに揃えた。
+        """
+        source = (self.ROOT / "cirproof" / "spec.py").read_text()
+        sites = []
+        for match in re.finditer(r"raise SpecError\(", source):
+            tail = source[match.end() :]
+            depth, end = 1, 0
+            for index, char in enumerate(tail):
+                if char == "(":
+                    depth += 1
+                elif char == ")":
+                    depth -= 1
+                    if depth == 0:
+                        end = index
+                        break
+            sites.append(tail[:end])
+        self.assertGreaterEqual(len(sites), 40, "投げている箇所を読めていない")
+        missing = [
+            body.replace("\n", " ").strip()[:60]
+            for body in sites
+            if "行目" not in body
+            and not any(key in body for key in self.WITHOUT_LINE)
+        ]
+        self.assertEqual(missing, [], "行番号の無い文面がある")
 
     def test_each_mistake_is_reported_with_its_line(self):
         """書き誤りごとに、行番号と理由が出ること。"""
